@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.Flow
  *
  * Egen domäntyp och inte Firebases `FirebaseUser`: ViewModels och UI ska kunna testas utan
  * Firebase på klassvägen, och inloggningsleverantören ska gå att byta utan att skärmarna vet om
- * det. Mappningen sker i [FirebaseAuthRepository].
+ * det. Mappningen sker i [FirebaseAuthRepository]. [photoUrl] är kontots profilbild (Googles), som avataren
+ * visar i stället för initialerna (NAV-7); `null` när kontot saknar bild.
  */
-data class AuthUser(val id: String, val displayName: String?, val email: String?)
+data class AuthUser(val id: String, val displayName: String?, val email: String?, val photoUrl: String? = null)
 
 /**
  * Fel vid inloggning, uppdelat efter **vad användaren ska göra** — inte efter vilket undantag
