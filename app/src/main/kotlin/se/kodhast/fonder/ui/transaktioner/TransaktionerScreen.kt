@@ -153,20 +153,20 @@ private fun TransaktionerUiState.shownList(): ListUiState<TransaktionRad> = when
 @Composable
 private fun emptyContent(state: TransaktionerUiState, onNewTransaction: () -> Unit, onImportOrders: () -> Unit): EmptyContent = when {
     state.isEmpty -> EmptyContent(
-        icon = R.drawable.ic_receipt,
+        icon = UiR.drawable.ic_receipt,
         title = stringResource(R.string.transaktioner_empty_title),
         message = stringResource(R.string.transaktioner_empty_body),
         actions = firstTransactionActions(onNewTransaction, onImportOrders)
     )
 
     state.filter == HandelseFilter.SALJ -> EmptyContent(
-        icon = R.drawable.ic_receipt,
+        icon = UiR.drawable.ic_receipt,
         title = stringResource(R.string.sold_funds_empty_title),
         message = stringResource(R.string.sold_funds_empty_body)
     )
 
     else -> EmptyContent(
-        icon = R.drawable.ic_receipt,
+        icon = UiR.drawable.ic_receipt,
         title = stringResource(R.string.handelser_buy_empty_title),
         message = stringResource(R.string.handelser_buy_empty_body)
     )
@@ -179,7 +179,7 @@ private fun emptyContent(state: TransaktionerUiState, onNewTransaction: () -> Un
 @Composable
 fun firstTransactionActions(onNewTransaction: () -> Unit, onImportOrders: () -> Unit): List<EmptyAction> = listOf(
     EmptyAction(stringResource(R.string.transaktioner_add), onNewTransaction, UiR.drawable.ic_add),
-    EmptyAction(stringResource(R.string.fab_import_orders), onImportOrders, R.drawable.ic_upload, ButtonVariant.Secondary)
+    EmptyAction(stringResource(R.string.fab_import_orders), onImportOrders, UiR.drawable.ic_upload, ButtonVariant.Secondary)
 )
 
 private fun HandelseFilter.labelRes(): Int = when (this) {

@@ -109,14 +109,14 @@ fun HemContent(
             // transaktioner att förlora. Det tomma läget har vägarna framåt (HEM-15).
             state.backupReminder?.let { BackupReminderBanner(it, onOpenBackup) }
             EmptyState(
-                icon = R.drawable.ic_overview,
+                icon = UiR.drawable.ic_overview,
                 title = stringResource(R.string.hem_empty_title),
                 message = stringResource(R.string.hem_empty_body),
                 modifier = Modifier.padding(top = Spacing.xl),
                 actions = listOf(
                     EmptyAction(stringResource(R.string.transaktionsform_watch_fund), onWatchFund, UiR.drawable.ic_add),
-                    EmptyAction(stringResource(R.string.fab_import_holdings), onImportHoldings, R.drawable.ic_upload, ButtonVariant.Secondary),
-                    EmptyAction(stringResource(R.string.hem_empty_restore), onOpenBackup, R.drawable.ic_restore, ButtonVariant.Text)
+                    EmptyAction(stringResource(R.string.fab_import_holdings), onImportHoldings, UiR.drawable.ic_upload, ButtonVariant.Secondary),
+                    EmptyAction(stringResource(R.string.hem_empty_restore), onOpenBackup, UiR.drawable.ic_restore, ButtonVariant.Text)
                 )
             )
             return@EntityDetailScreen
@@ -442,7 +442,7 @@ private fun BackupReminderBanner(reminder: BackupReminder, onOpenBackup: () -> U
     }
     NoticeBanner(
         text = stringResource(R.string.hem_backup_reminder_title),
-        icon = R.drawable.ic_restore,
+        icon = UiR.drawable.ic_restore,
         onClick = onOpenBackup,
         tone = Tone.Copper,
         onClickLabel = stringResource(R.string.hem_backup_reminder_action),
@@ -468,7 +468,7 @@ private fun DecisionsBanner(decisions: PendingDecisions, onOpen: () -> Unit) {
         .joinToString(" · ")
     NoticeBanner(
         text = pluralStringResource(R.plurals.format_hem_decisions_waiting, decisions.count, decisions.count),
-        icon = R.drawable.ic_decisions,
+        icon = UiR.drawable.ic_decisions,
         onClick = onOpen,
         tone = Tone.Copper,
         onClickLabel = stringResource(R.string.hem_decisions_action),

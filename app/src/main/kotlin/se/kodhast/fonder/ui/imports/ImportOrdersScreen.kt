@@ -30,6 +30,7 @@ import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.AppTextField
 import se.kodhast.ui.components.DateField
 import se.kodhast.ui.components.LoadingDialog
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
@@ -104,7 +105,7 @@ fun ImportOrdersContent(
         title = stringResource(R.string.import_orders_title),
         state = importListState(state.filesSelected, state.loading, state.error, state.rows),
         pick = ImportPick(
-            icon = R.drawable.ic_upload,
+            icon = UiR.drawable.ic_upload,
             title = stringResource(R.string.import_orders_pick_files_title),
             message = stringResource(R.string.import_orders_pick_files_body),
             button = stringResource(R.string.import_orders_pick_files_button)

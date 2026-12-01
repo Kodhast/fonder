@@ -53,6 +53,7 @@ import se.kodhast.ui.components.EntityDetailScreen
 import se.kodhast.ui.components.Foldout
 import se.kodhast.ui.components.GroupLabel
 import se.kodhast.ui.components.ItemRowText
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionHeader
 import se.kodhast.ui.theme.Spacing
 
@@ -149,7 +150,7 @@ fun FondDetaljContent(
     ) { fund ->
         if (fund.prices.isEmpty()) {
             EmptyState(
-                icon = R.drawable.ic_chart,
+                icon = UiR.drawable.ic_chart,
                 // Egen rubrik – fondens namn står redan i toppraden.
                 title = stringResource(R.string.fond_history_empty_title),
                 message = stringResource(R.string.fond_history_empty_body)

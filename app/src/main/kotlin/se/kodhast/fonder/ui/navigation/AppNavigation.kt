@@ -198,10 +198,10 @@ fun FonderNavHost(
 /** Plusknappens val (NAV-8) i samma ordning som förut, med ikoner som i FAB-menyn. */
 @Composable
 private fun addMenu(backStack: AppBackStack): List<AppMenuItem> = listOf(
-    AppMenuItem(stringResource(R.string.transaktioner_add), { backStack.push(TransactionFormKey()) }, icon = R.drawable.ic_receipt),
-    AppMenuItem(stringResource(R.string.fab_import_orders), { backStack.push(ImportOrdersKey) }, icon = R.drawable.ic_upload),
-    AppMenuItem(stringResource(R.string.fab_import_holdings), { backStack.push(ImportHoldingsKey) }, icon = R.drawable.ic_holdings),
-    AppMenuItem(stringResource(R.string.fab_watch_fund), { backStack.push(FundSearchKey) }, icon = R.drawable.ic_search)
+    AppMenuItem(stringResource(R.string.transaktioner_add), { backStack.push(TransactionFormKey()) }, icon = UiR.drawable.ic_receipt),
+    AppMenuItem(stringResource(R.string.fab_import_orders), { backStack.push(ImportOrdersKey) }, icon = UiR.drawable.ic_upload),
+    AppMenuItem(stringResource(R.string.fab_import_holdings), { backStack.push(ImportHoldingsKey) }, icon = UiR.drawable.ic_holdings),
+    AppMenuItem(stringResource(R.string.fab_watch_fund), { backStack.push(FundSearchKey) }, icon = UiR.drawable.ic_search)
 )
 
 /**

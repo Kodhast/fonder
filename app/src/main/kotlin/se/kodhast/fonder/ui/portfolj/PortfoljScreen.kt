@@ -42,6 +42,7 @@ import se.kodhast.ui.components.EmptyContent
 import se.kodhast.ui.components.EntityListScreen
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ListGroup
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionCard
 import se.kodhast.ui.components.ShareBar
 import se.kodhast.ui.theme.AppTheme
@@ -92,7 +93,7 @@ fun PortfoljContent(
         title = stringResource(R.string.nav_innehav),
         state = state.list,
         empty = EmptyContent(
-            icon = R.drawable.ic_holdings,
+            icon = UiR.drawable.ic_holdings,
             title = stringResource(R.string.portfolj_empty_title),
             message = stringResource(R.string.portfolj_empty_body),
             actions = firstTransactionActions(onNewTransaction, onImportOrders)

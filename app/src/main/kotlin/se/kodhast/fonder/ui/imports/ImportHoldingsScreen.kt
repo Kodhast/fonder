@@ -70,7 +70,7 @@ fun ImportHoldingsScreen(
         title = stringResource(R.string.import_title),
         state = importListState(state.fileSelected, state.loading, state.error, state.rows),
         pick = ImportPick(
-            icon = R.drawable.ic_holdings,
+            icon = UiR.drawable.ic_holdings,
             title = stringResource(R.string.import_pick_file_title),
             message = stringResource(R.string.import_pick_file_body),
             button = stringResource(R.string.import_pick_file)

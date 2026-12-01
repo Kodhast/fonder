@@ -19,7 +19,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import se.kodhast.fonder.R
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.ui.theme.FonderTheme
 import se.kodhast.fonder.ui.theme.NeutralPrimary
@@ -116,7 +115,7 @@ class AppButtonTest {
                 AppButton(text = "Ta bort", onClick = {}, variant = ButtonVariant.Destructive)
                 AppIconButton(icon = UiR.drawable.ic_close, contentDescription = "Stäng", onClick = {})
                 AppIconButton(
-                    icon = R.drawable.ic_settings,
+                    icon = UiR.drawable.ic_settings,
                     contentDescription = "Inställningar",
                     onClick = {},
                     variant = IconButtonVariant.Tonal,

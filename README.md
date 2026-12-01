@@ -138,7 +138,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
-| 1.12.4 | **Händelser snyggare** (TRX-1): datumkolumnen borta, en etikett per månad och dagen först i undertexten ("28 nov · Sälj · vinst …"), så att fondnamnet får hela bredden. |
+| 1.12.4 | **Händelser snyggare** (TRX-1): datumkolumnen borta, en etikett per månad och dagen först i undertexten ("28 nov · Sälj · vinst …"), så att fondnamnet får hela bredden. **Ikonerna** kommer från android-ui:s gemensamma Lucide-uppsättning; appens 11 egna kopior är borta (#297). android-ui 5.1.0 → 5.4.0. |
 | 1.12.3 | **Profilbilden i avataren** (NAV-7): inloggad visar avataren Google-kontots bild i stället för initialerna; initialerna bara när kontot saknar bild. |
 | 1.12.2 | **Pluppen på avataren** (NAV-7): inloggad en grön plupp när appen har internet – samma gröna i alla Kodhäst-appar – och en grå ihålig ring utan nät; utloggad ingen. Ny behörighet `ACCESS_NETWORK_STATE` (TP-8). android-ui 4.0.0 → 5.1.0. |
 | 1.12.1 | **En primär knapp per vy** (android-ui 4.0.0, D-3): knapparna utan uttalad variant är tonade i stället för fyllda – Inställningarnas Välj jämförelseindex, Exportera och Säkerhetskopiera till Drive, och Hämta i Om. Spara (ISIN) och importens slutknapp är fyllda som förut. Inga beteendeändringar. android-ui 3.14.0 → 4.0.0. |

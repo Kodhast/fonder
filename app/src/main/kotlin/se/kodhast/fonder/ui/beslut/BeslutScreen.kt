@@ -60,6 +60,7 @@ import se.kodhast.ui.components.Foldout
 import se.kodhast.ui.components.InfoPill
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionHeader
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
@@ -199,7 +200,7 @@ private fun ColumnScope.BeslutBody(
 
     if (state.isEmpty) {
         EmptyState(
-            icon = R.drawable.ic_decisions,
+            icon = UiR.drawable.ic_decisions,
             title = stringResource(R.string.beslut_empty_title),
             message = stringResource(R.string.beslut_empty_body)
         )
@@ -474,7 +475,7 @@ private fun ColumnScope.SuggestedRow(
         details = details,
         info = {
             AppIconButton(
-                icon = R.drawable.ic_info,
+                icon = UiR.drawable.ic_info,
                 contentDescription = stringResource(R.string.format_beslut_info_a11y, suggestion.sellFundName, suggestion.buyFundName),
                 onClick = { onShowInfo(row) }
             )
