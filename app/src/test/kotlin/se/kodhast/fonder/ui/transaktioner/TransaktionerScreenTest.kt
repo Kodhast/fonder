@@ -72,7 +72,8 @@ class TransaktionerScreenTest {
 
     /** Radens titelrad (bibliotekets `Foldout`), som bär klicket och läget; texten är radens `ItemRow` under den. */
     private fun rowHeader(text: String, state: String? = null): SemanticsMatcher {
-        val header = hasClickAction() and hasAnyDescendant(hasText(text, substring = true))
+        // Raden utan datumkolumn slås ihop till en nod med texten själv (1.12.4); en ättling räcker också.
+        val header = hasClickAction() and (hasText(text, substring = true) or hasAnyDescendant(hasText(text, substring = true)))
         return if (state == null) header else header and hasStateDescription(state)
     }
 
@@ -150,6 +151,19 @@ class TransaktionerScreenTest {
         choice("Sälj").performClick()
 
         assertEquals(HandelseFilter.SALJ, selected)
+    }
+
+    @Test
+    fun `raderna har en etikett per manad och dagen forst i undertexten utan datumkolumn`() {
+        composeRule.setContent { FonderTheme { TransaktionerContent(state = state()) } }
+
+        // En etikett per månad, även när månaden har flera rader (september: ett köp och ett sälj).
+        composeRule.onAllNodesWithText("Oktober 2026").assertCountEquals(1)
+        composeRule.onAllNodesWithText("September 2026").assertCountEquals(1)
+        composeRule.onNodeWithText("2 okt · Sälj · vinst +2", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("25 sep · Köp", substring = true).assertIsDisplayed()
+        // Den gamla datumkolumnen finns inte kvar.
+        composeRule.onAllNodesWithText("2026-10-02").assertCountEquals(0)
     }
 
     @Test
@@ -282,8 +296,8 @@ class TransaktionerScreenTest {
     fun `utfällt köp med känt datum har ingen rättning`() {
         composeRule.setContent { FonderTheme { TransaktionerContent(state = estimatedState()) } }
         // Det vanliga köpet i Sverige Småbolag (det andra köpet är det uppskattade).
-        composeRule.onNode(hasClickAction() and hasStateDescription("Hopfälld") and hasAnyDescendant(hasText("Sverige Småbolag")) and hasAnyDescendant(hasText("Köp")), useUnmergedTree = true).performClick()
-        composeRule.onNode(hasClickAction() and hasStateDescription("Utfälld") and hasAnyDescendant(hasText("Sverige Småbolag")) and hasAnyDescendant(hasText("Köp")), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasClickAction() and hasStateDescription("Hopfälld") and hasAnyDescendant(hasText("Sverige Småbolag")) and hasAnyDescendant(hasText("5 jan · Köp")), useUnmergedTree = true).performClick()
+        composeRule.onNode(hasClickAction() and hasStateDescription("Utfälld") and hasAnyDescendant(hasText("Sverige Småbolag")) and hasAnyDescendant(hasText("5 jan · Köp")), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("Importen uppskattade datumet", substring = true).assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Rätta datum", substring = true).assertDoesNotExist()
     }
