@@ -95,4 +95,5 @@ class FirebaseAuthRepository @Inject constructor(
     }
 }
 
-private fun FirebaseUser.toAuthUser() = AuthUser(id = uid, displayName = displayName, email = email)
+/** Intern för testet: profilbilden följer med, annars visar avataren bara initialerna (NAV-7). */
+internal fun FirebaseUser.toAuthUser() = AuthUser(id = uid, displayName = displayName, email = email, photoUrl = photoUrl?.toString())

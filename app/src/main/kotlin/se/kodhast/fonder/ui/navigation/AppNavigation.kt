@@ -124,7 +124,7 @@ fun FonderAccountMenu(
     showGallery: Boolean = BuildConfig.DEBUG
 ) {
     AccountMenuAvatar(
-        user?.let { AccountInfo(it.displayName, it.email, photoUrl = null) },
+        user?.toAccountInfo(),
         stringResource(R.string.app_name),
         onOpenSettings = { backStack.push(SettingsKey) },
         onOpenAbout = { backStack.push(AboutKey) },
@@ -135,6 +135,9 @@ fun FonderAccountMenu(
         onOpenGallery = if (showGallery) ({ backStack.push(ComponentGalleryKey) }) else null
     )
 }
+
+/** Kontot som avatarmenyn visar: namn, e-post och profilbilden (NAV-7). */
+internal fun AuthUser.toAccountInfo() = AccountInfo(displayName, email, photoUrl)
 
 /**
  * Navigationsramen med Fonders flikrad (NAV-1, NAV-7): fyra flikar, kopparmärket med antalet beslut på
