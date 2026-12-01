@@ -149,6 +149,7 @@
     <string name="handelser_realized_row">Realiserat resultat</string>
     <string name="handelser_buy_empty_title">Inga köp</string>
     <string name="handelser_buy_empty_body">Registrerade köp visas här.</string>
+    <string name="format_handelse_date">%1$s · %2$s</string>
     <string name="format_handelse_sell_gain">%1$s · vinst %2$s</string>
     <string name="format_handelse_sell_loss">%1$s · förlust %2$s</string>
     <string name="format_handelse_uncertain">%1$s · osäkert</string>

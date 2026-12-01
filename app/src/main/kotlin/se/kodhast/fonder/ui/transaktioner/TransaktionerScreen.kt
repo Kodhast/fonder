@@ -19,13 +19,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.RealizedSale
+import se.kodhast.fonder.domain.usecase.SwedishDateFormat
 import se.kodhast.fonder.domain.usecase.TaxCalc
 import se.kodhast.fonder.ui.components.ApproxTaxRow
 import se.kodhast.fonder.ui.components.PeriodRow
@@ -46,17 +46,16 @@ import se.kodhast.ui.components.EntityListScreen
 import se.kodhast.ui.components.Foldout
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
+import se.kodhast.ui.components.ListSubgroup
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
-private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
-
 /**
  * Fliken Händelser (NAV-1, NAV-5) på android-ui:s listram `EntityListScreen`: stor rubrik som fälls
  * ihop, filtret Alla/Köp/Sälj (TRX-3) fast under rubriken i alla lägen, årets realiserade resultat
- * (TRX-4) överst i listan och alla transaktioner där sälj visar sitt realiserade resultat
- * (SLD-1…SLD-5). Laddning, tomt läge med "Ny transaktion" och "Importera avräkningsnota" och läsfel
+ * (TRX-4) överst i listan och alla transaktioner, med "November 2026" som etikett före varje månad, där sälj
+ * visar sitt realiserade resultat (SLD-1…SLD-5). Laddning, tomt läge med "Ny transaktion" och "Importera avräkningsnota" och läsfel
  * med "Försök igen" enligt NFR-6. Ingen lägg till-knapp i ramen – plusmenyn står i skalet (NAV-8).
  */
 @Composable
@@ -105,6 +104,7 @@ fun TransaktionerContent(
     onNewTransaction: () -> Unit = {},
     onImportOrders: () -> Unit = {}
 ) {
+    val monthColor = MaterialTheme.colorScheme.onSurfaceVariant
     EntityListScreen(
         title = stringResource(R.string.nav_handelser),
         state = state.shownList(),
@@ -112,6 +112,7 @@ fun TransaktionerContent(
         add = null,
         key = { it.transaction.id },
         modifier = modifier,
+        subgroup = { ListSubgroup(SwedishDateFormat.monthYear(LocalDate.ofEpochDay(it.transaction.epochDay)), monthColor) },
         onRetry = onRetry,
         filter = {
             val filters = HandelseFilter.entries
@@ -256,7 +257,7 @@ private fun RealizedCard(state: TransaktionerUiState, modifier: Modifier = Modif
 }
 
 /**
- * En transaktion (TRX-1): datum, fondnamn, typ och belopp med tecken — in (sälj) eller ut (köp) — på
+ * En transaktion (TRX-1): fondnamn, datum och typ i undertexten och belopp med tecken — in (sälj) eller ut (köp) — på
  * bibliotekets `Foldout`. Ett sälj visar sitt realiserade resultat i undertexten, osäkert markerat i text
  * (SLD-2), ett uppskattat datum likaså (TRX-9). Tryck fäller ut detaljerna (SLD-4); Radera står sist i det
  * utfällda, och svep åt vänster begär samma radering – båda frågar först (TRX-2, android-ui #118).
@@ -304,20 +305,20 @@ private fun HandelseRow(
     }
 }
 
-/** Radens text: datum, fondnamn, typ och belopp med tecken — in (sälj) eller ut (köp). */
+/**
+ * Radens text: fondnamnet med hela bredden, "28 nov · Sälj · vinst +2 140,00 kr" under och beloppet med tecken — in (sälj)
+ * eller ut (köp). Ingen datumkolumn: den tog en tredjedel av raden och klämde fondnamnet (TRX-1, 1.12.4).
+ */
 @Composable
 private fun HandelseRowText(row: TransaktionRad) {
     val tx = row.transaction
     ItemRow(
         title = row.fundName,
-        subtitle = subtitle(tx.type, row.sale, tx.dateEstimated),
-        leading = {
-            Text(
-                LocalDate.ofEpochDay(tx.epochDay).format(dateFormatter),
-                style = MonoAmountStyle.merge(AppTheme.typography.itemSubtitle),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
+        subtitle = stringResource(
+            R.string.format_handelse_date,
+            SwedishDateFormat.dayMonth(LocalDate.ofEpochDay(tx.epochDay)),
+            subtitle(tx.type, row.sale, tx.dateEstimated)
+        ),
         trailing = {
             val isSell = tx.type == TransactionType.SALJ
             Text(
