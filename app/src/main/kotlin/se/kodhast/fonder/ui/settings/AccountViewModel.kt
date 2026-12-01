@@ -38,6 +38,11 @@ class AccountViewModel @Inject constructor(private val auth: AuthRepository, net
     private val failure = MutableStateFlow<UiError?>(null)
     val error: StateFlow<UiError?> = failure
 
+    private val signedOutFlag = MutableStateFlow(false)
+
+    /** Sant efter en lyckad utloggning tills skärmen kvitterat med [onSignedOutShown]; aldrig vid start (NAV-7). */
+    val signedOut: StateFlow<Boolean> = signedOutFlag
+
     private var signInJob: Job? = null
 
     /** Loggar in med Google; [activityContext] måste vara aktivitetens. Ett andra tryck medan rutan är uppe gör inget. */
@@ -54,8 +59,13 @@ class AccountViewModel @Inject constructor(private val auth: AuthRepository, net
 
     fun signOut() {
         failure.update { null }
-        viewModelScope.launch { auth.signOut() }
+        viewModelScope.launch {
+            auth.signOut()
+            signedOutFlag.update { true }
+        }
     }
+
+    fun onSignedOutShown() = signedOutFlag.update { false }
 
     fun onErrorShown() = failure.update { null }
 }

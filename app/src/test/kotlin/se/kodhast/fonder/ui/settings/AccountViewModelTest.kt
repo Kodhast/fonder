@@ -133,6 +133,20 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun `en lyckad utloggning ger händelsen tills den kvitteras, inte vid start`() = runTest(dispatcher) {
+        authUser.value = AuthUser("uid-1", "Test Testsson", "test@example.com")
+        val vm = AccountViewModel(fakeAuth, network)
+        vm.signedOut.test {
+            assertEquals(false, awaitItem())
+            vm.signOut()
+            assertEquals(true, awaitItem())
+            vm.onSignedOutShown()
+            assertEquals(false, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `online följer nätet – pluppen på avataren (NAV-7)`() = runTest(dispatcher) {
         val vm = AccountViewModel(fakeAuth, network)
         assertTrue(vm.online.value)
