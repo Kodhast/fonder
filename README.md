@@ -3,7 +3,7 @@
 App för att hålla koll på fonder: ladda kurser, registrera transaktioner, räkna ut värde
 och visa utveckling i diagram — med molnbackup via Google Drive.
 
-> Version: 1.12.4 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
+> Version: 1.12.5 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
 
 **Kravspecifikation:** [KRAVLISTA.md](KRAVLISTA.md) · **Utvecklingsregler:** [CLAUDE.md](CLAUDE.md)
 
@@ -138,6 +138,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
+| 1.12.5 | Pågående bytes svep åt vänster på ett handplockat alternativ använder bibliotekets `SwipeToDelete(delete)` med frågan inbyggd, i stället för dialogens läge skrivet för hand (android-ui #140). Inget synligt ändrat. |
 | 1.12.4 | **Händelser snyggare** (TRX-1): datumkolumnen borta, en etikett per månad och dagen först i undertexten ("28 nov · Sälj · vinst …"), så att fondnamnet får hela bredden. **Ikonerna** kommer från android-ui:s gemensamma Lucide-uppsättning; appens 11 egna kopior är borta (#297). android-ui 5.1.0 → 5.4.0. |
 | 1.12.3 | **Profilbilden i avataren** (NAV-7): inloggad visar avataren Google-kontots bild i stället för initialerna; initialerna bara när kontot saknar bild. |
 | 1.12.2 | **Pluppen på avataren** (NAV-7): inloggad en grön plupp när appen har internet – samma gröna i alla Kodhäst-appar – och en grå ihålig ring utan nät; utloggad ingen. Ny behörighet `ACCESS_NETWORK_STATE` (TP-8). android-ui 4.0.0 → 5.1.0. |
