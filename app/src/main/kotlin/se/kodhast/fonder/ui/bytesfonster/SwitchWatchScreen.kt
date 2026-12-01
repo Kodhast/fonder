@@ -12,10 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -42,7 +39,6 @@ import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.ChoiceChips
 import se.kodhast.ui.components.DeleteAction
-import se.kodhast.ui.components.DeleteConfirmDialog
 import se.kodhast.ui.components.EntityDetailScreen
 import se.kodhast.ui.components.GroupLabel
 import se.kodhast.ui.components.ItemRowText
@@ -453,23 +449,17 @@ private fun CandidateCard(
     // plocka bort ett av dem hade sett ut som ett val men bara dolt vad planen faktiskt föreslår.
     // Raderingen frågar först, och svep åt vänster begär samma sak (android-ui #118).
     val deletable = !closed && row.manual
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     if (deletable) {
-        SwipeToDelete({ confirmDelete = true }) {
-            CandidateCardBody(row, closed, onBuy, onDelete = { confirmDelete = true })
+        val delete = DeleteAction(
+            title = stringResource(R.string.format_switch_watch_remove_title, row.name),
+            message = stringResource(R.string.switch_watch_remove_message),
+            onConfirm = { onRemoveCandidate(row.candidateId) }
+        )
+        SwipeToDelete(delete) { requestDelete ->
+            CandidateCardBody(row, closed, onBuy, onDelete = requestDelete)
         }
     } else {
         CandidateCardBody(row, closed, onBuy, onDelete = null)
-    }
-    if (confirmDelete) {
-        DeleteConfirmDialog(
-            DeleteAction(
-                title = stringResource(R.string.format_switch_watch_remove_title, row.name),
-                message = stringResource(R.string.switch_watch_remove_message),
-                onConfirm = { onRemoveCandidate(row.candidateId) }
-            ),
-            onDismiss = { confirmDelete = false }
-        )
     }
 }
 
