@@ -40,6 +40,7 @@ import se.kodhast.ui.components.EmptyAction
 import se.kodhast.ui.components.EmptyContent
 import se.kodhast.ui.components.EntityEditScreen
 import se.kodhast.ui.components.EntityListScreen
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SelectField
 import se.kodhast.ui.components.TopBarSize
 import se.kodhast.ui.theme.AppTheme
@@ -260,7 +261,7 @@ private fun NoFunds(title: String, fundLookupFailed: Boolean, onClose: () -> Uni
         title = title,
         state = ListUiState.Empty,
         empty = EmptyContent(
-            icon = R.drawable.ic_search,
+            icon = UiR.drawable.ic_search,
             title = stringResource(R.string.transaktionsform_no_funds_title),
             message = stringResource(if (fundLookupFailed) R.string.transaktionsform_fund_not_found_no_funds else R.string.transaktionsform_no_funds_body),
             actions = listOf(EmptyAction(stringResource(R.string.transaktionsform_watch_fund), onWatchFund))

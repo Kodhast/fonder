@@ -29,6 +29,7 @@ import se.kodhast.ui.components.EmptyContent
 import se.kodhast.ui.components.EntityListScreen
 import se.kodhast.ui.components.Foldout
 import se.kodhast.ui.components.ListGroup
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionCard
 import se.kodhast.ui.components.TopBarSize
 import se.kodhast.ui.theme.AppTheme
@@ -77,7 +78,7 @@ fun FacitContent(
         title = stringResource(R.string.facit_title),
         state = state.list,
         empty = EmptyContent(
-            icon = R.drawable.ic_chart,
+            icon = UiR.drawable.ic_chart,
             title = stringResource(R.string.facit_empty_title),
             message = stringResource(R.string.facit_empty_body)
         ),

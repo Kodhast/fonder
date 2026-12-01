@@ -17,12 +17,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import se.kodhast.fonder.R
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.ui.theme.FonderTheme
 import se.kodhast.ui.common.ListUiState
 import se.kodhast.ui.components.ItemRowText
+import se.kodhast.ui.components.R as UiR
 
 /**
  * Importernas gemensamma skärm [ImportFrame] (IMP-4, IMP-6, #266 F6) i JVM med Robolectric: listramens lägen
@@ -35,7 +35,7 @@ class ImportFrameTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val pick = ImportPick(R.drawable.ic_upload, "Välj filen", "Filen läses här.", "Välj fil")
+    private val pick = ImportPick(UiR.drawable.ic_upload, "Välj filen", "Filen läses här.", "Välj fil")
 
     @Composable
     private fun Frame(state: ListUiState<String>, onPick: () -> Unit = {}, onCommit: () -> Unit = {}) = ImportFrame(

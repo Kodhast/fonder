@@ -86,7 +86,7 @@ fun FundSearchContent(
         title = title,
         state = state.list,
         empty = EmptyContent(
-            icon = R.drawable.ic_search,
+            icon = UiR.drawable.ic_search,
             title = stringResource(R.string.fondsok_empty_title),
             message = stringResource(R.string.fondsok_empty_body)
         ),

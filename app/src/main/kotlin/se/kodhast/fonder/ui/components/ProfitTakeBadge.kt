@@ -7,6 +7,7 @@ import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.ui.theme.ReturnColors
 import se.kodhast.ui.components.InfoPill
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.theme.ToneColors
 
 /**
@@ -28,7 +29,7 @@ fun ProfitTakeBadge(gainFraction: Double, modifier: Modifier = Modifier) {
     InfoPill(
         text = label,
         modifier = modifier,
-        icon = R.drawable.ic_trending_up,
+        icon = UiR.drawable.ic_trending_up,
         colors = ToneColors(container = ReturnColors.gain.copy(alpha = 0.16f), content = ReturnColors.gain),
         contentDescription = description
     )
