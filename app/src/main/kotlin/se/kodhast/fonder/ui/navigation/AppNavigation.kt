@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,7 @@ fun AppNavigation(
     val user by accountViewModel.user.collectAsStateWithLifecycle()
     val online by accountViewModel.online.collectAsStateWithLifecycle()
     val accountError by accountViewModel.error.collectAsStateWithLifecycle()
+    val signedOut by accountViewModel.signedOut.collectAsStateWithLifecycle()
 
     // Engångsbegäran från Översiktens påminnelse: Inställningar skrollar fram säkerhetskopieringen
     // och kvitterar. Sparad så den överlever rotation mellan trycket och skrollningen.
@@ -94,6 +97,8 @@ fun AppNavigation(
         beslutBadgeCount = beslutBadgeCount,
         accountError = accountError,
         onAccountErrorShow = accountViewModel::onErrorShown,
+        signedOut = signedOut,
+        onSignedOutShow = accountViewModel::onSignedOutShown,
         // Samma lambda tills kontot eller anslutningen ändras, så att flikarnas sidhuvud inte ritas om i onödan.
         account = remember(user, online, backStack) {
             {
@@ -143,7 +148,7 @@ internal fun AuthUser.toAccountInfo() = AccountInfo(displayName, email, photoUrl
  * Navigationsramen med Fonders flikrad (NAV-1, NAV-7): fyra flikar, kopparmärket med antalet beslut på
  * Beslut ([beslutBadgeCount], 0 ritar inget, NAV-9) och plusknappens FAB-meny (NAV-8). [isWorkerRunning]
  * får sidhuvudets prickar att hoppa (NAV-6). [account] står längst till höger i flikarnas sidhuvud (avatarmenyn,
- * NAV-7); [accountError] visas en gång som snackbar. [entryProvider] ger skärmarna – i appen [fonderEntries], i
+ * NAV-7); [accountError] visas en gång som snackbar och [signedOut] (kvitteras med [onSignedOutShow]) ger snackbaren "Du är utloggad.". [entryProvider] ger skärmarna – i appen [fonderEntries], i
  * testerna enkla ersättare. Varje skärm står på en av android-ui:s ramar och ritar sin egen topprad (#266 F6).
  */
 @Composable
@@ -155,6 +160,8 @@ fun FonderNavHost(
     beslutBadgeCount: Int = 0,
     accountError: UiError? = null,
     onAccountErrorShow: () -> Unit = {},
+    signedOut: Boolean = false,
+    onSignedOutShow: () -> Unit = {},
     account: @Composable () -> Unit = {}
 ) {
     val tabs = Screen.entries.map { tab ->
@@ -168,6 +175,15 @@ fun FonderNavHost(
     // den skriver "En ändring kunde inte sparas och har ångrats" före orsaken.
     val messages = remember { SnackbarHostState() }
     ErrorSnackbar(accountError, messages, onShown = onAccountErrorShow)
+    // Efter en lyckad utloggning blir man kvar i appen; snackbaren bekräftar det (samma text som Husjakt).
+    val signedOutText = stringResource(R.string.signed_out)
+    val currentOnSignedOutShow by rememberUpdatedState(onSignedOutShow)
+    LaunchedEffect(signedOut) {
+        if (signedOut) {
+            currentOnSignedOutShow()
+            messages.showSnackbar(signedOutText)
+        }
+    }
     Box(modifier.fillMaxSize()) {
         // Ny version (NAV-10): releasebygget frågar GitHub; pricken i sidhuvudet och Om-raden öppnar Om, där Hämta finns.
         val checker = remember { if (BuildConfig.DEBUG) null else UpdateChecker("Kodhast", "fonder", BuildConfig.VERSION_NAME) }

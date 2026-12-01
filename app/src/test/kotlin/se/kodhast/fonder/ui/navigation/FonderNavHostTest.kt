@@ -155,7 +155,9 @@ class FonderNavHostTest {
         beslutBadgeCount: Int = 0,
         showGallery: Boolean = false,
         accountError: UiError? = null,
-        onAccountErrorShow: () -> Unit = {}
+        onAccountErrorShow: () -> Unit = {},
+        signedOut: Boolean = false,
+        onSignedOutShow: () -> Unit = {}
     ) = composeRule.setContent {
         FonderTheme {
             FonderNavHost(
@@ -164,6 +166,8 @@ class FonderNavHostTest {
                 beslutBadgeCount = beslutBadgeCount,
                 accountError = accountError,
                 onAccountErrorShow = onAccountErrorShow,
+                signedOut = signedOut,
+                onSignedOutShow = onSignedOutShow,
                 account = {
                     FonderAccountMenu(user = null, backStack = backStack, onSignIn = {}, onSignOut = {}, showGallery = showGallery)
                 }
@@ -323,6 +327,23 @@ class FonderNavHostTest {
 
         composeRule.onNodeWithText("Inloggningen misslyckades. Försök igen.").assertIsDisplayed()
         composeRule.waitUntil(5_000) { shown > 0 }
+    }
+
+    @Test
+    fun `en utloggning visar snackbaren Du är utloggad (NAV-7)`() {
+        var handled = 0
+        setShell(signedOut = true, onSignedOutShow = { handled++ })
+
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Du är utloggad.").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Du är utloggad.").assertIsDisplayed()
+        assertEquals(1, handled)
+    }
+
+    @Test
+    fun `ingen utloggningssnackbar när man inte loggat ut (NAV-7)`() {
+        setShell()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Du är utloggad.").assertDoesNotExist()
     }
 
     @Test
