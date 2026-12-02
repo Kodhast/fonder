@@ -10,6 +10,7 @@ import javax.inject.Inject
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -207,9 +208,15 @@ class ImportOrdersViewModel @Inject constructor(
             }
 
             val parsedByFile = files.associate { (name, bytes) ->
-                name to runCatching {
+                // En trasig PDF kan få PdfBox att kasta ett Error, inte bara ett Exception: filen räknas
+                // då som oläslig, som förut. Bara avbrottet släpps igenom.
+                name to try {
                     AvrakningsnotaPdfParser.parse(pdfTextExtractor.extractText(bytes), name)
-                }.getOrDefault(emptyList())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    emptyList()
+                }
             }
             val unparsedFileNames = parsedByFile.filterValues { it.isEmpty() }.keys.toList()
             val transactions = parsedByFile.values.flatten()
@@ -266,8 +273,8 @@ class ImportOrdersViewModel @Inject constructor(
             matchedFund = match?.fund,
             matchConfidence = match?.confidence,
             date = LocalDate.ofEpochDay(transaction.epochDay),
-            sharesText = transaction.shares.toString(),
-            priceText = transaction.pricePerShare.toString(),
+            sharesText = SwedishNumberFormat.formatShares(transaction.shares),
+            priceText = SwedishNumberFormat.formatPrice(transaction.pricePerShare),
             priceFetchFailed = priceFetchFailed
         )
     }

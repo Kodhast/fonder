@@ -75,7 +75,7 @@ fun TransactionFormScreen(
     )
 }
 
-/** Formulärets rubrik (NAV-4, BYT-2): "Ny transaktion", eller "Registrera säljet"/"Registrera köpet" förifyllt. */
+/** Formulärets rubrik (NAV-4, BYT-2): "Ny transaktion", eller "Säljet"/"Köpet" förifyllt. */
 @StringRes
 internal fun TransactionFormUiState.titleRes(): Int = when {
     !prefilled -> R.string.transaktionsform_title

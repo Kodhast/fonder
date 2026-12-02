@@ -26,6 +26,7 @@ import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.RealizedSale
 import se.kodhast.fonder.domain.usecase.SwedishDateFormat
+import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
 import se.kodhast.fonder.domain.usecase.TaxCalc
 import se.kodhast.fonder.ui.components.ApproxTaxRow
 import se.kodhast.fonder.ui.components.PeriodRow
@@ -367,7 +368,7 @@ private fun HandelseDetails(row: TransaktionRad, onCorrectDate: (Long, LocalDate
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
         Text(
-            stringResource(R.string.format_transaktion_rad, tx.shares.toString(), MoneyFormat.kr(tx.pricePerShare)),
+            stringResource(R.string.format_transaktion_rad, SwedishNumberFormat.formatShares(tx.shares), MoneyFormat.kr(tx.pricePerShare)),
             style = MonoAmountStyle.merge(AppTheme.typography.itemSubtitle),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

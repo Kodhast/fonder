@@ -61,6 +61,7 @@ import se.kodhast.fonder.domain.usecase.InProgressSwitches
 import se.kodhast.fonder.domain.usecase.RecordTransaction
 import se.kodhast.fonder.domain.usecase.SuggestionDismissals
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
+import se.kodhast.fonder.testing.CountingDispatcher
 import se.kodhast.fonder.testing.FailingUntilRetry
 import se.kodhast.fonder.testing.TestDays
 import se.kodhast.fonder.testing.awaitItemSkipping
@@ -208,8 +209,12 @@ class FondDetaljViewModelTest {
             testTargetLevelPreselection(fakeTransactionRepo, fakeSwitchWatchRepo)
         ),
         DismissedPlanSource(fakeSuggestionRecordRepo, fakeDismissalRepo, preferencesRepository, fakeFundMetadataRepo),
-        InProgressSwitches(fakeSwitchWatchRepo, fakeSuggestionRecordRepo, preferencesRepository)
+        InProgressSwitches(fakeSwitchWatchRepo, fakeSuggestionRecordRepo, preferencesRepository),
+        computation
     )
+
+    /** Beräkningsdispatchern – samma klocka som [dispatcher], men räknar att fondens data räknas där. */
+    private val computation = CountingDispatcher(dispatcher)
 
     @Before
     fun setUp() {
@@ -303,6 +308,17 @@ class FondDetaljViewModelTest {
             var state = awaitItemSkipping { it.loading }
             assertTrue(state.isEmpty)
             assertEquals("Fond A", state.content.fundName)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `fondens data raknas pa berakningsdispatchern, inte pa huvudtraden`() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.uiState.test {
+            val state = awaitItemSkipping { it.loading }
+            assertEquals("Fond A", state.content.fundName)
+            assertTrue("fondens data räknades på huvudtråden", computation.dispatches > 0)
             cancelAndIgnoreRemainingEvents()
         }
     }

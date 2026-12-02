@@ -253,7 +253,7 @@ class ImportHoldingsViewModel @Inject constructor(
             row = row,
             matchedFund = match?.fund,
             matchConfidence = match?.confidence,
-            occasions = persistentListOf(ImportOccasion(date = date, dateConfident = dateConfident, dateEstimated = true, sharesText = row.shares.toString())),
+            occasions = persistentListOf(ImportOccasion(date = date, dateConfident = dateConfident, dateEstimated = true, sharesText = SwedishNumberFormat.formatShares(row.shares))),
             priceFetchFailed = priceFetchFailed
         )
     }

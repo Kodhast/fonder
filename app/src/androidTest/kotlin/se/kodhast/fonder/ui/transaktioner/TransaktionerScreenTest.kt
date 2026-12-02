@@ -110,7 +110,7 @@ class TransaktionerScreenTest {
 
         composeRule.onNodeWithText("Fond A", substring = true).assertExists()
         composeRule.onNodeWithText("Sälj · vinst +90,00 kr", substring = true).assertExists()
-        composeRule.onNodeWithText("10.0 andelar", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("10 andelar", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Belopp", substring = true).assertDoesNotExist()
     }
 
@@ -120,13 +120,13 @@ class TransaktionerScreenTest {
 
         composeRule.onNodeWithText("Fond A", substring = true).performClick()
 
-        composeRule.onNodeWithText("10.0 andelar", substring = true).assertExists()
+        composeRule.onNodeWithText("10 andelar", substring = true).assertExists()
         composeRule.onNodeWithText("Belopp", substring = true).assertExists()
         composeRule.onNodeWithText("Avgift 10,00 kr", substring = true).assertExists()
 
         composeRule.onNodeWithText("Fond A", substring = true).performClick()
 
-        composeRule.onNodeWithText("10.0 andelar", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("10 andelar", substring = true).assertDoesNotExist()
     }
 
     @Test

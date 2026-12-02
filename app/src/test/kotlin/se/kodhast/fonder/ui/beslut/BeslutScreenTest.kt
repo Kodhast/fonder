@@ -295,7 +295,7 @@ class BeslutScreenTest {
             // Steg 2 räknat från mockupens fördelning: nivå 5 har 14 000 av 100 000 kr, bytet flyttar 12 500 kr.
             // En decimal, som riskkortets staplar.
             "Nivå 5 ${MoneyFormat.percent(0.14)} → ${MoneyFormat.percent(0.015)}, nivå 2 ${MoneyFormat.percent(0.08)} → ${MoneyFormat.percent(0.205)}. Dessutom 1,05 % lägre avgift per år.",
-            "Sparar avgift · påverkar inte risken",
+            "Sparar avgift · samma risk",
             "Sverige Småbolag → Småbolag Index",
             "Samma sorts fond, 1,40 % → 0,40 % i avgift. Ca ${MoneyFormat.krWhole(960.0)}/år.",
             "Avslutade och överhoppade (3)",
