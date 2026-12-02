@@ -81,7 +81,7 @@ class FundAdviceTest {
     @Test
     fun `behall bara nar inget ar billigare och planen inte namner fonden`() {
         assertEquals(FundAdvice.Keep, state(fee = FeeComparisonUiState.NoCheaperAlternative).fundAdvice())
-        // Ett överhoppat byte är också planens: då är "passar ditt mål" inte sagt.
+        // Ett överhoppat byte är också planens: då är "inget byte föreslås" inte sant.
         assertEquals(FundAdvice.None(NoAdviceReason.DISMISSED), state(fee = FeeComparisonUiState.NoCheaperAlternative, dismissedPlan = 1).fundAdvice())
         // I depå ges ingen plan alls – där sägs skatten som förut.
         assertEquals(FundAdvice.None(NoAdviceReason.DEPA), state(fee = FeeComparisonUiState.NoCheaperAlternative, depa = true).fundAdvice())

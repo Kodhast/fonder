@@ -329,7 +329,7 @@ class FondDetaljContentTest {
     fun `behåll fonden när inget är billigare och planen inte nämner den`() {
         composeRule.setContent { FonderTheme { FondDetaljContent(state = keepContent) } }
         composeRule.onNodeWithText("Behåll fonden").assertIsDisplayed()
-        composeRule.onNodeWithText("Den passar ditt mål och är bland de billigaste av sitt slag.").assertIsDisplayed()
+        composeRule.onNodeWithText("Inget byte föreslås, och den är bland de billigaste av sitt slag.").assertIsDisplayed()
         composeRule.onNodeWithText("Varför?").assertDoesNotExist()
         composeRule.onNodeWithText("Följ").assertDoesNotExist()
     }

@@ -605,7 +605,7 @@ class FondDetaljScreenTest {
         }
 
         composeRule.onNodeWithText("Behåll fonden").assertExists()
-        composeRule.onNodeWithText("Den passar ditt mål och är bland de billigaste av sitt slag.").assertExists()
+        composeRule.onNodeWithText("Inget byte föreslås, och den är bland de billigaste av sitt slag.").assertExists()
     }
 
     @Test
