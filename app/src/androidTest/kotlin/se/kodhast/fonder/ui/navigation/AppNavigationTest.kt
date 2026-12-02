@@ -1,6 +1,7 @@
 package se.kodhast.fonder.ui.navigation
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
@@ -125,7 +127,9 @@ class AppNavigationTest {
             waitFor(beslutTab)
             composeRule.onNode(beslutTab).performClick()
             waitFor(hasText(SOLD_FUND_NAME, substring = true))
-            composeRule.onNodeWithText("Välj köpfond").performScrollTo().performClick()
+            // Klicket går genom knappens semantik: med 16 mellan korten kan knappen efter rullningen ligga
+            // under den flytande verktygsraden, och då träffar ett tryck i mitten raden i stället.
+            composeRule.onNodeWithText("Välj köpfond").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
 
             // Pågående byte. När övergången är klar är Beslut borta, så säljfondens namn kommer från
             // SwitchWatchViewModel – som fick bevakningens id ur nyckeln.

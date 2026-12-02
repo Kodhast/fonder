@@ -47,10 +47,10 @@ import se.kodhast.ui.components.AppSegmentedChoice
 import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.ConfirmDialog
 import se.kodhast.ui.components.FieldError
-import se.kodhast.ui.components.GroupLabel
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.SettingsCard
+import se.kodhast.ui.components.SettingsGroup
 import se.kodhast.ui.components.SettingsPage
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
@@ -204,201 +204,206 @@ fun SettingsContent(
     // Inställningarnas ram från android-ui (UI-19): topprad, grupprubrik över varje kort, samma avstånd som
     // i ReseApoteket och Dagboken. Bakgrundsjobb syns som prickarna i toppraden, inte som en snurra i ett kort.
     SettingsPage(stringResource(R.string.nav_settings), modifier, onBack) {
-        GroupLabel(stringResource(R.string.settings_appearance_section))
-        SettingsCard {
-            ItemRow(
-                title = stringResource(R.string.settings_theme_section),
-                below = {
-                    AppSegmentedChoice(
-                        options = ThemeMode.entries.map { stringResource(themeModeLabelRes(it)) },
-                        selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
-                        onSelect = { onThemeSelect(ThemeMode.entries[it]) }
-                    )
-                }
-            )
+        SettingsGroup(stringResource(R.string.settings_appearance_section)) {
+            SettingsCard {
+                ItemRow(
+                    title = stringResource(R.string.settings_theme_section),
+                    below = {
+                        AppSegmentedChoice(
+                            options = ThemeMode.entries.map { stringResource(themeModeLabelRes(it)) },
+                            selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
+                            onSelect = { onThemeSelect(ThemeMode.entries[it]) }
+                        )
+                    }
+                )
+            }
         }
 
-        GroupLabel(stringResource(R.string.settings_portfolio_section))
-        SettingsCard {
-            ItemRow(
-                title = stringResource(R.string.settings_riskprofile_section),
-                subtitle = stringResource(R.string.settings_riskprofile_body),
-                onClick = onOpenRiskProfile,
-                navigates = true
-            )
-            AppDivider()
-            ItemRow(
-                title = stringResource(R.string.settings_account_type_section),
-                subtitle = stringResource(R.string.settings_account_type_body),
-                below = {
-                    AppSegmentedChoice(
-                        options = AccountType.entries.map { stringResource(it.labelRes()) },
-                        selectedIndex = AccountType.entries.indexOf(state.accountType),
-                        onSelect = { onAccountTypeSelect(AccountType.entries[it]) }
-                    )
-                }
-            )
-            AppDivider()
-            // Bevakningstiden för pågående byten (SET-8, issue #244) — samma val som kontotypen
-            // (regel 4). Valet styr utgång, likvid på väg och "dag N av X" överallt.
-            val ttlOptions = SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS
-            ItemRow(
-                title = stringResource(R.string.settings_switch_watch_ttl_section),
-                subtitle = stringResource(R.string.settings_switch_watch_ttl_body),
-                below = {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        SettingsGroup(stringResource(R.string.settings_portfolio_section)) {
+            SettingsCard {
+                ItemRow(
+                    title = stringResource(R.string.settings_riskprofile_section),
+                    subtitle = stringResource(R.string.settings_riskprofile_body),
+                    onClick = onOpenRiskProfile,
+                    navigates = true
+                )
+                AppDivider()
+                ItemRow(
+                    title = stringResource(R.string.settings_account_type_section),
+                    subtitle = stringResource(R.string.settings_account_type_body),
+                    below = {
                         AppSegmentedChoice(
-                            options = ttlOptions.map { stringResource(R.string.format_settings_switch_watch_ttl_option, it) },
-                            selectedIndex = ttlOptions.indexOf(state.switchWatchTtlDays),
-                            onSelect = { onSwitchWatchTtlSelect(ttlOptions[it]) }
+                            options = AccountType.entries.map { stringResource(it.labelRes()) },
+                            selectedIndex = AccountType.entries.indexOf(state.accountType),
+                            onSelect = { onAccountTypeSelect(AccountType.entries[it]) }
                         )
-                        ItemRowText(title = null, subtitle = stringResource(R.string.settings_switch_watch_ttl_note))
                     }
-                }
-            )
-            AppDivider()
-            // Jämförelsereferensen (HEM-10, issue #102) — appens val är ett förslag, användarens
-            // val vinner. Raden säger alltid vilket av de två som gäller just nu.
-            ItemRow(
-                title = stringResource(R.string.settings_benchmark_section),
-                subtitle = state.chosenBenchmarkName
-                    ?.let { stringResource(R.string.format_settings_benchmark_chosen, it) }
-                    ?: stringResource(R.string.settings_benchmark_automatic),
-                below = {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                        ItemRowText(title = null, subtitle = stringResource(R.string.settings_benchmark_body))
-                        if (state.benchmarkPickFailed) FieldError(stringResource(R.string.settings_benchmark_pick_failed))
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            AppButton(text = stringResource(R.string.settings_benchmark_button), onClick = onOpenBenchmarkPicker)
-                            if (state.chosenBenchmarkName != null) {
+                )
+                AppDivider()
+                // Bevakningstiden för pågående byten (SET-8, issue #244) — samma val som kontotypen
+                // (regel 4). Valet styr utgång, likvid på väg och "dag N av X" överallt.
+                val ttlOptions = SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS
+                ItemRow(
+                    title = stringResource(R.string.settings_switch_watch_ttl_section),
+                    subtitle = stringResource(R.string.settings_switch_watch_ttl_body),
+                    below = {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            AppSegmentedChoice(
+                                options = ttlOptions.map { stringResource(R.string.format_settings_switch_watch_ttl_option, it) },
+                                selectedIndex = ttlOptions.indexOf(state.switchWatchTtlDays),
+                                onSelect = { onSwitchWatchTtlSelect(ttlOptions[it]) }
+                            )
+                            ItemRowText(title = null, subtitle = stringResource(R.string.settings_switch_watch_ttl_note))
+                        }
+                    }
+                )
+                AppDivider()
+                // Jämförelsereferensen (HEM-10, issue #102) — appens val är ett förslag, användarens
+                // val vinner. Raden säger alltid vilket av de två som gäller just nu.
+                ItemRow(
+                    title = stringResource(R.string.settings_benchmark_section),
+                    subtitle = state.chosenBenchmarkName
+                        ?.let { stringResource(R.string.format_settings_benchmark_chosen, it) }
+                        ?: stringResource(R.string.settings_benchmark_automatic),
+                    below = {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            ItemRowText(title = null, subtitle = stringResource(R.string.settings_benchmark_body))
+                            if (state.benchmarkPickFailed) FieldError(stringResource(R.string.settings_benchmark_pick_failed))
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                                AppButton(text = stringResource(R.string.settings_benchmark_button), onClick = onOpenBenchmarkPicker)
+                                if (state.chosenBenchmarkName != null) {
+                                    AppButton(
+                                        text = stringResource(R.string.settings_benchmark_clear),
+                                        onClick = onClearBenchmark,
+                                        variant = ButtonVariant.Text
+                                    )
+                                }
+                            }
+                        }
+                    }
+                )
+                AppDivider()
+                ItemRow(
+                    title = stringResource(R.string.settings_facit_section),
+                    subtitle = stringResource(R.string.settings_facit_body),
+                    onClick = onOpenFacit,
+                    navigates = true
+                )
+            }
+        }
+
+        SettingsGroup(stringResource(R.string.settings_data_section)) {
+            SettingsCard {
+                // Ingen "Uppdatera nu"-knapp längre (SET-2 struken): uppdatering sker med en
+                // dragning där datan faktiskt visas (UI-11), inte tre skärmar bort under en
+                // inställningsrubrik. Raden svarar på "hur färsk är datan", vilket är en annan
+                // fråga än "uppdatera den".
+                ItemRow(
+                    title = stringResource(R.string.settings_price_update_section),
+                    subtitle = stringResource(R.string.settings_price_update_body),
+                    below = { ItemRowText(title = null, subtitle = lastPriceSyncText(state.lastPriceSyncEpochMillis)) }
+                )
+                AppDivider()
+                ItemRow(
+                    title = stringResource(R.string.settings_import_section),
+                    subtitle = stringResource(R.string.settings_import_body),
+                    onClick = onImportHoldings,
+                    navigates = true
+                )
+                AppDivider()
+                ItemRow(
+                    title = stringResource(R.string.settings_import_orders_section),
+                    subtitle = stringResource(R.string.settings_import_orders_body),
+                    onClick = onImportOrders,
+                    navigates = true
+                )
+            }
+        }
+
+        SettingsGroup(stringResource(R.string.settings_backup_section)) {
+            SettingsCard(
+                modifier = Modifier
+                    .bringIntoViewRequester(backupBringIntoView)
+                    .testTag(SETTINGS_BACKUP_CARD_TEST_TAG)
+            ) {
+                // En rad för båda transporterna: det är samma kopia, och det är den Hems
+                // påminnelse (HEM-12) räknar från.
+                ItemRowText(title = null, subtitle = stringResource(R.string.settings_backup_body), modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
+                ItemRow(
+                    title = stringResource(R.string.settings_backup_file_title),
+                    below = {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            ItemRowText(title = null, subtitle = lastBackupText(state.lastBackup))
+                            // Meddelandet läses direkt ur tillståndet och kvitteras i ViewModel:en, av samma
+                            // skäl som "databasen tömd" nedan: en engångshändelse lagrad som bestående
+                            // tillstånd spelas upp igen vid varje rotation och återbesök (issue #78).
+                            state.backupMessage?.let { message ->
+                                Text(backupMessageText(message), style = AppTheme.typography.itemSubtitle)
+                                AppButton(text = stringResource(R.string.close), onClick = onBackupMessageDismiss, variant = ButtonVariant.Text)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                                 AppButton(
-                                    text = stringResource(R.string.settings_benchmark_clear),
-                                    onClick = onClearBenchmark,
+                                    text = stringResource(R.string.settings_backup_export_button),
+                                    onClick = onExportBackup,
+                                    enabled = !state.backupInProgress
+                                )
+                                AppButton(
+                                    text = stringResource(R.string.settings_backup_restore_button),
+                                    onClick = { showRestoreConfirm = true },
+                                    enabled = !state.backupInProgress,
                                     variant = ButtonVariant.Text
                                 )
                             }
                         }
                     }
-                }
-            )
-            AppDivider()
-            ItemRow(
-                title = stringResource(R.string.settings_facit_section),
-                subtitle = stringResource(R.string.settings_facit_body),
-                onClick = onOpenFacit,
-                navigates = true
-            )
-        }
-
-        GroupLabel(stringResource(R.string.settings_data_section))
-        SettingsCard {
-            // Ingen "Uppdatera nu"-knapp längre (SET-2 struken): uppdatering sker med en
-            // dragning där datan faktiskt visas (UI-11), inte tre skärmar bort under en
-            // inställningsrubrik. Raden svarar på "hur färsk är datan", vilket är en annan
-            // fråga än "uppdatera den".
-            ItemRow(
-                title = stringResource(R.string.settings_price_update_section),
-                subtitle = stringResource(R.string.settings_price_update_body),
-                below = { ItemRowText(title = null, subtitle = lastPriceSyncText(state.lastPriceSyncEpochMillis)) }
-            )
-            AppDivider()
-            ItemRow(
-                title = stringResource(R.string.settings_import_section),
-                subtitle = stringResource(R.string.settings_import_body),
-                onClick = onImportHoldings,
-                navigates = true
-            )
-            AppDivider()
-            ItemRow(
-                title = stringResource(R.string.settings_import_orders_section),
-                subtitle = stringResource(R.string.settings_import_orders_body),
-                onClick = onImportOrders,
-                navigates = true
-            )
-        }
-
-        GroupLabel(stringResource(R.string.settings_backup_section))
-        SettingsCard(
-            modifier = Modifier
-                .bringIntoViewRequester(backupBringIntoView)
-                .testTag(SETTINGS_BACKUP_CARD_TEST_TAG)
-        ) {
-            // En rad för båda transporterna: det är samma kopia, och det är den Hems
-            // påminnelse (HEM-12) räknar från.
-            ItemRowText(title = null, subtitle = stringResource(R.string.settings_backup_body), modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
-            ItemRow(
-                title = stringResource(R.string.settings_backup_file_title),
-                below = {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                        ItemRowText(title = null, subtitle = lastBackupText(state.lastBackup))
-                        // Meddelandet läses direkt ur tillståndet och kvitteras i ViewModel:en, av samma
-                        // skäl som "databasen tömd" nedan: en engångshändelse lagrad som bestående
-                        // tillstånd spelas upp igen vid varje rotation och återbesök (issue #78).
-                        state.backupMessage?.let { message ->
-                            Text(backupMessageText(message), style = AppTheme.typography.itemSubtitle)
-                            AppButton(text = stringResource(R.string.close), onClick = onBackupMessageDismiss, variant = ButtonVariant.Text)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            AppButton(
-                                text = stringResource(R.string.settings_backup_export_button),
-                                onClick = onExportBackup,
-                                enabled = !state.backupInProgress
-                            )
-                            AppButton(
-                                text = stringResource(R.string.settings_backup_restore_button),
-                                onClick = { showRestoreConfirm = true },
-                                enabled = !state.backupInProgress,
-                                variant = ButtonVariant.Text
-                            )
-                        }
-                    }
-                }
-            )
-            // Molnbackupen (SET-7) ligger i samma kort som filbackupen, inte i ett eget:
-            // det är samma data och samma kontrakt, bara en annan transport. Två kort hade
-            // antytt två sorters säkerhetskopia.
-            AppDivider()
-            ItemRow(
-                title = stringResource(R.string.settings_drive_backup_title),
-                subtitle = stringResource(R.string.settings_drive_backup_body),
-                below = {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                        if (state.driveBackupNeedsAuth) FieldError(stringResource(R.string.settings_drive_backup_needs_auth))
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            AppButton(
-                                text = stringResource(R.string.settings_drive_backup_button),
-                                onClick = onBackupToDrive,
-                                enabled = !state.backupInProgress
-                            )
-                            AppButton(
-                                text = stringResource(R.string.settings_drive_restore_button),
-                                onClick = { showDriveRestoreConfirm = true },
-                                enabled = !state.backupInProgress,
-                                variant = ButtonVariant.Text
-                            )
-                        }
-                    }
-                }
-            )
-        }
-
-        GroupLabel(stringResource(R.string.settings_danger_section))
-        AppCard(tone = Tone.Error, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
-            ItemRowText(title = null, subtitle = stringResource(R.string.settings_danger_body), modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
-            Column(Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                // Meddelandet läses direkt ur tillståndet och kvitteras i ViewModel:en — ingen
-                // lokal spegling via LaunchedEffect, som fick engångshändelsen att spelas upp
-                // igen vid varje rotation och återbesök (issue #78). Kvitteringen är också
-                // meddelandets enda väg ut; tidigare fanns ingen.
-                if (state.databaseCleared) {
-                    Text(stringResource(R.string.settings_clear_database_success), style = AppTheme.typography.itemSubtitle)
-                    AppButton(text = stringResource(R.string.close), onClick = onClearedMessageDismiss, variant = ButtonVariant.Text)
-                }
-                AppButton(
-                    text = stringResource(R.string.settings_clear_database_button),
-                    onClick = { showClearConfirm = true },
-                    variant = ButtonVariant.Destructive
                 )
+                // Molnbackupen (SET-7) ligger i samma kort som filbackupen, inte i ett eget:
+                // det är samma data och samma kontrakt, bara en annan transport. Två kort hade
+                // antytt två sorters säkerhetskopia.
+                AppDivider()
+                ItemRow(
+                    title = stringResource(R.string.settings_drive_backup_title),
+                    subtitle = stringResource(R.string.settings_drive_backup_body),
+                    below = {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            if (state.driveBackupNeedsAuth) FieldError(stringResource(R.string.settings_drive_backup_needs_auth))
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                                AppButton(
+                                    text = stringResource(R.string.settings_drive_backup_button),
+                                    onClick = onBackupToDrive,
+                                    enabled = !state.backupInProgress
+                                )
+                                AppButton(
+                                    text = stringResource(R.string.settings_drive_restore_button),
+                                    onClick = { showDriveRestoreConfirm = true },
+                                    enabled = !state.backupInProgress,
+                                    variant = ButtonVariant.Text
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+        }
+
+        SettingsGroup(stringResource(R.string.settings_danger_section)) {
+            AppCard(tone = Tone.Error, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+                ItemRowText(title = null, subtitle = stringResource(R.string.settings_danger_body), modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
+                Column(Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    // Meddelandet läses direkt ur tillståndet och kvitteras i ViewModel:en — ingen
+                    // lokal spegling via LaunchedEffect, som fick engångshändelsen att spelas upp
+                    // igen vid varje rotation och återbesök (issue #78). Kvitteringen är också
+                    // meddelandets enda väg ut; tidigare fanns ingen.
+                    if (state.databaseCleared) {
+                        Text(stringResource(R.string.settings_clear_database_success), style = AppTheme.typography.itemSubtitle)
+                        AppButton(text = stringResource(R.string.close), onClick = onClearedMessageDismiss, variant = ButtonVariant.Text)
+                    }
+                    AppButton(
+                        text = stringResource(R.string.settings_clear_database_button),
+                        onClick = { showClearConfirm = true },
+                        variant = ButtonVariant.Destructive
+                    )
+                }
             }
         }
     }
