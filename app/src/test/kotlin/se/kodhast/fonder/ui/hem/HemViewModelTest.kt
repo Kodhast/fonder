@@ -1088,7 +1088,7 @@ class HemViewModelTest {
         }
 
         preferencesRepository.setAccountType(AccountType.ISK_KF)
-        viewModel(today = { LocalDate.of(2027, 2, 1) }).uiState.test {
+        viewModel(today = { LocalDate.of(2028, 2, 1) }).uiState.test {
             assertNull(awaitItemSkipping { it.loading }.content.iskTax)
             cancelAndIgnoreRemainingEvents()
         }
