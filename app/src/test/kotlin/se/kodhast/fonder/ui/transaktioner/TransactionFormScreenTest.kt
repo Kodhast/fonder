@@ -92,7 +92,7 @@ class TransactionFormScreenTest {
 
     private val followForm = TransactionForm(fund = smabolag, type = TransactionType.SALJ, date = today, sharesText = "38,4615", priceText = "325,00")
 
-    /** "Registrera säljet" från Följ: fond och typ låsta, förifyllt, planraden förvald – får sparas oförändrat. */
+    /** "Säljet" från Följ: fond och typ låsta, förifyllt, planraden förvald – får sparas oförändrat. */
     private val follow = TransactionFormUiState(
         editor = editor(followForm, saveUnchanged = true).ui(),
         funds = persistentListOf(smabolag),
