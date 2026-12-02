@@ -134,7 +134,7 @@ fun switchOptionText(label: SwitchOptionLabel): String = when (label) {
 
     is SwitchOptionLabel.Watch -> {
         val sold = LocalDate.ofEpochDay(label.soldAtEpochDay).format(dateFormatter)
-        label.proceedsKr?.let { stringResource(R.string.format_switch_option_watch_amount, label.sellFundName, sold, MoneyFormat.krExact(it)) }
+        label.proceedsKr?.let { stringResource(R.string.format_switch_option_watch_amount, label.sellFundName, sold, MoneyFormat.kr(it)) }
             ?: stringResource(R.string.format_switch_option_watch, label.sellFundName, sold)
     }
 

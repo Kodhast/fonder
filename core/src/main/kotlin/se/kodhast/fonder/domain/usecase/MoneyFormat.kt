@@ -14,8 +14,8 @@ object MoneyFormat {
      * Formaterar ett kronbelopp för visning: med ören under 1 000 kr, i hela kronor från 1 000 kr, t.ex.
      * 834.5 → "834,50 kr", 1234.5 → "1 235 kr", -2140.0 → "-2 140 kr". Mats beslut 2026-12-02 (plan för
      * nybörjarvänligare app, beslut 4): ören på stora belopp är brus. Gränsen gäller beloppet avrundat till
-     * ören, så 999,996 kr blir "1 000 kr" och aldrig "1 000,00 kr". Kurser per andel och formulär
-     * visar alltid ören, se [krExact].
+     * ören, så 999,996 kr blir "1 000 kr" och aldrig "1 000,00 kr". Kurser per andel visar
+     * alltid ören, se [krExact].
      */
     fun kr(amount: Double): String {
         val cents = java.math.BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP)
@@ -24,8 +24,7 @@ object MoneyFormat {
 
     /**
      * Formaterar ett kronbelopp alltid med ören, t.ex. 1234.5 → "1 234,50 kr" — för kurser per andel
-     * (NAV, GAV, köpkurs), där kronan inte är upplösningen, och för formuläret, där beloppet ska gå att
-     * jämföra med avräkningsnotan öre för öre.
+     * (NAV, GAV, köpkurs), där kronan inte är upplösningen,.
      */
     fun krExact(amount: Double): String = String.format(locale, "%,.2f kr", amount)
 
