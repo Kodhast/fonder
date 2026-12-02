@@ -63,6 +63,7 @@ fun FundSearchScreen(
         onRefresh = { viewModel.onEvent(FundSearchEvent.Refresh) },
         onRetry = { viewModel.onEvent(FundSearchEvent.Retry) },
         onPickFund = onPickFund,
+        onPickAvanzaHit = onPickFund?.let { pick -> { hit -> viewModel.onEvent(FundSearchEvent.PickAvanzaHit(hit, pick)) } },
         modifier = modifier
     )
 }
@@ -100,6 +101,8 @@ fun FundSearchContent(
      * lägg till i bevakningen.
      */
     onPickFund: ((Fund) -> Unit)? = null,
+    /** Väljarläget för en träff hos Avanza: ViewModeln slår upp fondens valuta först. Null = träffen lämnas som den är. */
+    onPickAvanzaHit: ((AvanzaSearchHit) -> Unit)? = null,
     onRefresh: () -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -162,7 +165,11 @@ fun FundSearchContent(
                 added = onPickFund == null && row.hit.isin != null && row.hit.isin in state.addedFundIds,
                 actionLabelRes = actionLabelRes,
                 onAction = {
-                    if (onPickFund != null) row.hit.toFund()?.let(onPickFund) else onAddAvanzaHit(row.hit)
+                    when {
+                        onPickFund == null -> onAddAvanzaHit(row.hit)
+                        onPickAvanzaHit != null -> onPickAvanzaHit(row.hit)
+                        else -> row.hit.toFund()?.let(onPickFund)
+                    }
                 }
             )
         }

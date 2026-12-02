@@ -280,7 +280,7 @@ class InstrumentSearchRepositoryTest {
 
         val hits = repository.search("nordisk").getOrThrow()
         assertEquals(listOf("SEK", "SEK"), hits.map { it.currency })
-        assertTrue(hits.all { it.needsDetails })
+        assertTrue("guiden är inte frågad än – den slås upp när fonden läggs till", hits.none { it.detailsLoaded })
 
         val detailed = hits.map { repository.details(it) }
         assertEquals(listOf("USD", "USD"), detailed.map { it.currency })

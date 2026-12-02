@@ -27,7 +27,8 @@ interface InstrumentSearchRepository {
      * [MAX_ETF_HITS] ETF:er), i källans ordning.
      *
      * - En fond får ISIN och risknivå ur fondlistan när den finns där (ett anrop för hela sökningen);
-     *   fondens valuta, och det fondlistan inte hade, slås upp med [details]. Fram till dess är valutan "SEK".
+     *   det fondlistan inte hade slås upp med [details], och fondens valuta likaså när fonden läggs till
+     *   eller väljs. Fram till dess är valutan "SEK".
      * - En träff per ETF: noteringen i kronor (med ISIN, [AvanzaSearchHit.tradable]) när en sådan finns,
      *   annars den första noteringen i annan valuta. En ETF vars detaljvy inte går att hämta hoppas över
      *   utan att fälla de andra.

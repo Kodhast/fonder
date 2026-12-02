@@ -140,6 +140,9 @@ sealed interface FundSearchEvent {
 
     /** Lägger till en fond eller ETF ur träffarna hos Avanza (NAV-3, POR-11) – bara en träff som kan följas. */
     data class AddAvanzaHit(val hit: AvanzaSearchHit) : FundSearchEvent
+
+    /** Väljarläget: träffen hos Avanza lämnas till [onPicked] som samma fond som "Lägg till" hade sparat. */
+    data class PickAvanzaHit(val hit: AvanzaSearchHit, val onPicked: (Fund) -> Unit) : FundSearchEvent
 }
 
 /**
@@ -295,6 +298,7 @@ class FundSearchViewModel @AssistedInject constructor(
             is FundSearchEvent.ChoiceSelected -> onChoiceSelected(event.choice)
             is FundSearchEvent.AddFund -> addFund(event.fund)
             is FundSearchEvent.AddAvanzaHit -> addAvanzaHit(event.hit)
+            is FundSearchEvent.PickAvanzaHit -> pickAvanzaHit(event.hit, event.onPicked)
         }
     }
 
@@ -342,6 +346,7 @@ class FundSearchViewModel @AssistedInject constructor(
         if (catalogJob?.isActive == true) return
         catalogJob = viewModelScope.launch {
             if (pulled) catalogState.update { it.copy(refreshing = true) }
+            val shownBeforeLoad = catalogState.value.error == null && visibleFunds.value.isNotEmpty()
             try {
                 // Null = hämtningen misslyckades: felet visas som eget läge (issue #78), aldrig som noll träffar.
                 val catalog = fundPriceRepository.fetchFundCatalog()
@@ -353,8 +358,9 @@ class FundSearchViewModel @AssistedInject constructor(
                 }
                 val chosen = choice.value
                 if (chosen is FundSearchChoice.Company && catalog.companies.any { it.id == chosen.id }) {
-                    // Bolagets lista hämtas; går det inte visas felet, inte en tom lista (issue #78).
-                    loadCompany(chosen.id, keepShownListOnFailure = false)
+                    // Bolagets lista hämtas; går det inte visas felet, inte en tom lista (issue #78). Drog
+                    // användaren ned över en lista som redan visas står den kvar (POR-3, NAV-3).
+                    loadCompany(chosen.id, keepShownListOnFailure = pulled && shownBeforeLoad)
                     return@launch
                 }
                 // Ett sparat bolag som inte längre finns i katalogen ger förvalet (NAV-3). Sätts direkt, inte via
@@ -435,7 +441,7 @@ class FundSearchViewModel @AssistedInject constructor(
         return when (mapped.cause) {
             DataError.Network -> mapped.withMessage(R.string.fondsok_load_failed_body)
             DataError.SourceUnreadable -> mapped.withMessage(R.string.fondsok_avanza_unreadable_body)
-            else -> mapped
+            else -> mapped.withMessage(R.string.fondsok_load_failed_body)
         }
     }
 
@@ -529,22 +535,36 @@ class FundSearchViewModel @AssistedInject constructor(
      * följas (inget ISIN, ETF i annan valuta) läggs aldrig till.
      */
     private fun addAvanzaHit(hit: AvanzaSearchHit) {
-        val fund = hit.toFund() ?: return
-        val isin = fund.fundId
+        val isin = hit.toFund()?.fundId ?: return
         viewModelScope.launch {
             if (isin !in trackedKeys.first()) {
-                val saved = when (hit.instrumentType) {
-                    InstrumentType.ETF -> fund
-
-                    InstrumentType.FUND -> fundPriceRepository.findFundByIsin(isin)
-                        ?.takeIf { it.instrumentType == InstrumentType.FUND }
-                        ?.copy(fundId = isin, isin = isin)
-                        ?: (if (hit.detailsLoaded) hit else instrumentSearchRepository.details(hit)).toFund()
-                        ?: fund
-                }
-                transactionRepository.upsertFund(saved)
+                resolveAvanzaFund(hit)?.let { transactionRepository.upsertFund(it) }
             }
             addedThisSession.value = addedThisSession.value + isin
+        }
+    }
+
+    /** Väljarläget: samma fond som [addAvanzaHit] hade sparat, lämnad till [onPicked] i stället för sparad. */
+    private fun pickAvanzaHit(hit: AvanzaSearchHit, onPicked: (Fund) -> Unit) {
+        if (hit.toFund() == null) return
+        viewModelScope.launch { resolveAvanzaFund(hit)?.let(onPicked) }
+    }
+
+    /**
+     * Fonden bakom en träff hos Avanza, med valutan slagen upp på ett ställe: ISIN-uppslaget, annars guiden,
+     * annars träffens egna uppgifter. Null när träffen inte kan följas.
+     */
+    private suspend fun resolveAvanzaFund(hit: AvanzaSearchHit): Fund? {
+        val fund = hit.toFund() ?: return null
+        val isin = fund.fundId
+        return when (hit.instrumentType) {
+            InstrumentType.ETF -> fund
+
+            InstrumentType.FUND -> fundPriceRepository.findFundByIsin(isin)
+                ?.takeIf { it.instrumentType == InstrumentType.FUND }
+                ?.copy(fundId = isin, isin = isin)
+                ?: (if (hit.detailsLoaded) hit else instrumentSearchRepository.details(hit)).toFund()
+                ?: fund
         }
     }
 

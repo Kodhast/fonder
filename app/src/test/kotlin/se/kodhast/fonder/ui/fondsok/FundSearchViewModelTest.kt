@@ -741,6 +741,60 @@ class FundSearchViewModelTest {
     }
 
     @Test
+    fun `dra ned behåller bolagets lista när den nya hämtningen av den misslyckas (POR-3)`() = runTest(dispatcher) {
+        var fail = false
+        val flaky = object : FakePriceRepo() {
+            override suspend fun fetchFundsForCompany(companyId: String): List<Fund>? = if (fail) null else super.fetchFundsForCompany(companyId)
+        }
+        val vm = loadedViewModel(priceRepo = flaky)
+        val shown = vm.uiState.value.results
+        assertTrue(shown.isNotEmpty())
+
+        fail = true
+        vm.onEvent(FundSearchEvent.Refresh)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.error)
+        assertEquals(shown, vm.uiState.value.results)
+        assertFalse(vm.uiState.value.loading)
+    }
+
+    @Test
+    fun `ett oväntat fel i sökningen hos Avanza har fondsökens text`() = runTest(dispatcher) {
+        val failing = object : InstrumentSearchRepository by fakeEtfRepo {
+            override suspend fun search(query: String): Result<List<AvanzaSearchHit>> = Result.failure(DataError.Unknown)
+        }
+        val vm = viewModel(searchRepo = failing, choice = null)
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.onEvent(FundSearchEvent.QueryChange("Nordisk"))
+        advanceUntilIdle()
+
+        assertEquals(R.string.fondsok_load_failed_body, vm.uiState.value.avanza.error?.message)
+    }
+
+    @Test
+    fun `i väljarläget lämnas en fond hos Avanza med guidens valuta, som när den läggs till`() = runTest(dispatcher) {
+        val searchRepo = object : InstrumentSearchRepository by fakeEtfRepo {
+            override suspend fun details(hit: AvanzaSearchHit): AvanzaSearchHit = hit.copy(currency = "USD", detailsLoaded = true)
+        }
+        val vm = viewModel(searchRepo = searchRepo, choice = null, picking = true)
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        val picked = mutableListOf<Fund>()
+
+        vm.onEvent(FundSearchEvent.PickAvanzaHit(dollarranta.copy(isin = "LU0000NDR003")) { picked += it })
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Fund(fundId = "LU0000NDR003", name = "Nordisk Dollarränta (USD)", currency = "USD", isin = "LU0000NDR003", instrumentType = InstrumentType.FUND)),
+            picked
+        )
+        assertTrue("väljarläget sparar ingen fond", addedFunds.isEmpty())
+    }
+
+    @Test
     fun `Försök igen efter ett misslyckat sparat bolag hämtar bolagets lista`() = runTest(dispatcher) {
         var fail = true
         val flaky = object : FakePriceRepo() {

@@ -5,9 +5,9 @@ package se.kodhast.fonder.domain.model
  * Avanza" (issue #304, #327; NAV-3, POR-11, TP-22).
  *
  * - **Vanlig fond** ([InstrumentType.FUND]): en träff per fond. ISIN, risknivå och fondens valuta finns inte
- *   i söksvaret; ISIN och risknivå läses ur fondlistan när fonden finns där, och fondens guide slås alltid
- *   upp för valutan ([detailsLoaded] säger att guiden är frågad). En fond i annan valuta än kronor går att
- *   följa – Avanzas kurser är alltid i kronor (TP-14).
+ *   i söksvaret; ISIN och risknivå läses ur fondlistan när fonden finns där, annars ur fondens guide, och
+ *   valutan ur guiden när fonden läggs till eller väljs ([detailsLoaded] säger att guiden är frågad). En fond
+ *   i annan valuta än kronor går att följa – Avanzas kurser är alltid i kronor (TP-14).
  * - **ETF** ([InstrumentType.ETF]): en ETF har en notering per marknadsplats; träffen är den notering appen
  *   kan följa – den i kronor – eller, när ETF:en bara handlas i andra valutor, den första av dem.
  *
@@ -49,13 +49,14 @@ data class AvanzaSearchHit(
         get() = isin != null && (instrumentType == InstrumentType.FUND || currency.equals(SEK, ignoreCase = true))
 
     /**
-     * Något återstår att slå upp: för en fond guiden (valutan, och ISIN och risknivå om fondlistan inte gav
-     * dem), för en ETF i kronor risknivån.
+     * ISIN eller risknivå återstår att slå upp: en fond som fondlistan inte gav dem för, en ETF i kronor utan
+     * känd risknivå. Fondens valuta slås inte upp per träff i listan (ett anrop per fond och sökning) utan
+     * först när fonden läggs till eller väljs.
      */
     val needsDetails: Boolean
         get() = !detailsLoaded &&
             when (instrumentType) {
-                InstrumentType.FUND -> true
+                InstrumentType.FUND -> isin == null || riskLevel == null
                 InstrumentType.ETF -> tradable && riskLevel == null
             }
 

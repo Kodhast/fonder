@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import app.cash.turbine.test
 import io.mockk.mockk
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -606,6 +607,35 @@ class SettingsViewModelTest {
             assertEquals("IE0000NT1001", preferences.chosenBenchmarkIsin.first())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `ett senare val av jämförelsefond skrivs inte över av ett långsamt ETF-uppslag`() = runTest(dispatcher) {
+        val preferences = PreferencesRepository(dataStore)
+        val gate = CompletableDeferred<Unit>()
+        fakeFundMetadataRepo.beforeCacheEtfFacts = { gate.await() }
+        val vm = viewModel(preferences)
+
+        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)))
+        advanceUntilIdle()
+        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "SE0000NGI001", name = "Nordisk Global Index A", isin = "SE0000NGI001")))
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("SE0000NGI001", preferences.chosenBenchmarkIsin.first())
+    }
+
+    @Test
+    fun `en ETF sparas som jämförelsefond även när uppslaget av namnet kastar`() = runTest(dispatcher) {
+        val preferences = PreferencesRepository(dataStore)
+        fakeFundMetadataRepo.beforeCacheEtfFacts = { throw IllegalStateException("databasen låst") }
+        val vm = viewModel(preferences)
+
+        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)))
+        advanceUntilIdle()
+
+        assertEquals("IE0000NT1001", preferences.chosenBenchmarkIsin.first())
     }
 
     @Test

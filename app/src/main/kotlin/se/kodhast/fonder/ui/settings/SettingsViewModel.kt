@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.data.repository.BackupFormatException
@@ -300,8 +301,12 @@ class SettingsViewModel @Inject constructor(
      * bytesplanen (issue #88) — annars hade den valda fondens historik dröjt till nästa
      * backstop, alltså upp till ett halvt dygn.
      */
+    private var benchmarkJob: Job? = null
+
     private fun chooseBenchmark(fund: Fund) {
-        viewModelScope.launch {
+        // Ett nytt val avbryter ett pågående: ETF-uppslaget går över nätet och fick annars skriva över ett senare val.
+        benchmarkJob?.cancel()
+        benchmarkJob = viewModelScope.launch {
             val isin = fund.isin ?: fundPriceRepository.lookupIsin(fund.fundId)
             if (isin == null) {
                 benchmarkPickFailed.value = true
@@ -310,8 +315,11 @@ class SettingsViewModel @Inject constructor(
             benchmarkPickFailed.value = false
             // En ETF som inte bevakas finns inte i metadatacachen, och namnet läses bara därifrån: slå upp den
             // innan valet sparas, annars visas valet med sitt ISIN.
-            if (fund.instrumentType == InstrumentType.ETF && fundMetadataRepository.cachedMetadataFor(listOf(isin)).isEmpty()) {
-                fundMetadataRepository.cacheEtfFacts(isin)
+            // Uppslaget är bara för namnet: går det fel sparas valet ändå.
+            suspendRunCatching {
+                if (fund.instrumentType == InstrumentType.ETF && fundMetadataRepository.cachedMetadataFor(listOf(isin)).isEmpty()) {
+                    fundMetadataRepository.cacheEtfFacts(isin)
+                }
             }
             preferences.setChosenBenchmarkIsin(isin)
             fundPriceRefreshScheduler.triggerBenchmarkScan()
@@ -320,7 +328,8 @@ class SettingsViewModel @Inject constructor(
 
     /** Rensar det egna valet — appens automatiska referens (issue #101) gäller då igen. */
     private fun clearBenchmark() {
-        viewModelScope.launch {
+        benchmarkJob?.cancel()
+        benchmarkJob = viewModelScope.launch {
             benchmarkPickFailed.value = false
             preferences.clearChosenBenchmarkIsin()
             fundPriceRefreshScheduler.triggerBenchmarkScan()
