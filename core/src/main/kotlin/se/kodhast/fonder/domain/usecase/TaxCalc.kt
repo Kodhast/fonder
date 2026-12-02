@@ -55,7 +55,8 @@ object TaxCalc {
      */
     val ISK_PARAMETERS: Map<Int, IskParameters> = mapOf(
         2025 to IskParameters(governmentBondRate = 0.0196, taxFreeAmount = 150_000.0),
-        2026 to IskParameters(governmentBondRate = 0.0255, taxFreeAmount = 300_000.0)
+        2026 to IskParameters(governmentBondRate = 0.0255, taxFreeAmount = 300_000.0),
+        2027 to IskParameters(governmentBondRate = 0.0288, taxFreeAmount = 300_000.0)
     )
 
     /** Schablonskatten på ISK/KF för [year]. */
