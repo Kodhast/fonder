@@ -14,12 +14,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.domain.model.AccountType
+import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
@@ -169,6 +172,52 @@ class PreferencesRepositoryTest {
         assertEquals(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS, repository.switchWatchTtlDays.first())
     }
 
+    // --- Notiser om väntande beslut (issue #311) ---
+
+    @Test
+    fun `notiser ar av innan nagot val gjorts`() = runTest {
+        assertFalse(repository.notificationsEnabled.first())
+    }
+
+    @Test
+    fun `notisvalet rundturar och kan slas av igen`() = runTest {
+        repository.setNotificationsEnabled(true)
+        assertTrue(repository.notificationsEnabled.first())
+
+        repository.setNotificationsEnabled(false)
+        assertFalse(repository.notificationsEnabled.first())
+    }
+
+    @Test
+    fun `notisloggen ar tom innan nagon notis visats`() = runTest {
+        assertEquals(DecisionNoticeLog(), repository.decisionNoticeLog.first())
+    }
+
+    @Test
+    fun `notisloggen rundturar och en ny sparning ersatter den gamla`() = runTest {
+        repository.setDecisionNoticeLog(DecisionNoticeLog(lastNoticeEpochDay = 20_400L, notifiedKeys = setOf("a", "b")))
+        assertEquals(DecisionNoticeLog(20_400L, setOf("a", "b")), repository.decisionNoticeLog.first())
+
+        // Ersätter, slår inte ihop: en nyckel som planeraren släppt ska inte ligga kvar.
+        repository.setDecisionNoticeLog(DecisionNoticeLog(lastNoticeEpochDay = 20_401L, notifiedKeys = setOf("c")))
+        assertEquals(DecisionNoticeLog(20_401L, setOf("c")), repository.decisionNoticeLog.first())
+
+        // Tillbaka till tom — ingen dag och inga nycklar blir kvar.
+        repository.setDecisionNoticeLog(DecisionNoticeLog())
+        assertEquals(DecisionNoticeLog(), repository.decisionNoticeLog.first())
+    }
+
+    @Test
+    fun `notisloggen kan tommas utan att rora notisvalet`() = runTest {
+        repository.setNotificationsEnabled(true)
+        repository.setDecisionNoticeLog(DecisionNoticeLog(lastNoticeEpochDay = 20_400L, notifiedKeys = setOf("a")))
+
+        repository.clearDecisionNoticeLog()
+
+        assertEquals(DecisionNoticeLog(), repository.decisionNoticeLog.first())
+        assertTrue(repository.notificationsEnabled.first())
+    }
+
     // --- Trasig inställningsfil ---
 
     @Test
@@ -204,6 +253,8 @@ class PreferencesRepositoryTest {
         assertNull(repo.riskProfile.first())
         assertNull(repo.accountType.first())
         assertNull(repo.lastPriceSyncEpochMillis.first())
+        assertFalse(repo.notificationsEnabled.first())
+        assertEquals(DecisionNoticeLog(), repo.decisionNoticeLog.first())
     }
 }
 

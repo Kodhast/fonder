@@ -96,12 +96,13 @@ class LocalBackupRepository @Inject constructor(
         accountType = preferences.accountType.first(),
         themeMode = preferences.themeMode.first(),
         chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
-        switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first()
+        switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
+        notificationsEnabled = preferences.notificationsEnabled.first()
     )
 
     /**
      * Room-halvan via [InvalidationTracker] på kontraktets tabeller — bara en signal, ingen
-     * läsning av raderna — och DataStore-halvan via kontraktets fem inställningar. Varje källa
+     * läsning av raderna — och DataStore-halvan via kontraktets sex inställningar. Varje källa
      * ger en första signal, så anroparen bör `debounce`:a.
      */
     override fun observeChanges(): Flow<Unit> = merge(
@@ -119,7 +120,8 @@ class LocalBackupRepository @Inject constructor(
         preferences.accountType.map { },
         preferences.themeMode.map { },
         preferences.chosenBenchmarkIsin.map { },
-        preferences.switchWatchTtlDaysSetting.map { }
+        preferences.switchWatchTtlDaysSetting.map { },
+        preferences.notificationsEnabled.map { }
     )
 
     /**
@@ -182,6 +184,10 @@ class LocalBackupRepository @Inject constructor(
                 ?.takeIf { it in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS }
                 ?.let { preferences.setSwitchWatchTtlDays(it) }
                 ?: preferences.clearSwitchWatchTtlDays()
+            // Alltid skrivet, som temat: en fil utan valet läses som "av" (default i
+            // BackupPayload), och ett val gjort efter att filen skrevs överlever inte (SET-6).
+            // Loggen över redan visade notiser är den här enhetens driftstatus och rörs inte.
+            preferences.setNotificationsEnabled(payload.notificationsEnabled)
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()
