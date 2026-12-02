@@ -29,8 +29,9 @@ Filer under `data/repository/`:
 - **`BackupRepository.kt`** — interfacet (`export(): Result<String>`,
   `restore(json): Result<RestoreSummary>`, `snapshot(): BackupPayload`, `observeChanges()`) och
   `LocalBackupRepository`. `snapshot` är samma läsning som `export` gör, oserialiserad;
-  `observeChanges` signalerar (grovt, via Room-`InvalidationTracker` på kontraktets tabeller och
-  kontraktets DataStore-värden) att något kan ha ändrats. Ny tabell i kontraktet → lägg entitetens `TABLE_NAME` i
+  `observeChanges` signalerar (grovt, via Room-`InvalidationTracker` på kontraktets tabeller och, via
+  `contractSettingChanges`, de DataStore-värden som räknas i fingeravtrycket – bara vid verklig ändring) att
+  något kan ha ändrats. Ny tabell i kontraktet → lägg entitetens `TABLE_NAME` i
   `CONTRACT_TABLES` också, annars missar Hems påminnelse (HEM-12) ändringar i den.
 
 **Kontraktet är en `String`, inte en `Uri` eller en fil.** Transporten hör inte hemma i
@@ -138,7 +139,7 @@ arbetsnamn `fonder_drive_backup` och `fonder_drive_backup_now` avregistreras vid
 
 | Del | Var | Vad |
 |---|---|---|
-| `BackupFingerprint` | `data/repository/BackupFingerprint.kt` | SHA-256 över `BackupSerializer.encode` av en normaliserad payload: `exportedAtEpochMillis = 0`, `Fund.fondlistaFundId` bortplockad, bara kvitterade förslag (`followed != null`) och utan sina köpkandidater, av bevakningarnas kandidater bara de användaren lagt till (`MANUELL`, utan id/position/nollpunkt), utgångna bevakningar (`UTGANGEN`) räknade som öppna, listor sorterade. Det som bakgrunden själv skriver ska inte ge en påminnelse. Nytt fält i kontraktet följer med automatiskt – är det något bakgrunden skriver, normalisera bort det här och i `BackupFingerprintTest`. |
+| `BackupFingerprint` | `data/repository/BackupFingerprint.kt` | SHA-256 över `BackupSerializer.encode` av en normaliserad payload: `exportedAtEpochMillis = 0`, `Fund.fondlistaFundId` bortplockad, bara kvitterade förslag (`followed != null`) och utan sina köpkandidater, av bevakningarnas kandidater bara de användaren lagt till (`MANUELL`, utan id/position/nollpunkt), utgångna bevakningar (`UTGANGEN`) räknade som öppna, valet Sök hos (`fundSearchChoice`) bortplockat, listor sorterade. Det som bakgrunden själv skriver ska inte ge en påminnelse. **Undantag för ett användarval:** `fundSearchChoice` (#327) ingår i kopian så att det följer med en återställning, men är ett sökläge och inget innehav – ett byte av sökkälla ska inte ge påminnelsen (HEM-12); det står därför inte heller i `contractSettingChanges`. Nytt fält i kontraktet följer med automatiskt – är det något bakgrunden skriver, eller ett sådant sökläge, normalisera bort det här, i `contractSettingChanges` och i `BackupFingerprintTest`. |
 | `BackupStatusRepository` | `data/repository/BackupStatusRepository.kt` | `recordBackup(json, target)` efter varje lyckad kopia **och** återställning – fingeravtryck och antal ur **exakt** den sträng som skrevs eller lästes, aldrig ur en ny läsning; `reminder` = `observeChanges` → debounce → `snapshot` → `BackupReminderCalc`. Ingen skrivväg behöver flagga ändringar. |
 | `BackupReminderCalc` | `domain/usecase/BackupReminderCalc.kt` | Ren regel: ingen data → ingen påminnelse; ingen kopia → påminnelse; annat fingeravtryck → påminnelse med antal nya transaktioner. |
 

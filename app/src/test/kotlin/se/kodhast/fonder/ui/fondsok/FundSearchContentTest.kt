@@ -2,6 +2,9 @@ package se.kodhast.fonder.ui.fondsok
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -296,6 +299,38 @@ class FundSearchContentTest {
         composeRule.onNodeWithText("Kunde inte söka hos Avanza").assertIsDisplayed()
         composeRule.onNodeWithText("Försök igen").performClick()
         assertEquals(1, retries)
+    }
+
+    @Test
+    fun `med Avanza valt och en ETF bland träffarna står förklaringen av ETF-er under (POR-11)`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaHits) } }
+
+        composeRule.onNodeWithText("En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.").assertExists()
+    }
+
+    @Test
+    fun `med Avanza valt utan ETF bland träffarna står ingen förklaring`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaHits.copy(avanza = AvanzaSearchState(term = "nordisk", hits = persistentListOf(globalIndex)))) } }
+
+        composeRule.onAllNodesWithText("En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `ett sparat fondbolag som inte kan slås upp har ett värde och går att byta till Avanza`() {
+        val chosen = mutableListOf<FundSearchChoice>()
+        val saved = FundSearchUiState(list = ListUiState.Loading, choice = FundSearchChoice.Company("AMF"))
+        var state by mutableStateOf(saved)
+        composeRule.setContent { FonderTheme { FundSearchContent(state = state, onChoiceSelect = { chosen += it }) } }
+
+        // Katalogen laddar: bolagets namn är okänt än.
+        composeRule.onNodeWithContentDescription("Sök hos, Hämtar fondbolag …").assertIsDisplayed()
+
+        // Katalogen gick inte att hämta.
+        state = saved.copy(list = ListUiState.Error(AppErrors.map(DataError.Network)))
+        composeRule.onNodeWithContentDescription("Sök hos, Fondbolag").performClick()
+        composeRule.onNodeWithText("Avanza").performClick()
+
+        assertEquals(listOf<FundSearchChoice>(FundSearchChoice.Avanza), chosen)
     }
 
     @Test

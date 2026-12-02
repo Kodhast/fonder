@@ -7,6 +7,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -105,7 +106,7 @@ class LocalBackupRepository @Inject constructor(
 
     /**
      * Room-halvan via [InvalidationTracker] på kontraktets tabeller — bara en signal, ingen
-     * läsning av raderna — och DataStore-halvan via kontraktets inställningar. Varje källa
+     * läsning av raderna — och DataStore-halvan via [contractSettingChanges]. Varje källa
      * ger en första signal, så anroparen bör `debounce`:a.
      */
     override fun observeChanges(): Flow<Unit> = merge(
@@ -119,14 +120,7 @@ class LocalBackupRepository @Inject constructor(
             send(Unit)
             awaitClose { database.invalidationTracker.removeObserver(observer) }
         },
-        preferences.riskProfile.map { },
-        preferences.accountType.map { },
-        preferences.themeMode.map { },
-        preferences.chosenBenchmarkIsin.map { },
-        preferences.switchWatchTtlDaysSetting.map { },
-        preferences.targetPortfolio.map { },
-        preferences.notificationsEnabled.map { },
-        preferences.fundSearchChoiceSetting.map { }
+        contractSettingChanges(preferences)
     )
 
     /**
@@ -221,6 +215,22 @@ class LocalBackupRepository @Inject constructor(
         }
     }
 }
+
+/**
+ * DataStore-halvan av [LocalBackupRepository.observeChanges]: en signal när en inställning som räknas i
+ * fingeravtrycket ([BackupFingerprint]) ändras, med en första signal per inställning. Bara de – inte valet
+ * "Sök hos", som ingår i kopian men inte i fingeravtrycket – och bara vid en verklig ändring: DataStore ger ett
+ * nytt värde i varje flöde vid varje skrivning, också av driftstatus som senaste kursuppdatering.
+ */
+internal fun contractSettingChanges(preferences: PreferencesRepository): Flow<Unit> = merge(
+    preferences.riskProfile.distinctUntilChanged().map { },
+    preferences.accountType.distinctUntilChanged().map { },
+    preferences.themeMode.distinctUntilChanged().map { },
+    preferences.chosenBenchmarkIsin.distinctUntilChanged().map { },
+    preferences.switchWatchTtlDaysSetting.distinctUntilChanged().map { },
+    preferences.targetPortfolio.distinctUntilChanged().map { },
+    preferences.notificationsEnabled.distinctUntilChanged().map { }
+)
 
 /** Room-tabellerna som bär backup-kontraktet — se [LocalBackupRepository.observeChanges]. */
 private val CONTRACT_TABLES = arrayOf(

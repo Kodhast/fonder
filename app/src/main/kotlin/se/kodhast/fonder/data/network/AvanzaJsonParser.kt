@@ -5,6 +5,9 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import se.kodhast.fonder.domain.model.IsinPricePoint
 
 /**
@@ -27,13 +30,6 @@ object AvanzaJsonParser {
 
     @Serializable
     private data class FundSearchView(val isin: String, val name: String, val orderbookId: String)
-
-    @Serializable
-    private data class GuideResponse(
-        val currency: String? = null,
-        val isin: String? = null,
-        val risk: Int? = null
-    )
 
     @Serializable
     private data class ChartResponse(val dataSerie: List<ChartPoint> = emptyList())
@@ -59,17 +55,32 @@ object AvanzaJsonParser {
 
     /**
      * Fondens guide (`fund-guide/guide/{orderbookId}`): ISIN, valuta och risknivå. En risknivå utanför
-     * 1–7 räknas som okänd (UI-10). Null om svaret inte går att tolka.
+     * 1–7 räknas som okänd (UI-10). Null om svaret inte är ett JSON-objekt.
+     *
+     * Varje fält tolkas **för sig** och tolerant (`"risk":"4"` och `4.0` ger 4): valutan bär kurskedjan
+     * ([parseCurrency], TP-19), så ett oväntat format på ISIN eller risknivå får aldrig ta valutan med sig –
+     * utan valuta läses en USD-fonds NAV som kronor.
      */
-    fun parseGuide(responseJson: String): Guide? = runCatching { json.decodeFromString<GuideResponse>(responseJson) }
-        .getOrNull()
-        ?.let { guide ->
-            Guide(
-                isin = guide.isin?.trim()?.takeIf { it.isNotEmpty() },
-                currency = guide.currency?.takeIf { it.isNotBlank() },
-                risk = guide.risk?.takeIf { it in 1..7 }
-            )
-        }
+    fun parseGuide(responseJson: String): Guide? {
+        val guide = runCatching { json.parseToJsonElement(responseJson) as? JsonObject }.getOrNull() ?: return null
+        return Guide(
+            isin = guide.text("isin")?.takeIf { guide.isString("isin") },
+            currency = guide.text("currency")?.takeIf { guide.isString("currency") },
+            risk = guide.text("risk")?.toDoubleOrNull()
+                ?.takeIf { it % 1.0 == 0.0 }
+                ?.toInt()
+                ?.takeIf { it in 1..7 }
+        )
+    }
+
+    private fun JsonObject.isString(key: String): Boolean = (this[key] as? JsonPrimitive)?.isString == true
+
+    /** Fältets värde som trimmad text när det är ett tal eller en sträng, annars null (saknas, `null`, objekt, lista). */
+    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)
+        ?.takeUnless { it is JsonNull }
+        ?.content
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
 
     /**
      * Daglig kurshistorik i [currency] (kräver `raw=true` för absolut NAV i stället för

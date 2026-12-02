@@ -4,24 +4,28 @@ package se.kodhast.fonder.domain.model
  * En fond eller börshandlad fond (ETF) ur Avanzas allmänna sök, som Fondsök visar i kortet "Fonder hos
  * Avanza" (issue #304, #327; NAV-3, POR-11, TP-22).
  *
- * - **Vanlig fond** ([InstrumentType.FUND]): en träff per fond. ISIN och risknivå finns inte i söksvaret;
- *   de läses ur fondlistan eller fondens guide ([detailsLoaded] säger att uppslaget är gjort). En fond i
- *   annan valuta än kronor går att följa – Avanzas kurser är alltid i kronor (TP-14).
+ * - **Vanlig fond** ([InstrumentType.FUND]): en träff per fond. ISIN, risknivå och fondens valuta finns inte
+ *   i söksvaret; ISIN och risknivå läses ur fondlistan när fonden finns där, och fondens guide slås alltid
+ *   upp för valutan ([detailsLoaded] säger att guiden är frågad). En fond i annan valuta än kronor går att
+ *   följa – Avanzas kurser är alltid i kronor (TP-14).
  * - **ETF** ([InstrumentType.ETF]): en ETF har en notering per marknadsplats; träffen är den notering appen
  *   kan följa – den i kronor – eller, när ETF:en bara handlas i andra valutor, den första av dem.
  *
  * @property orderbookId träffens id hos källan – nyckeln för uppslaget av ISIN och risknivå.
  * @property isin fondens ISIN (fonden sparas med `fundId = isin`). Null tills det slagits upp, eller när
  *   källan inte har något – då kan träffen inte läggas till.
- * @property currency för en ETF noteringens valuta ("SEK", "EUR" …); för en fond den valuta källan visar.
+ * @property currency för en ETF noteringens valuta ("SEK", "EUR" …). För en fond fondens egen valuta ur
+ *   guiden, "SEK" tills guiden svarat eller när den saknar valuta – samma regel som
+ *   `FundPriceRepository.findFundByIsin`, så fonden sparas med samma valuta oavsett väg (`Fund.currency`
+ *   är upplysning; kurserna är alltid i kronor, TP-14/TP-19).
  * @property shortName ETF:ens kortkod ("XNAS"), null för en fond och när källan inte har någon.
  * @property marketPlace ETF:ens marknadsplats ("Stockholmsbörsen", "Xetra"), null för en fond och om okänd.
  * @property riskLevel risknivå 1–7, null = okänd (UI-10).
  * @property fundType fondtypen ur källans taggar ("Aktiefond"), null om okänd.
  * @property indexFund källan märker fonden som indexfond.
  * @property region fondens region ur källans taggar ("Global"), null om okänd.
- * @property detailsLoaded uppslaget av ISIN och risknivå är gjort (lyckat eller inte) – en fond utan ISIN
- *   efter uppslaget går inte att lägga till.
+ * @property detailsLoaded uppslaget är gjort (lyckat eller inte): för en fond guiden, för en ETF detaljvyn – en
+ *   fond utan ISIN efter uppslaget går inte att lägga till.
  */
 data class AvanzaSearchHit(
     val orderbookId: String,
@@ -44,11 +48,14 @@ data class AvanzaSearchHit(
     val tradable: Boolean
         get() = isin != null && (instrumentType == InstrumentType.FUND || currency.equals(SEK, ignoreCase = true))
 
-    /** ISIN eller risknivå återstår att slå upp: en fond före uppslaget, en ETF i kronor utan känd risknivå. */
+    /**
+     * Något återstår att slå upp: för en fond guiden (valutan, och ISIN och risknivå om fondlistan inte gav
+     * dem), för en ETF i kronor risknivån.
+     */
     val needsDetails: Boolean
         get() = !detailsLoaded &&
             when (instrumentType) {
-                InstrumentType.FUND -> isin == null || riskLevel == null
+                InstrumentType.FUND -> true
                 InstrumentType.ETF -> tradable && riskLevel == null
             }
 

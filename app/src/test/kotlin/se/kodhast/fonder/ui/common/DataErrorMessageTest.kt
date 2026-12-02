@@ -15,6 +15,7 @@ class DataErrorMessageTest {
     private val all = listOf(
         DataError.Database,
         DataError.Network,
+        DataError.SourceUnreadable,
         DataError.ImportUnreadable,
         DataError.ImportEmpty,
         DataError.ImportNoTransactions,

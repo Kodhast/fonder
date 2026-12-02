@@ -73,6 +73,25 @@ class AvanzaJsonParserTest {
     }
 
     @Test
+    fun `parseGuide tolkar risknivå som text eller decimaltal`() {
+        assertEquals(4, AvanzaJsonParser.parseGuide("""{"currency":"SEK","risk":"4"}""")?.risk)
+        assertEquals(4, AvanzaJsonParser.parseGuide("""{"currency":"SEK","risk":4.0}""")?.risk)
+        assertNull(AvanzaJsonParser.parseGuide("""{"currency":"SEK","risk":4.5}""")?.risk)
+        assertNull(AvanzaJsonParser.parseGuide("""{"currency":"SEK","risk":"hög"}""")?.risk)
+    }
+
+    @Test
+    fun `valutan läses även när ISIN och risknivå har oväntat format (TP-19)`() {
+        // En USD-fond vars guide har risknivån som objekt och ISIN som tal: valutan får inte gå förlorad,
+        // annars läses NAV:en som kronor.
+        val guide = """{"isin":12345,"currency":"USD","risk":{"value":4},"nav":36.76}"""
+
+        assertEquals("USD", AvanzaJsonParser.parseCurrency(guide))
+        assertEquals(AvanzaJsonParser.Guide(isin = null, currency = "USD", risk = null), AvanzaJsonParser.parseGuide(guide))
+        assertEquals("USD", AvanzaJsonParser.parseCurrency("""{"currency":"USD","risk":"4"}"""))
+    }
+
+    @Test
     fun `parseChart laser rakurser i angiven valuta`() {
         // Rått utdrag från /_api/fund-guide/chart/325406/2020-01-01/2020-06-01?raw=true.
         val chartResponse = """

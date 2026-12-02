@@ -33,6 +33,7 @@ import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.worker.FundPriceRefreshScheduler
 import se.kodhast.ui.common.UiError
@@ -307,6 +308,11 @@ class SettingsViewModel @Inject constructor(
                 return@launch
             }
             benchmarkPickFailed.value = false
+            // En ETF som inte bevakas finns inte i metadatacachen, och namnet läses bara därifrån: slå upp den
+            // innan valet sparas, annars visas valet med sitt ISIN.
+            if (fund.instrumentType == InstrumentType.ETF && fundMetadataRepository.cachedMetadataFor(listOf(isin)).isEmpty()) {
+                fundMetadataRepository.cacheEtfFacts(isin)
+            }
             preferences.setChosenBenchmarkIsin(isin)
             fundPriceRefreshScheduler.triggerBenchmarkScan()
         }

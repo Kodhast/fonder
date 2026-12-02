@@ -30,6 +30,10 @@ import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
  * - En bevakning som **gått ut** (`UTGANGEN`) stängs av bakgrundskörningen och räknas som öppen;
  *   användarens egna stängningar (köpt, avbruten) räknas.
  *
+ * - Valet "Sök hos" i Fondsök (`fundSearchChoice`, NAV-3) — ingår i säkerhetskopian så att det följer med en
+ *   återställning, men är ett sökläge och inget innehav: att byta sökkälla ska inte ge en påminnelse om ny
+ *   kopia. [LocalBackupRepository.observeChanges] signalerar därför inte heller på det.
+ *
  * Avståendena (HEM-14) är användarens val och räknas oförändrade.
  *
  * Listorna sorteras, eftersom Room inte lovar någon ordning utan `ORDER BY`.
@@ -39,6 +43,7 @@ object BackupFingerprint {
     fun of(payload: BackupPayload): String {
         val normalized = payload.copy(
             exportedAtEpochMillis = 0,
+            fundSearchChoice = null,
             funds = payload.funds.map { it.copy(fondlistaFundId = null) }.sortedBy { it.fundId },
             transactions = payload.transactions.sortedBy { it.id },
             suggestionRecords = payload.suggestionRecords.filter { it.followed != null }.map { it.copy(candidates = emptyList()) }.sortedBy { it.id },

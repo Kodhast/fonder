@@ -16,8 +16,14 @@ sealed class DataError : Exception() {
     /** Appens databas (Room) gick inte att läsa eller skriva. */
     data object Database : DataError()
 
-    /** En extern källa gick inte att nå, eller svarade med något som inte gick att använda. */
+    /** En extern källa gick inte att nå, eller svarade inte som den ska (HTTP-fel, tomt svar). */
     data object Network : DataError()
+
+    /**
+     * En extern källa svarade, men med något som inte går att tolka (t.ex. Avanzas sök i ett nytt format,
+     * TP-22). Skilt från [Network]: uppkopplingen är inte problemet.
+     */
+    data object SourceUnreadable : DataError()
 
     /** Innehavsfilen gick inte att tolka som en Handelsbanken-export (IMP-1). */
     data object ImportUnreadable : DataError()

@@ -57,7 +57,8 @@ object AvanzaSearchParser {
 
     /**
      * En vanlig fond ur söksvaret. [currency] är den valuta källan visar priset i (i praktiken kronor även
-     * för en fond i annan valuta), "SEK" när den saknas – kursen hämtas ändå i kronor (TP-14).
+     * för en fond i annan valuta), "SEK" när den saknas – kursen hämtas ändå i kronor (TP-14). Den blir inte
+     * fondens valuta i appen; den läses ur guiden (`InstrumentSearchRepository.details`).
      */
     data class FundListing(
         override val orderbookId: String,

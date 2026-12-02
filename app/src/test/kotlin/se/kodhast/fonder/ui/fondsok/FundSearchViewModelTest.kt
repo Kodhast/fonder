@@ -37,6 +37,7 @@ import se.kodhast.fonder.data.repository.FakeInstrumentSearchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
+import se.kodhast.fonder.data.repository.InstrumentSearchRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AvanzaSearchHit
 import se.kodhast.fonder.domain.model.Fund
@@ -137,11 +138,12 @@ class FundSearchViewModelTest {
      */
     private suspend fun viewModel(
         priceRepo: FundPriceRepository = fakePriceRepo,
-        searchRepo: FakeInstrumentSearchRepository = fakeEtfRepo,
-        choice: FundSearchChoice? = FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID)
+        searchRepo: InstrumentSearchRepository = fakeEtfRepo,
+        choice: FundSearchChoice? = FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID),
+        picking: Boolean = false
     ): FundSearchViewModel {
         choice?.let { preferences.setFundSearchChoice(it) }
-        return FundSearchViewModel(priceRepo, fakeTransactionRepo, fakeMetadataRepo, searchRepo, preferences)
+        return FundSearchViewModel(picking, priceRepo, fakeTransactionRepo, fakeMetadataRepo, searchRepo, preferences)
     }
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -415,8 +417,12 @@ class FundSearchViewModelTest {
     private val alpin = AvanzaSearchHit("9002", "Alpin Världsindex UCITS ETF", InstrumentType.ETF, null, "EUR", "ALPW", "Xetra")
 
     /** ViewModeln med en prenumerant på tillståndet och katalogen färdighämtad. */
-    private suspend fun TestScope.loadedViewModel(choice: FundSearchChoice? = FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID)): FundSearchViewModel {
-        val vm = viewModel(choice = choice)
+    private suspend fun TestScope.loadedViewModel(
+        choice: FundSearchChoice? = FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID),
+        picking: Boolean = false,
+        priceRepo: FundPriceRepository = fakePriceRepo
+    ): FundSearchViewModel {
+        val vm = viewModel(priceRepo = priceRepo, choice = choice, picking = picking)
         backgroundScope.launch { vm.uiState.collect {} }
         advanceUntilIdle()
         return vm
@@ -704,8 +710,81 @@ class FundSearchViewModelTest {
     fun `ett sparat bolag som inte längre finns i katalogen ger Avanza`() = runTest(dispatcher) {
         val vm = loadedViewModel(choice = FundSearchChoice.Company("BORTA"))
 
-        assertEquals(FundSearchChoice.Avanza, vm.uiState.value.choice)
+        val state = vm.uiState.value
+        assertEquals(FundSearchChoice.Avanza, state.choice)
         assertTrue(fakePriceRepo.companyCalls.isEmpty())
+        // Katalogläget avslutas: ingen laddning kvar och katalogen står klar bakom valet.
+        assertFalse("katalogen laddar inte längre", state.loading)
+        assertNull(state.error)
+        assertEquals(catalog.funds, state.results)
+    }
+
+    @Test
+    fun `ett sparat bolag vars lista inte kommer visar felet, inte inga träffar, och ingen reservsökning`() = runTest(dispatcher) {
+        // Regression (issue #78): ett nätverksfel får aldrig se ut som ett tomt sökresultat.
+        val failingCompany = object : FakePriceRepo() {
+            override suspend fun fetchFundsForCompany(companyId: String): List<Fund>? = null
+        }
+        fakeEtfRepo.hitsByQuery = mapOf("QQQZZ" to listOf(globalIndex))
+        val vm = loadedViewModel(priceRepo = failingCompany)
+
+        val error = checkNotNull(vm.uiState.value.error)
+        assertEquals(DataError.Network, error.cause)
+        assertEquals(R.string.fondsok_load_failed_body, error.message)
+        assertFalse(vm.uiState.value.loading)
+
+        // Utan bolagets lista vet vi inte om katalogen har fonden – ingen reservsökning hos Avanza.
+        vm.onEvent(FundSearchEvent.QueryChange("QQQZZ"))
+        advanceUntilIdle()
+        assertTrue(fakeEtfRepo.searches.isEmpty())
+        assertTrue(vm.uiState.value.avanzaHits.isEmpty())
+    }
+
+    @Test
+    fun `Försök igen efter ett misslyckat sparat bolag hämtar bolagets lista`() = runTest(dispatcher) {
+        var fail = true
+        val flaky = object : FakePriceRepo() {
+            override suspend fun fetchFundsForCompany(companyId: String): List<Fund>? = if (fail) null else super.fetchFundsForCompany(companyId)
+        }
+        val vm = loadedViewModel(priceRepo = flaky)
+        assertEquals(DataError.Network, vm.uiState.value.error?.cause)
+
+        fail = false
+        vm.onEvent(FundSearchEvent.Retry)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.error)
+        assertEquals(listOf(handelsbankenFond, handelsbankenFond2), vm.uiState.value.results)
+    }
+
+    @Test
+    fun `i väljarläget läses det sparade valet men ett byte sparas inte (HEM-10, ANA-13)`() = runTest(dispatcher) {
+        val vm = loadedViewModel(choice = FundSearchChoice.Company(aberdeen.id), picking = true)
+        assertEquals(aberdeen, vm.uiState.value.selectedCompany)
+
+        vm.onEvent(FundSearchEvent.ChoiceSelected(FundSearchChoice.Avanza))
+        advanceUntilIdle()
+
+        assertEquals("valet gäller på skärmen", FundSearchChoice.Avanza, vm.uiState.value.choice)
+        assertEquals("men sparas inte", FundSearchChoice.Company(aberdeen.id), preferences.fundSearchChoice.first())
+    }
+
+    @Test
+    fun `ett svar från Avanza som inte går att tolka säger inte Kontrollera uppkopplingen`() = runTest(dispatcher) {
+        val unreadable = object : InstrumentSearchRepository by fakeEtfRepo {
+            override suspend fun search(query: String): Result<List<AvanzaSearchHit>> = Result.failure(DataError.SourceUnreadable)
+        }
+        val vm = viewModel(searchRepo = unreadable, choice = null)
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.onEvent(FundSearchEvent.QueryChange("Nordisk"))
+        advanceUntilIdle()
+
+        val error = checkNotNull(vm.uiState.value.avanza.error)
+        assertEquals(DataError.SourceUnreadable, error.cause)
+        assertEquals(R.string.fondsok_avanza_unreadable_body, error.message)
+        assertTrue(error.retryable)
     }
 
     @Test
@@ -791,6 +870,38 @@ class FundSearchViewModelTest {
             listOf(Fund(fundId = "SE0000NGI001", name = "Nordisk Global Index", currency = "SEK", isin = "SE0000NGI001", instrumentType = InstrumentType.FUND)),
             addedFunds
         )
+    }
+
+    @Test
+    fun `en fond hos Avanza sparas med guidens valuta när ISIN-uppslaget misslyckas och guiden inte hunnit slås upp`() = runTest(dispatcher) {
+        // Samma valuta som findFundByIsin hade gett (guidens), inte söksvarets kronor.
+        val searchRepo = object : InstrumentSearchRepository by fakeEtfRepo {
+            override suspend fun details(hit: AvanzaSearchHit): AvanzaSearchHit = hit.copy(currency = "USD", detailsLoaded = true)
+        }
+        val vm = viewModel(searchRepo = searchRepo, choice = null)
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.onEvent(FundSearchEvent.AddAvanzaHit(dollarranta.copy(isin = "LU0000NDR003")))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Fund(fundId = "LU0000NDR003", name = "Nordisk Dollarränta (USD)", currency = "USD", isin = "LU0000NDR003", instrumentType = InstrumentType.FUND)),
+            addedFunds
+        )
+    }
+
+    @Test
+    fun `en katalogfond som redan finns med ISIN som fundId läggs inte till igen`() = runTest(dispatcher) {
+        // Tillagd via Avanza (fundId = ISIN); katalogens rad saknar ISIN tills det slagits upp (TP-18).
+        trackedFunds.value = listOf(Fund(fundId = "SE000SHB0000442", name = "Handelsbanken Amerika Småbolag Tema", isin = "SE000SHB0000442"))
+        val vm = loadedViewModel()
+
+        vm.onEvent(FundSearchEvent.AddFund(handelsbankenFond))
+        advanceUntilIdle()
+
+        assertTrue("ingen dubblett", addedFunds.isEmpty())
+        assertTrue("raden visas som tillagd", handelsbankenFond.fundId in vm.uiState.value.addedFundIds)
     }
 
     @Test

@@ -3,8 +3,10 @@ package se.kodhast.fonder.ui.fondsok
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
@@ -154,13 +156,17 @@ sealed interface FundSearchEvent {
  * ändå när skärmen öppnas – bolagen behövs i valet – men dess laddning och fel påverkar aldrig sökningen
  * hos Avanza.
  *
- * Väljarlägena (HEM-10, ANA-13 – `onPickFund` i [FundSearchScreen]) har samma förval och samma sökning; bara
- * raden skiljer sig (Välj i stället för Lägg till), så ViewModeln vet inte om läget. Före #327 stängde
- * väljarläget av sökningen hos Avanza och fick därför en egen fabrik.
+ * Väljarlägena (HEM-10, ANA-13 – `onPickFund` i [FundSearchScreen]) har samma förval och samma sökning; raden
+ * skiljer sig (Välj i stället för Lägg till), och ett byte av "Sök hos" där sparas inte ([picking]).
  */
 @OptIn(FlowPreview::class)
-@HiltViewModel
-class FundSearchViewModel @Inject constructor(
+@HiltViewModel(assistedFactory = FundSearchViewModel.Factory::class)
+class FundSearchViewModel @AssistedInject constructor(
+    /**
+     * Skärmen är en väljare (jämförelsefond HEM-10, kandidat i Pågående byte ANA-13): "Sök hos" läses från det
+     * sparade valet men ett byte sparas inte – bara vanliga Fondsök sparar valet (NAV-3).
+     */
+    @Assisted private val picking: Boolean,
     private val fundPriceRepository: FundPriceRepository,
     private val transactionRepository: TransactionRepository,
     private val fundMetadataRepository: FundMetadataRepository,
@@ -337,8 +343,7 @@ class FundSearchViewModel @Inject constructor(
         catalogJob = viewModelScope.launch {
             if (pulled) catalogState.update { it.copy(refreshing = true) }
             try {
-                // Null = hämtningen misslyckades; vyn visar tomt sökresultat i stället för att
-                // krascha (samma degraderingsprincip som loadCompany nedan).
+                // Null = hämtningen misslyckades: felet visas som eget läge (issue #78), aldrig som noll träffar.
                 val catalog = fundPriceRepository.fetchFundCatalog()
                 allFunds.value = catalog?.funds.orEmpty()
                 companies.value = catalog?.companies.orEmpty()
@@ -346,21 +351,19 @@ class FundSearchViewModel @Inject constructor(
                     catalogState.update { it.copy(loading = false, error = catalogError()) }
                     return@launch
                 }
-                when (val chosen = choice.value) {
-                    // Ett sparat bolag som inte längre finns i katalogen ger förvalet (NAV-3).
-                    is FundSearchChoice.Company -> if (catalog.companies.none { it.id == chosen.id }) {
-                        applyChoice(FundSearchChoice.DEFAULT)
-                    } else {
-                        loadCompany(chosen.id)
-                    }
-
-                    else -> {
-                        visibleFunds.value = catalog.funds
-                        // Ett enda skriv: "klar" och "gick det bra" hör ihop och får aldrig observeras
-                        // var för sig, se CatalogState.
-                        catalogState.update { it.copy(loading = false, error = null) }
-                    }
+                val chosen = choice.value
+                if (chosen is FundSearchChoice.Company && catalog.companies.any { it.id == chosen.id }) {
+                    // Bolagets lista hämtas; går det inte visas felet, inte en tom lista (issue #78).
+                    loadCompany(chosen.id, keepShownListOnFailure = false)
+                    return@launch
                 }
+                // Ett sparat bolag som inte längre finns i katalogen ger förvalet (NAV-3). Sätts direkt, inte via
+                // applyChoice: den väntar på katalogen, som är just den här hämtningen.
+                if (chosen is FundSearchChoice.Company) choice.value = FundSearchChoice.DEFAULT
+                visibleFunds.value = catalog.funds
+                // Ett enda skriv: "klar" och "gick det bra" hör ihop och får aldrig observeras
+                // var för sig, se CatalogState.
+                catalogState.update { it.copy(loading = false, error = null) }
             } finally {
                 catalogState.update { it.copy(refreshing = false) }
             }
@@ -408,7 +411,7 @@ class FundSearchViewModel @Inject constructor(
                     // fördröjningen, så utan kontrollen skrevs träffar för ett sökord som inte längre gäller.
                     if (currentAvanzaTerm != term) return@collectLatest
                     val hits = result.getOrElse { error ->
-                        avanza.value = AvanzaSearchState(term = term, error = AppErrors.map(DataError.of(error)).withMessage(R.string.fondsok_load_failed_body))
+                        avanza.value = AvanzaSearchState(term = term, error = avanzaError(error))
                         return@collectLatest
                     }
                     avanza.value = AvanzaSearchState(term = term, hits = hits.toImmutableList())
@@ -423,13 +426,27 @@ class FundSearchViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Sökningen hos Avanza gick inte att göra: ett nätverksfel med fondsökens text om uppkopplingen, ett svar
+     * som inte gick att tolka med en egen text om Avanza (felet mappas i repository-lagret).
+     */
+    private fun avanzaError(error: Throwable): UiError {
+        val mapped = AppErrors.map(error)
+        return when (mapped.cause) {
+            DataError.Network -> mapped.withMessage(R.string.fondsok_load_failed_body)
+            DataError.SourceUnreadable -> mapped.withMessage(R.string.fondsok_avanza_unreadable_body)
+            else -> mapped
+        }
+    }
+
     private fun onQueryChange(newQuery: String) {
         query.value = newQuery
     }
 
-    /** Användarens val – visas direkt och sparas som senaste val (NAV-3). */
+    /** Användarens val – visas direkt och sparas som senaste val (NAV-3), utom i väljarläget ([picking]). */
     private fun onChoiceSelected(newChoice: FundSearchChoice) {
         applyChoice(newChoice)
+        if (picking) return
         viewModelScope.launch { preferencesRepository.setFundSearchChoice(newChoice) }
     }
 
@@ -450,32 +467,55 @@ class FundSearchViewModel @Inject constructor(
                 catalogState.update { it.copy(loading = false) }
             }
 
-            is FundSearchChoice.Company -> loadCompany(newChoice.id)
+            // Ett byte ovanpå en lista som visas behåller den om bolagets lista inte kommer.
+            is FundSearchChoice.Company -> loadCompany(newChoice.id, keepShownListOnFailure = catalogState.value.error == null)
         }
     }
 
-    private fun loadCompany(companyId: String) {
+    /**
+     * Hämtar fondbolagets lista. Går det inte: med [keepShownListOnFailure] står listan som redan visas kvar
+     * (samma degraderingsprincip som kurscachen, POR-3); annars – när skärmen öppnas med ett sparat bolag
+     * eller efter ett fel – visas felet, aldrig en tom lista som ser ut som "inga träffar" (issue #78).
+     */
+    private fun loadCompany(companyId: String, keepShownListOnFailure: Boolean) {
         companyLoadJob?.cancel()
         // Sätts synkront, före coroutinen: annars finns ett observerbart mellanläge med det
         // *nya* bolaget men det *gamla* bolagets fondlista — i UI:t en blink av fel lista.
         catalogState.update { it.copy(loading = true) }
         companyLoadJob = viewModelScope.launch {
-            // Null = hämtningen misslyckades; behåll den lista som redan visas i stället för
-            // att tömma vyn (samma degraderingsprincip som kurscachen, POR-3).
             val funds = fundPriceRepository.fetchFundsForCompany(companyId)
             if (funds != null) visibleFunds.value = funds
-            // Bolagets lista kom: ett tidigare katalogfel gäller inte längre den här listan.
-            catalogState.update { it.copy(loading = false, error = if (funds != null) null else it.error) }
+            catalogState.update {
+                it.copy(
+                    loading = false,
+                    error = when {
+                        // Bolagets lista kom: ett tidigare katalogfel gäller inte längre den här listan.
+                        funds != null -> null
+
+                        keepShownListOnFailure -> it.error
+
+                        else -> catalogError()
+                    }
+                )
+            }
         }
     }
 
+    /**
+     * Lägger till en fond ur katalogen. Finns samma fond redan i appen – med samma `fundId`, eller med ISIN:et
+     * som `fundId` eller `isin` (t.ex. tillagd via Avanza) – läggs ingen andra rad till; raden visas bara som
+     * tillagd (issue #327).
+     */
     private fun addFund(fund: Fund) {
         viewModelScope.launch {
             // Källan bär fondens ISIN på dess egen sida (TP-18) — hämta det direkt i stället
             // för att låta fonden vara utan tills ett namnbaserat förslag bekräftats i
             // Fonddetalj (TP-14/NAV-2). Bästa-försök: misslyckas uppslaget läggs fonden till ändå.
             val isin = fund.isin ?: fundPriceRepository.lookupIsin(fund.fundId)
-            transactionRepository.upsertFund(fund.copy(isin = isin))
+            val tracked = trackedKeys.first()
+            if (fund.fundId !in tracked && (isin == null || isin !in tracked)) {
+                transactionRepository.upsertFund(fund.copy(isin = isin))
+            }
             addedThisSession.value = addedThisSession.value + fund.fundId
         }
     }
@@ -483,7 +523,8 @@ class FundSearchViewModel @Inject constructor(
     /**
      * Sparar träffen med `fundId = isin` (TP-9) och träffens instrumenttyp. En vanlig fond sparas som en
      * ISIN-matchad fond ([FundPriceRepository.findFundByIsin], namn och fondens valuta ur källan), med
-     * träffens uppgifter om uppslaget inte ger något. Finns en fond med samma ISIN redan i appen – även under
+     * träffens uppgifter om uppslaget inte ger något – efter guiden ([InstrumentSearchRepository.details]) om den
+     * inte redan slagits upp, så valutan blir densamma på båda vägarna. Finns en fond med samma ISIN redan i appen – även under
      * ett fondlista-id – läggs ingen dubblett till; träffen visas bara som tillagd. En träff som inte kan
      * följas (inget ISIN, ETF i annan valuta) läggs aldrig till.
      */
@@ -498,11 +539,18 @@ class FundSearchViewModel @Inject constructor(
                     InstrumentType.FUND -> fundPriceRepository.findFundByIsin(isin)
                         ?.takeIf { it.instrumentType == InstrumentType.FUND }
                         ?.copy(fundId = isin, isin = isin)
+                        ?: (if (hit.detailsLoaded) hit else instrumentSearchRepository.details(hit)).toFund()
                         ?: fund
                 }
                 transactionRepository.upsertFund(saved)
             }
             addedThisSession.value = addedThisSession.value + isin
         }
+    }
+
+    /** Skapar ViewModeln för vanliga Fondsök eller väljarläget (assisted injection, `hiltViewModel` med `creationCallback`). */
+    @AssistedFactory
+    interface Factory {
+        fun create(picking: Boolean): FundSearchViewModel
     }
 }

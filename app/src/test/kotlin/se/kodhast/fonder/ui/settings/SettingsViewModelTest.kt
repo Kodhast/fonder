@@ -57,6 +57,7 @@ import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DriveBackupFile
@@ -583,6 +584,26 @@ class SettingsViewModelTest {
             while (state.chosenBenchmarkName == null) state = awaitItem()
 
             assertEquals("Global Index", state.chosenBenchmarkName)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en vald ETF som inte bevakas visas med sitt namn, inte sitt ISIN`() = runTest(dispatcher) {
+        // HEM-10: metadatacachen har bara bevakade ETF:er; den valda slås upp innan valet sparas.
+        val preferences = PreferencesRepository(dataStore)
+        fakeFundMetadataRepo.etfFactsByIsin = mapOf("IE0000NT1001" to benchmarkMetadata().copy(isin = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF"))
+        val vm = viewModel(preferences)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)))
+            advanceUntilIdle()
+            var state = awaitItem()
+            while (state.chosenBenchmarkName == null) state = awaitItem()
+
+            assertEquals("Nordisk Teknik 100 UCITS ETF", state.chosenBenchmarkName)
+            assertEquals("IE0000NT1001", preferences.chosenBenchmarkIsin.first())
             cancelAndIgnoreRemainingEvents()
         }
     }

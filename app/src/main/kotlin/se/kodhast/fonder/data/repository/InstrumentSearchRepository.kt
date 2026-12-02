@@ -27,18 +27,20 @@ interface InstrumentSearchRepository {
      * [MAX_ETF_HITS] ETF:er), i källans ordning.
      *
      * - En fond får ISIN och risknivå ur fondlistan när den finns där (ett anrop för hela sökningen);
-     *   övriga slås upp med [details].
+     *   fondens valuta, och det fondlistan inte hade, slås upp med [details]. Fram till dess är valutan "SEK".
      * - En träff per ETF: noteringen i kronor (med ISIN, [AvanzaSearchHit.tradable]) när en sådan finns,
      *   annars den första noteringen i annan valuta. En ETF vars detaljvy inte går att hämta hoppas över
      *   utan att fälla de andra.
      *
-     * Ett misslyckat [Result] med en [DataError] när själva sökningen inte gick att göra eller tolka – skilt
-     * från en sökning utan träffar.
+     * Ett misslyckat [Result] med en [DataError] när själva sökningen inte gick att göra
+     * ([DataError.Network]) eller svaret inte gick att tolka ([DataError.SourceUnreadable]) – skilt från en
+     * sökning utan träffar.
      */
     suspend fun search(query: String): Result<List<AvanzaSearchHit>>
 
     /**
-     * [hit] med det som återstod ([AvanzaSearchHit.needsDetails]): för en fond ISIN och risknivå ur guiden,
+     * [hit] med det som återstod ([AvanzaSearchHit.needsDetails]): för en fond valutan ur guiden ("SEK" när
+     * guiden saknar den, som `FundPriceRepository.findFundByIsin`) och ISIN och risknivå om de saknades,
      * för en ETF i kronor risknivån ur detaljvyn. Alltid med [AvanzaSearchHit.detailsLoaded] satt; ett fel
      * lämnar det okända som null (risken blir "Risk okänd", UI-10) och kastas aldrig.
      */
@@ -62,7 +64,8 @@ class AvanzaInstrumentSearchRepository @Inject constructor(
         val response = suspendRunCatching { source.searchInstruments(query) }
             .onFailure { Log.w(TAG, "Kunde inte söka hos Avanza", it) }
             .getOrElse { return Result.failure(it) }
-        val listings = AvanzaSearchParser.parse(response) ?: return Result.failure(DataError.Network)
+        // Svaret kom men gick inte att tolka: inget nätverksfel (TP-22).
+        val listings = AvanzaSearchParser.parse(response) ?: return Result.failure(DataError.SourceUnreadable)
         val entries = entries(listings)
         val fundFacts = fundFacts(query, entries)
         // Varje träff har sin egen felhantering – en detaljvy som inte går att hämta fäller bara den träffen.
@@ -86,7 +89,8 @@ class AvanzaInstrumentSearchRepository @Inject constructor(
                 .getOrNull()
             hit.copy(
                 isin = hit.isin ?: guide?.isin,
-                currency = guide?.currency ?: hit.currency,
+                // Fondens egen valuta, samma regel som findFundByIsin (AvanzaPriceSource.findFund).
+                currency = guide?.currency ?: SEK,
                 riskLevel = hit.riskLevel ?: guide?.risk,
                 detailsLoaded = true
             )
@@ -153,18 +157,20 @@ class AvanzaInstrumentSearchRepository @Inject constructor(
             .orEmpty()
     }
 
+    /**
+     * Söksvarets prisvaluta används inte: den är i praktiken kronor även för en fond i annan valuta, medan
+     * `Fund.currency` för en ISIN-matchad fond är fondens egen valuta ur guiden ([details]).
+     */
     private fun AvanzaSearchParser.FundListing.toHit(facts: FundMetadata?): AvanzaSearchHit = AvanzaSearchHit(
         orderbookId = orderbookId,
         name = name,
         instrumentType = InstrumentType.FUND,
         isin = facts?.isin,
-        currency = currency,
+        currency = SEK,
         riskLevel = facts?.risk,
         fundType = fundType,
         indexFund = indexFund,
-        region = region,
-        // Fondlistan gav ISIN: det som saknas där (en okänd risknivå) finns inte heller i guiden.
-        detailsLoaded = facts != null
+        region = region
     )
 
     /**
@@ -184,5 +190,6 @@ class AvanzaInstrumentSearchRepository @Inject constructor(
 
     private companion object {
         const val TAG = "InstrumentSearchRepo"
+        const val SEK = "SEK"
     }
 }

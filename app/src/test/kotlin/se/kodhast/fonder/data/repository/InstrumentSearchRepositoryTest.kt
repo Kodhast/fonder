@@ -117,8 +117,8 @@ class InstrumentSearchRepositoryTest {
     }
 
     @Test
-    fun `ett svar som inte går att tolka ger ett fel, ett svar utan träffar en tom lista`() = runTest {
-        assertEquals(DataError.Network, AvanzaInstrumentSearchRepository(Source(instrumentSearch = { "inte json" })).search("XNAS").exceptionOrNull())
+    fun `ett svar som inte går att tolka ger ett tolkningsfel, inte ett nätverksfel – ett svar utan träffar en tom lista`() = runTest {
+        assertEquals(DataError.SourceUnreadable, AvanzaInstrumentSearchRepository(Source(instrumentSearch = { "inte json" })).search("XNAS").exceptionOrNull())
         assertEquals(emptyList<AvanzaSearchHit>(), AvanzaInstrumentSearchRepository(Source(instrumentSearch = { """{"hits":[]}""" })).search("XNAS").getOrThrow())
     }
 
@@ -216,15 +216,15 @@ class InstrumentSearchRepositoryTest {
 
         assertEquals(
             listOf(
-                AvanzaSearchHit("5001", "Nordisk Global Index", InstrumentType.FUND, "SE0000NGI001", "SEK", riskLevel = 4, fundType = "Aktiefond", indexFund = true, region = "Global", detailsLoaded = true),
+                AvanzaSearchHit("5001", "Nordisk Global Index", InstrumentType.FUND, "SE0000NGI001", "SEK", riskLevel = 4, fundType = "Aktiefond", indexFund = true, region = "Global"),
                 AvanzaSearchHit("9001", "Nordisk Teknik 100 UCITS ETF", InstrumentType.ETF, "IE0000NT1001", "SEK", "NT100", "Stockholmsbörsen"),
-                AvanzaSearchHit("5002", "Nordisk Tillväxtmarknader", InstrumentType.FUND, "SE0000NTM002", "SEK", riskLevel = 5, fundType = "Aktiefond", region = "Tillväxtmarknader", detailsLoaded = true),
-                // Inte i fondlistan: ISIN och risk slås upp med details.
+                AvanzaSearchHit("5002", "Nordisk Tillväxtmarknader", InstrumentType.FUND, "SE0000NTM002", "SEK", riskLevel = 5, fundType = "Aktiefond", region = "Tillväxtmarknader"),
+                // Inte i fondlistan: ISIN och risk slås upp med details (valutan för alla fonder).
                 AvanzaSearchHit("5003", "Nordisk Dollarränta (USD)", InstrumentType.FUND, null, "SEK")
             ),
             hits
         )
-        // Ett anrop till fondlistan för hela sökningen, med sökordet som namnfilter – ingen guide per fond.
+        // Ett anrop till fondlistan för hela sökningen, med sökordet som namnfilter – guiden först i details.
         assertEquals(1, source.fundListCalls.size)
         assertTrue(source.fundListCalls.single().contains("\"name\":\"nordisk\""))
         assertTrue(source.guideCalls.isEmpty())
@@ -259,6 +259,44 @@ class InstrumentSearchRepositoryTest {
         assertEquals(hit.copy(isin = "LU0000NDR003", currency = "USD", riskLevel = 2, detailsLoaded = true), detailed)
         assertTrue("en fond i annan valuta kan följas – kurserna kommer i kronor", detailed.tradable)
         assertEquals(listOf("5003"), source.guideCalls)
+    }
+
+    @Test
+    fun `en fonds valuta är guidens på båda vägarna – med eller utan fondlistan`() = runTest {
+        // Söksvaret visar priset i kronor (och här i USD) – det är inte fondens valuta. Fondlistan ger ISIN för
+        // 5001 men ingen valuta; 5003 finns bara i sök. Båda får guidens valuta, som findFundByIsin ger.
+        val search = """
+            {"hits":[
+                {"type":"FUND","title":"Nordisk Global Index","orderBookId":"5001","price":{"currency":"USD"}},
+                {"type":"FUND","title":"Nordisk Dollarränta (USD)","orderBookId":"5003","price":{"currency":"SEK"}}
+            ]}
+        """.trimIndent()
+        val source = Source(
+            instrumentSearch = { search },
+            fundList = { fundListPage },
+            guide = { id -> """{"isin":"LU0000${id}X","currency":"USD","risk":3}""" }
+        )
+        val repository = AvanzaInstrumentSearchRepository(source)
+
+        val hits = repository.search("nordisk").getOrThrow()
+        assertEquals(listOf("SEK", "SEK"), hits.map { it.currency })
+        assertTrue(hits.all { it.needsDetails })
+
+        val detailed = hits.map { repository.details(it) }
+        assertEquals(listOf("USD", "USD"), detailed.map { it.currency })
+        assertEquals("fondlistans ISIN och risk står kvar", "SE0000NGI001" to 4, detailed[0].isin to detailed[0].riskLevel)
+        assertEquals(listOf("5001", "5003"), source.guideCalls)
+    }
+
+    @Test
+    fun `en guide utan valuta eller som felar ger kronor, som findFundByIsin`() = runTest {
+        val hit = AvanzaSearchHit("5003", "Nordisk Dollarränta (USD)", InstrumentType.FUND, "LU0000NDR003", "USD")
+
+        val noCurrency = AvanzaInstrumentSearchRepository(Source(instrumentSearch = { "" }, guide = { """{"risk":2}""" })).details(hit)
+        val failing = AvanzaInstrumentSearchRepository(Source(instrumentSearch = { "" }, guide = { throw IOException("nere") })).details(hit)
+
+        assertEquals("SEK", noCurrency.currency)
+        assertEquals("SEK", failing.currency)
     }
 
     @Test

@@ -206,7 +206,8 @@ eller innehåll – bredvid skärmens övriga fält (filter, summeringar, körst
 fångas med `catchAsListError(AppErrors)` och blir `ListUiState.Error` i stället för en krasch. Felmappningen
 finns på ett ställe: `DataError.of` översätter Room/SQLite till `Database`, ett I/O-fel från en källa
 till `Network` och resten till `Unknown`; importerna sätter sina egna (`ImportUnreadable`,
-`ImportEmpty`, `ImportNoTransactions`). `AppErrors` gör ett `UiError` av det med texten ur
+`ImportEmpty`, `ImportNoTransactions`) och sökningen hos Avanza `SourceUnreadable` när svaret kom men inte gick att
+tolka. `AppErrors` gör ett `UiError` av det med texten ur
 `DataError.toMessage()`, och skärmen visar det med android-ui:s `LoadErrorState` ("Försök igen" läser om källan:
 ViewModelns `RetrySignal` och `restartOn` efter felfångsten, #174) – Händelser och Fondsök via listramen
 `EntityListScreen` (Händelser i flikläget med Kodhäst-sidhuvudet). Fondsök sätter

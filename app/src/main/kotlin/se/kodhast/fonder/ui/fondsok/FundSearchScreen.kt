@@ -49,7 +49,7 @@ fun FundSearchScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPickFund: ((Fund) -> Unit)? = null,
-    viewModel: FundSearchViewModel = hiltViewModel()
+    viewModel: FundSearchViewModel = hiltViewModel<FundSearchViewModel, FundSearchViewModel.Factory> { it.create(picking = onPickFund != null) }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     FundSearchContent(
@@ -76,7 +76,8 @@ fun FundSearchScreen(
  *
  * - **Avanza** (förvalt, issue #327): utan sökord på minst tre tecken bara anvisningen under sökfältet;
  *   annars kortet "Fonder hos Avanza" med vanliga fonder och ETF:er, "Inga träffar på …" när sökningen inte
- *   gav något och felet "Kunde inte söka hos Avanza".
+ *   gav något och felet "Kunde inte söka hos Avanza". Förklaringen av ETF:er står under när en ETF finns bland
+ *   träffarna (POR-11).
  * - **Katalogval**: katalogens träffar. Har Avanza träffar när katalogen saknar dem
  *   ([FundSearchUiState.avanzaHits], POR-11) delas listan i två grupper: "Fondkatalogen" (med "Inga träffar
  *   på …") och "Fonder hos Avanza", med förklaringen av ETF:er under när en ETF finns bland träffarna.
@@ -115,7 +116,8 @@ fun FundSearchContent(
         showAvanzaGroup -> listOf(catalogGroup, avanzaGroup)
         else -> emptyList()
     }
-    val showEtfExplain = showAvanzaGroup && state.avanzaHits.any { it.instrumentType == InstrumentType.ETF }
+    // Förklaringen av ETF:er hör till träffarna hos Avanza – i båda lägena där de visas (POR-11).
+    val showEtfExplain = (showAvanzaGroup || avanzaSearched) && state.avanzaHits.any { it.instrumentType == InstrumentType.ETF }
     EntityListScreen(
         title = title,
         state = when {
@@ -203,7 +205,9 @@ private fun catalogRowsWithAvanza(state: FundSearchUiState): ListUiState<SearchR
 
 /**
  * "Sök hos" och sökord – ramens `filter`, fast i alla lägen. Valen i ordning: Avanza, Handelsbanken, Alla
- * fondbolag och sedan katalogens övriga bolag (NAV-3). Utan hämtad katalog finns Avanza och Alla fondbolag.
+ * fondbolag och sedan katalogens övriga bolag (NAV-3). Utan hämtad katalog finns Avanza och Alla fondbolag; ett
+ * sparat fondbolag visas då som "Hämtar fondbolag …" medan katalogen laddas och annars som "Fondbolag", och går
+ * att byta som vanligt.
  */
 @Composable
 private fun SearchFields(state: FundSearchUiState, onChoiceSelect: (FundSearchChoice) -> Unit, onQueryChange: (String) -> Unit) {
@@ -217,6 +221,7 @@ private fun SearchFields(state: FundSearchUiState, onChoiceSelect: (FundSearchCh
         state.companies.filter { it != handelsbanken }.forEach { add(FundSearchChoice.Company(it.id)) }
     }
     val companyNames = state.companies.associate { it.id to it.name }
+    val unknownCompany = stringResource(if (state.loading) R.string.fondsok_company_loading else R.string.fondsok_company_unknown)
     val showHint = state.choice == FundSearchChoice.Avanza && state.avanza.term == null
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         SelectField(
@@ -229,7 +234,7 @@ private fun SearchFields(state: FundSearchUiState, onChoiceSelect: (FundSearchCh
 
                     FundSearchChoice.AllCompanies -> allaFondbolag
 
-                    is FundSearchChoice.Company -> companyNames[choice.id].orEmpty()
+                    is FundSearchChoice.Company -> companyNames[choice.id] ?: unknownCompany
 
                     // Valet läses fortfarande – listan visar laddning.
                     null -> ""

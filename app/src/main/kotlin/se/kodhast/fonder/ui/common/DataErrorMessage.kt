@@ -12,6 +12,7 @@ import se.kodhast.fonder.data.common.DataError
 fun DataError.toMessage(): Int = when (this) {
     DataError.Database -> R.string.error_database
     DataError.Network -> R.string.error_network
+    DataError.SourceUnreadable -> R.string.error_source_unreadable
     DataError.ImportUnreadable -> R.string.import_error_parse
     DataError.ImportEmpty -> R.string.import_error_empty
     DataError.ImportNoTransactions -> R.string.import_orders_error_none_parsed

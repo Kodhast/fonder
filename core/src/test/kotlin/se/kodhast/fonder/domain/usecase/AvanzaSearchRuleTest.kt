@@ -52,10 +52,10 @@ class AvanzaSearchRuleTest {
     }
 
     @Test
-    fun `en fond behöver uppslag tills ISIN och risknivå är kända eller uppslaget gjorts`() {
+    fun `en fond behöver uppslag i guiden tills det gjorts – även med ISIN och risknivå, för valutan`() {
         assertTrue(fund.needsDetails)
         assertTrue(fund.copy(isin = "SE0000000002").needsDetails)
-        assertFalse(fund.copy(isin = "SE0000000002", riskLevel = 4).needsDetails)
+        assertTrue(fund.copy(isin = "SE0000000002", riskLevel = 4).needsDetails)
         assertFalse(fund.copy(detailsLoaded = true).needsDetails)
     }
 
