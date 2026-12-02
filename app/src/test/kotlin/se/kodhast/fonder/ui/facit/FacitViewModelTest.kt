@@ -24,6 +24,7 @@ import org.junit.Test
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
+import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
 import se.kodhast.fonder.domain.model.Fund
@@ -98,7 +99,7 @@ class FacitViewModelTest {
     private val fakeScheduler = FakeFundPriceRefreshScheduler()
 
     private fun viewModel() = FacitViewModel(
-        FacitSummary(fakeSuggestionRepo, fakeTransactionRepo, fakePriceRepo, fakeMetadataRepo, dispatcher),
+        FacitSummary(fakeSuggestionRepo, fakeTransactionRepo, fakePriceRepo, fakeMetadataRepo, FakeSwitchWatchRepository(), dispatcher),
         fakeSuggestionRepo,
         fakeScheduler
     )

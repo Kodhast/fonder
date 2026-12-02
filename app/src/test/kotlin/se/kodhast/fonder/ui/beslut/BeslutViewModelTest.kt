@@ -104,7 +104,7 @@ class BeslutViewModelTest {
             DismissedPlanSource(suggestionRepo, dismissalRepo, preferencesRepository, metadataRepo),
             InProgressSwitches(switchWatchRepo, suggestionRepo, preferencesRepository)
         ),
-        FacitSummary(suggestionRepo, facitTransactions, priceRepo, metadataRepo, dispatcher),
+        FacitSummary(suggestionRepo, facitTransactions, priceRepo, metadataRepo, switchWatchRepo, dispatcher),
         preferencesRepository,
         RecordTransaction(
             transactionRepo,

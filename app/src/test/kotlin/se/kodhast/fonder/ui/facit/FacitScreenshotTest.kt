@@ -24,6 +24,7 @@ import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.usecase.FacitRad
 import se.kodhast.fonder.domain.usecase.FacitSummary
+import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchOutcomeCalc
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.contracts
@@ -114,5 +115,19 @@ class FacitScreenshotTest {
 
         composeRule.onNode(header).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Utfälld"))
         composeRule.onAllNodesWithText("Belopp:", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun `ett genomfört byte med registrerat sälj visar det verkliga beloppet`() {
+        // Issue #317: kronorna räknas på säljets likvid, och den utfällda raden säger det.
+        val sold = outcomeRow(5, "Sverige Aktiv" to "Sverige Index", sellNow = 1.0, buyNow = 2.0, followed = true, kind = SuggestionKind.RISK_PLAN)
+            .copy(saleProceedsKr = 29_981.0)
+        composeRule.setContent { FonderTheme { FacitContent(state = FacitUiState().withFacit(FacitSummary.summarize(listOf(sold)))) } }
+        val header = hasText("Sverige Aktiv → Sverige Index", substring = true) and hasClickAction()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(header)
+        composeRule.onNode(header).performClick()
+
+        composeRule.onNodeWithText("Sålt för ${MoneyFormat.kr(29_981.0)}").assertExists()
+        composeRule.onAllNodesWithText("Belopp:", substring = true).assertCountEquals(0)
     }
 }
