@@ -27,15 +27,19 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionCandidate
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
+import se.kodhast.fonder.domain.usecase.DecisionNoticePlanner
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.FundMetadataFreshness
 import se.kodhast.fonder.domain.usecase.IndexBenchmarkSelector
+import se.kodhast.fonder.domain.usecase.PendingDecisions
+import se.kodhast.fonder.domain.usecase.PendingDecisionsSource
 import se.kodhast.fonder.domain.usecase.PortfolioCalc
 import se.kodhast.fonder.domain.usecase.PortfolioExposureCalc
 import se.kodhast.fonder.domain.usecase.SuggestionDismissals
 import se.kodhast.fonder.domain.usecase.SwitchOutcomeCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanInputs
+import se.kodhast.fonder.domain.usecase.SwitchRow
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 /**
@@ -51,6 +55,9 @@ import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
  * Räknar sedan issue #70 även fram bytesplanen (HEM-8) och spelar in dess facit,
  * [KEY_SCAN_SWITCH_PLAN] satt — se [scanSwitchPlan]. Samma princip: rider med på det redan
  * koalescerade schemat i stället för en egen mekanism.
+ *
+ * Säger sedan issue #311 till med en notis när ett beslut väntar, sist efter en lyckad planskanning —
+ * se [notifyDecisions] och [DecisionNotifier]. Inget eget schema: notisen rider med här.
  */
 @HiltWorker
 class FundPriceUpdateWorker @AssistedInject constructor(
@@ -63,7 +70,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
     private val suggestionRecordRepository: SuggestionRecordRepository,
     private val switchWatchRepository: SwitchWatchRepository,
     private val suggestionDismissalRepository: SuggestionDismissalRepository,
-    private val scheduler: FundPriceRefreshScheduler
+    private val scheduler: FundPriceRefreshScheduler,
+    private val pendingDecisionsSource: PendingDecisionsSource,
+    private val decisionNotifier: DecisionNotifier
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -97,7 +106,12 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             preferencesRepository = preferencesRepository,
             suggestionRecordRepository = suggestionRecordRepository,
             switchWatchRepository = switchWatchRepository,
-            suggestionDismissalRepository = suggestionDismissalRepository
+            suggestionDismissalRepository = suggestionDismissalRepository,
+            decisionNotice = DecisionNoticeHooks(
+                pendingDecisions = { pendingDecisionsSource.observe().first() },
+                canPost = decisionNotifier::canPost,
+                post = decisionNotifier::post
+            )
         )
 
         return if (success) Result.success() else Result.retry()
@@ -249,7 +263,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             /** När jobbet började — tas i `doWork` **före** kursuppdateringen, så att begäranden under den också fångas. */
             startedAt: Long = now(),
             switchPlanScanRequestedSince: (epochMillis: Long) -> SwitchPlanScanRequest? = { null },
-            enqueueSwitchPlanFollowUp: (force: Boolean) -> Unit = {}
+            enqueueSwitchPlanFollowUp: (force: Boolean) -> Unit = {},
+            /** Notisen om väntande beslut (issue #311) — null: ingen notis (testerna som inte gäller den). */
+            decisionNotice: DecisionNoticeHooks? = null
         ) {
             if (!refreshSucceeded) {
                 if (scanSwitchPlan && !refreshForced) {
@@ -262,6 +278,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                         suggestionDismissalRepository,
                         switchWatchRepository
                     )
+                    // Planen räknades på cachen; en bevakning som snart går ut ska aviseras även när källan
+                    // är nere (BYT-6). Läget läses ur samma cache som Beslut visar.
+                    if (decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
                 }
                 return
             }
@@ -284,7 +303,40 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             if (scanBenchmark) {
                 scanBenchmark(transactionRepository, fundPriceRepository, fundMetadataRepository, preferencesRepository)
             }
-            if (!scanSwitchPlan || !rescanIfRequested) return
+            if (scanSwitchPlan && rescanIfRequested) {
+                rescanIfRequested(
+                    now = now,
+                    startedAt = startedAt,
+                    switchPlanScanRequestedSince = switchPlanScanRequestedSince,
+                    enqueueSwitchPlanFollowUp = enqueueSwitchPlanFollowUp,
+                    transactionRepository = transactionRepository,
+                    fundPriceRepository = fundPriceRepository,
+                    fundMetadataRepository = fundMetadataRepository,
+                    preferencesRepository = preferencesRepository,
+                    suggestionRecordRepository = suggestionRecordRepository,
+                    switchWatchRepository = switchWatchRepository,
+                    suggestionDismissalRepository = suggestionDismissalRepository
+                )
+            }
+            // Sist, och bara efter en planskanning: läget läses efter skanningarna, så ett byte
+            // som just stängts eller ett förslag som just försvunnit aldrig aviseras (issue #311).
+            if (scanSwitchPlan && decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
+        }
+
+        /** Omräkningen sist i [runScans] — se `rescanIfRequested` där. */
+        private suspend fun rescanIfRequested(
+            now: () -> Long,
+            startedAt: Long,
+            switchPlanScanRequestedSince: (epochMillis: Long) -> SwitchPlanScanRequest?,
+            enqueueSwitchPlanFollowUp: (force: Boolean) -> Unit,
+            transactionRepository: TransactionRepository,
+            fundPriceRepository: FundPriceRepository,
+            fundMetadataRepository: FundMetadataRepository,
+            preferencesRepository: PreferencesRepository,
+            suggestionRecordRepository: SuggestionRecordRepository,
+            switchWatchRepository: SwitchWatchRepository,
+            suggestionDismissalRepository: SuggestionDismissalRepository
+        ) {
             val checkedAt = now()
             switchPlanScanRequestedSince(startedAt)?.let { request ->
                 // Samma vakt som första nivån: en forcerad hämtning som misslyckas får inte spela
@@ -306,6 +358,46 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             }
             switchPlanScanRequestedSince(checkedAt)?.let { request -> enqueueSwitchPlanFollowUp(request.force) }
         }
+
+        /**
+         * Notisen om ett väntande beslut (issue #311): läget ur [pendingDecisions] (samma källa som
+         * Beslut och flikmärket), dagens datum och loggen över vad som redan sagts till
+         * [DecisionNoticePlanner], som svarar med högst en notis.
+         *
+         * Gör **ingenting** när notiser är avslagna eller behörigheten saknas — loggen skrivs inte
+         * och inställningen rörs inte, så en återställd backup på en ny telefon (inställningen på,
+         * ingen behörighet) inte tappar valet. Loggen skrivs bara när notisen faktiskt visades
+         * eller inget skulle visas; en notis som systemet vägrade sägs igen nästa körning.
+         */
+        internal suspend fun notifyDecisions(preferencesRepository: PreferencesRepository, hooks: DecisionNoticeHooks) {
+            if (!preferencesRepository.notificationsEnabled.first() || !hooks.canPost()) return
+            val pending = hooks.pendingDecisions()
+            val log = preferencesRepository.decisionNoticeLog.first()
+            val plan = DecisionNoticePlanner.plan(noticeInput(pending), log, hooks.today())
+            val shown = plan.notice?.let(hooks.post) ?: true
+            if (shown && plan.log != log) preferencesRepository.setDecisionNoticeLog(plan.log)
+        }
+
+        /**
+         * [DecisionNoticePlanner.Input] ur läget på Beslut. Förslagen är de rader listan "Byten" räknar
+         * som väntande ([SwitchRow.Suggested.waiting]) — ett pågående eller kvitterat förslag aviseras inte.
+         */
+        internal fun noticeInput(pending: PendingDecisions) = DecisionNoticePlanner.Input(
+            proposalKeys = pending.switches.active
+                .filterIsInstance<SwitchRow.Suggested>()
+                .filter { it.waiting }
+                .mapTo(mutableSetOf()) { row ->
+                    val suggestion = row.suggestion
+                    if (row.cheaper != null) {
+                        DecisionNoticePlanner.feeKey(suggestion.sellIsin, suggestion.buyIsin)
+                    } else {
+                        DecisionNoticePlanner.planKey(suggestion.sellIsin, suggestion.buyIsin)
+                    }
+                },
+            waitingCount = pending.count,
+            watches = pending.openWatches.map { DecisionNoticePlanner.Watch(it.watchId, it.daysWaiting) },
+            ttlDays = pending.watchTtlDays
+        )
 
         /**
          * Väljer och håller referensfonden för Hems indexjämförelse färsk (HEM-10, issue #96) —
@@ -945,3 +1037,17 @@ class FundPriceUpdateWorker @AssistedInject constructor(
         }
     }
 }
+
+/**
+ * Det [FundPriceUpdateWorker.runScans] behöver för notisen om väntande beslut (issue #311), som
+ * funktioner — så körningen förblir testbar utan `CoroutineWorker` och utan Android.
+ */
+class DecisionNoticeHooks(
+    /** Läget på Beslut ([PendingDecisionsSource]), läst **efter** skanningarna. */
+    val pendingDecisions: suspend () -> PendingDecisions,
+    /** Får appen visa notiser ([DecisionNotifier.canPost]). */
+    val canPost: () -> Boolean,
+    /** Visar notisen ([DecisionNotifier.post]); sant om den lämnades till systemet. */
+    val post: (DecisionNoticePlanner.Notice) -> Boolean,
+    val today: () -> LocalDate = LocalDate::now
+)

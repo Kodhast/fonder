@@ -28,6 +28,7 @@ import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
+import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
@@ -44,10 +45,14 @@ import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
+import se.kodhast.fonder.domain.usecase.DecisionNoticePlanner
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.IndexBenchmarkSelector
+import se.kodhast.fonder.domain.usecase.OpenSwitchWatch
+import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
+import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.testing.TestDays
 
@@ -1024,7 +1029,8 @@ class FundPriceUpdateWorkerTest {
         now: () -> Long = System::currentTimeMillis,
         startedAt: Long = now(),
         switchPlanScanRequestedSince: (epochMillis: Long) -> SwitchPlanScanRequest? = { null },
-        enqueueSwitchPlanFollowUp: (force: Boolean) -> Unit = {}
+        enqueueSwitchPlanFollowUp: (force: Boolean) -> Unit = {},
+        decisionNotice: DecisionNoticeHooks? = null
     ) = FundPriceUpdateWorker.runScans(
         refreshSucceeded = refreshSucceeded,
         refreshForced = refreshForced,
@@ -1042,8 +1048,172 @@ class FundPriceUpdateWorkerTest {
         now = now,
         startedAt = startedAt,
         switchPlanScanRequestedSince = switchPlanScanRequestedSince,
-        enqueueSwitchPlanFollowUp = enqueueSwitchPlanFollowUp
+        enqueueSwitchPlanFollowUp = enqueueSwitchPlanFollowUp,
+        decisionNotice = decisionNotice
     )
+
+    // --- Notisen om väntande beslut (issue #311) ---
+
+    private val postedNotices = mutableListOf<DecisionNoticePlanner.Notice>()
+
+    /** Ett förslag i planen som väntar på beslut — det Beslut skulle visa efter skanningen. */
+    private fun pendingWithProposal() = PendingDecisions(
+        switchPlan = listOf(
+            SwitchPlanResolver.Suggestion(
+                recordId = 1,
+                planIndex = 0,
+                sellIsin = "HELD",
+                buyIsin = "SE_CAND",
+                sellFundName = "Innehavet",
+                buyFundName = "Kandidaten",
+                fromLevel = 5,
+                toLevel = 3,
+                feeDeltaPercent = -0.2,
+                switchValueKr = 10_000.0
+            )
+        )
+    ).withSwitches(emptyList(), testDay)
+
+    private suspend fun runScansWithNotice(
+        refreshSucceeded: Boolean = true,
+        scanSwitchPlan: Boolean = true,
+        canPost: Boolean = true,
+        refreshForced: Boolean = false,
+        pending: suspend () -> PendingDecisions = { pendingWithProposal() }
+    ) = runScans(
+        refreshSucceeded = refreshSucceeded,
+        refreshForced = refreshForced,
+        scanComparisons = false,
+        scanSwitchPlan = scanSwitchPlan,
+        decisionNotice = DecisionNoticeHooks(
+            pendingDecisions = pending,
+            canPost = { canPost },
+            post = { notice ->
+                postedNotices += notice
+                true
+            },
+            today = { testDay }
+        )
+    )
+
+    @Test
+    fun `notis efter en lyckad planskanning - laget lases efter skanningen och loggen sparas`() = runTest {
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setNotificationsEnabled(true)
+        var queriedLevelsWhenRead: List<Int>? = null
+
+        runScansWithNotice(
+            pending = {
+                queriedLevelsWhenRead = switchCandidateLevelsQueried.toList()
+                pendingWithProposal()
+            }
+        )
+
+        assertEquals("läget läses efter planskanningen", listOf(3), queriedLevelsWhenRead)
+        assertEquals(listOf<DecisionNoticePlanner.Notice>(DecisionNoticePlanner.Notice.NewProposals(1)), postedNotices)
+        val log = preferencesRepository.decisionNoticeLog.first()
+        assertEquals(testDay.toEpochDay(), log.lastNoticeEpochDay)
+        assertEquals(setOf(DecisionNoticePlanner.planKey("HELD", "SE_CAND")), log.notifiedKeys)
+    }
+
+    @Test
+    fun `ingen notis och ingen logg nar notiser ar av`() = runTest {
+        var read = false
+
+        runScansWithNotice(pending = {
+            read = true
+            pendingWithProposal()
+        })
+
+        assertTrue(postedNotices.isEmpty())
+        assertFalse("läget läses inte ens", read)
+        assertEquals(DecisionNoticeLog(), preferencesRepository.decisionNoticeLog.first())
+    }
+
+    @Test
+    fun `utan behorighet ingen notis - installningen och loggen rors inte`() = runTest {
+        preferencesRepository.setNotificationsEnabled(true)
+
+        runScansWithNotice(canPost = false)
+
+        assertTrue(postedNotices.isEmpty())
+        assertTrue("valet står kvar (återställd backup på ny telefon)", preferencesRepository.notificationsEnabled.first())
+        assertEquals(DecisionNoticeLog(), preferencesRepository.decisionNoticeLog.first())
+    }
+
+    @Test
+    fun `notis aven nar kursuppdateringen misslyckats och planen raknats pa cachen`() = runTest {
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setNotificationsEnabled(true)
+
+        runScansWithNotice(refreshSucceeded = false)
+
+        assertEquals(listOf<DecisionNoticePlanner.Notice>(DecisionNoticePlanner.Notice.NewProposals(1)), postedNotices)
+        assertEquals(testDay.toEpochDay(), preferencesRepository.decisionNoticeLog.first().lastNoticeEpochDay)
+    }
+
+    @Test
+    fun `ingen notis nar en forcerad kursuppdatering misslyckats - ingen planskanning`() = runTest {
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setNotificationsEnabled(true)
+
+        runScansWithNotice(refreshSucceeded = false, refreshForced = true)
+
+        assertTrue(postedNotices.isEmpty())
+        assertEquals(DecisionNoticeLog(), preferencesRepository.decisionNoticeLog.first())
+    }
+
+    @Test
+    fun `ingen notis utan planskanning`() = runTest {
+        preferencesRepository.setNotificationsEnabled(true)
+
+        runScansWithNotice(scanSwitchPlan = false)
+
+        assertTrue(postedNotices.isEmpty())
+    }
+
+    @Test
+    fun `en notis som systemet vagrar skriver ingen logg - den sags igen nasta korning`() = runTest {
+        preferencesRepository.setNotificationsEnabled(true)
+
+        runScans(
+            refreshSucceeded = true,
+            scanComparisons = false,
+            scanSwitchPlan = true,
+            decisionNotice = DecisionNoticeHooks(
+                pendingDecisions = { pendingWithProposal() },
+                canPost = { true },
+                post = { false },
+                today = { testDay }
+            )
+        )
+
+        assertEquals(DecisionNoticeLog(), preferencesRepository.decisionNoticeLog.first())
+    }
+
+    @Test
+    fun `notisens indata - forslag som vantar, inte pagaende, och bevakningarnas dagar`() {
+        val sold = OpenSwitchWatch(watchId = 7, sellFundName = "Sålt", daysWaiting = 3, candidateCount = 2, proceedsKr = 5_000.0)
+        val inProgress = pendingWithProposal().switchPlan.single().copy(recordId = 2, sellIsin = "OTHER", inProgress = true)
+        val pending = pendingWithProposal().copy(
+            switchPlan = pendingWithProposal().switchPlan + inProgress,
+            openWatches = listOf(sold),
+            watchTtlDays = 30
+        ).withSwitches(emptyList(), testDay)
+
+        val input = FundPriceUpdateWorker.noticeInput(pending)
+
+        assertEquals(setOf(DecisionNoticePlanner.planKey("HELD", "SE_CAND")), input.proposalKeys)
+        assertEquals(pending.count, input.waitingCount)
+        assertEquals(listOf(DecisionNoticePlanner.Watch(7, 3)), input.watches)
+        assertEquals(30L, input.ttlDays)
+    }
 
     @Test
     fun `runScans kor de begarda skanningarna efter en lyckad uppdatering`() = runTest {
