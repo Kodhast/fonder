@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +70,42 @@ class PortfoljContentTest {
         }
         composeRule.onNodeWithText("2 fonder").assertExists()
         composeRule.onNodeWithText("Hämtar fondfakta …").assertExists()
+    }
+
+    @Test
+    fun `fondlistan står först, totalkortet under den och totalvärdet i undertiteln (POR-12, POR-8)`() {
+        val holdings = listOf("A", "B").map { Holding(fund = Fund(fundId = "SE_$it", name = "Fond $it"), netShares = 1.0, netInvested = 100.0, currentValue = 600.0) }
+        composeRule.setContent {
+            FonderTheme {
+                PortfoljContent(
+                    state = PortfoljUiState(
+                        list = holdings.toListUiState(),
+                        totalValue = 1_200.0,
+                        totalInvested = 200.0,
+                        totalGainLoss = 1_000.0,
+                        totalGainLossFraction = 5.0,
+                        total = PortfolioTotalCalc.Result(netDepositsKr = 200.0, totalGainKr = 1_000.0, totalGainFraction = 5.0, moneyWeightedAnnualReturn = null, partial = false, ageDays = 30)
+                    ),
+                    onFundClick = {}
+                )
+            }
+        }
+        // Tusentalsavgränsaren är ett hårt blanksteg i sv-SE; resten av texten räcker för att se värdet.
+        val subtitle = composeRule.onNodeWithText("2 fonder · ", substring = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString()
+        assertEquals("2 fonder · 1 200 kr", subtitle.replace('\u00A0', ' ').replace('\u202F', ' '))
+        val fundTop = composeRule.onNodeWithText("Fond B").fetchSemanticsNode().boundsInRoot.top
+        val totalTop = composeRule.onNodeWithText("Totalt värde").fetchSemanticsNode().boundsInRoot.top
+        assertTrue("fondlistan ska stå före totalkortet", fundTop < totalTop)
+    }
+
+    @Test
+    fun `utan kurs säger undertiteln bara antalet fonder (POR-12)`() {
+        val holdings = listOf(Holding(fund = Fund(fundId = "SE_A", name = "Fond A"), netShares = 1.0, netInvested = 100.0, currentValue = null))
+        composeRule.setContent {
+            FonderTheme { PortfoljContent(state = PortfoljUiState(list = holdings.toListUiState(), totalGainLossFraction = null), onFundClick = {}) }
+        }
+        composeRule.onNodeWithText("1 fond").assertExists()
     }
 
     @Test
