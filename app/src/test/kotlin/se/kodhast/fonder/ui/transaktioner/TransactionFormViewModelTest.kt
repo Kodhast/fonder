@@ -1073,4 +1073,24 @@ class TransactionFormViewModelTest {
         // Likviden i bytet följer med via repositoryt — här rörs bara kopplingen inte.
         assertEquals(editSale.id, switchWatchRepo.watches.value.single().sellTransactionId)
     }
+
+    @Test
+    fun `ett byte som kopplas medan formularet ar oppet laser datumet och lagger tillbaka det lagrade`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editSale.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.DateChange(LocalDate.ofEpochDay(editSale.epochDay - 3)))
+            // Bytet startas från en annan skärm innan Spara.
+            openWatch(sellTransactionId = editSale.id)
+            vm.onEvent(TransactionFormEvent.Save)
+            val state = awaitUntil { it.failure != null && it.linkedToSwitch }
+            assertEquals(R.string.transaktionsform_date_locked, state.failure?.message)
+            assertTrue(state.linkedToSwitch)
+            assertEquals(LocalDate.ofEpochDay(editSale.epochDay), state.editor.value.date)
+            assertFalse(state.saved)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(updatedTransactions.isEmpty())
+    }
 }

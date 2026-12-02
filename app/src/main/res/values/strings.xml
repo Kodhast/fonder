@@ -191,7 +191,7 @@
     <string name="transaktionsform_edit_linked_sale">Säljet startade ett byte. Kopplingen ligger kvar när du ändrar, och likviden på Beslut följer med.</string>
     <string name="transaktionsform_edit_linked_buy">Köpet avslutade ett byte. Kopplingen ligger kvar när du ändrar.</string>
     <string name="transaktionsform_error_gone">Transaktionen finns inte längre.</string>
-    <string name="format_transaktionsform_error_negative_holding">Då räcker inte andelarna: säljet %1$s skulle sälja %2$s andelar mer än du har. Rätta antalet eller radera säljet först.</string>
+    <string name="format_transaktionsform_error_negative_holding">Då räcker inte andelarna: säljet den %1$s skulle sälja %2$s andelar mer än du har. Rätta antalet eller radera säljet först.</string>
     <string name="transaktionsform_error_not_saved">Ändringen sparades inte. Se felet under Antal andelar.</string>
     <string name="transaktionsform_fund_not_found">Fonden kunde inte slås upp på ISIN. Välj den i listan om du redan bevakar den.</string>
     <string name="format_transaktionsform_follow_plan">Byte %1$d i bytesplanen: sälj för %2$s och köp %3$s när likviden landat. Gör säljet i banken först och registrera det här.</string>

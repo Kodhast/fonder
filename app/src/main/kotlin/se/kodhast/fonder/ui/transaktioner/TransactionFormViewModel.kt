@@ -640,8 +640,11 @@ class TransactionFormViewModel @AssistedInject constructor(
             RecordTransaction.UpdateResult.NotFound -> Result.failure(DataError.NotFound)
 
             RecordTransaction.UpdateResult.DateLocked -> {
-                // Bytet startades eller avslutades medan formuläret var öppet: datumet låses nu.
+                // Bytet startades eller avslutades medan formuläret var öppet: datumet låses nu och
+                // går tillbaka till det lagrade – annars stod det låsta fältet på ett datum som
+                // aldrig går att spara.
                 edit.value = current.copy(linked = true)
+                storedForm?.date?.let { storedDate -> editor.update { it.copy(date = storedDate) } }
                 Result.failure(EditRejected(R.string.transaktionsform_date_locked))
             }
 

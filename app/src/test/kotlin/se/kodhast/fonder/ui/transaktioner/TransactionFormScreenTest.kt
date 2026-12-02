@@ -447,7 +447,7 @@ class TransactionFormScreenTest {
         show(editError)
 
         composeRule.onNodeWithText(
-            "Då räcker inte andelarna: säljet 14 aug 2026 skulle sälja 12,5 andelar mer än du har. Rätta antalet eller radera säljet först."
+            "Då räcker inte andelarna: säljet den 14 aug 2026 skulle sälja 12,5 andelar mer än du har. Rätta antalet eller radera säljet först."
         ).assertIsDisplayed()
         composeRule.onNodeWithText("Spara ändringen").assertIsNotEnabled()
     }
