@@ -1,5 +1,6 @@
 package se.kodhast.fonder.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -8,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import se.kodhast.fonder.R
@@ -111,17 +113,20 @@ private fun ResultCard(
     modifier: Modifier = Modifier
 ) {
     AppCard(modifier = modifier.fillMaxWidth()) {
-        Text(
-            stringResource(if (headline.isLoss) R.string.total_headline_loss else R.string.total_headline_gain),
-            style = AppTheme.typography.itemTitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        // Utan tecken: orden säger riktningen, färgen förstärker (UI-3).
-        Text(
-            MoneyFormat.kr(abs(headline.gainKr)),
-            style = MonoAmountStyle.merge(AppTheme.typography.bigNumber),
-            color = ReturnColors.forAmount(headline.gainKr)
-        )
+        // Etikett och belopp läses som en nod, så att riktningen ("tjänat"/"tappat") aldrig skiljs från beloppet (UI-3).
+        Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+            Text(
+                stringResource(if (headline.isLoss) R.string.total_headline_loss else R.string.total_headline_gain),
+                style = AppTheme.typography.itemTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            // Utan tecken: orden säger riktningen, färgen förstärker (UI-3).
+            Text(
+                MoneyFormat.kr(abs(headline.gainKr)),
+                style = MonoAmountStyle.merge(AppTheme.typography.bigNumber),
+                color = ReturnColors.forAmount(headline.gainKr)
+            )
+        }
         val value = MoneyFormat.kr(headline.valueKr)
         Text(
             headline.depositedKr?.let { stringResource(R.string.format_total_headline_value_deposited, value, MoneyFormat.kr(it)) }

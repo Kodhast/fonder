@@ -91,7 +91,7 @@ sealed interface SwitchRow {
 /**
  * Listan "Byten" på Beslut (BYT-4, NAV-9): [active] — det som väntar — och [closed] — den hopfällda
  * sektionen "Avslutade och avstådda". Antalen härifrån är de enda: Besluts rubrik, Översiktens
- * "Att besluta" (HEM-13) och flikmärket läser samma värden, så de kan aldrig skilja sig.
+ * Översiktens råd (HEM-13) och flikmärket läser samma värden, så de kan aldrig skilja sig.
  */
 data class SwitchRows(
     val active: List<SwitchRow> = emptyList(),

@@ -4,7 +4,8 @@ package se.kodhast.fonder.domain.usecase
  * Resultatkortets huvudrad på Översikten (HEM-1): "Du har tjänat/tappat [gainKr]. Dina fonder är värda
  * [valueKr]. Du har satt in [depositedKr]."
  *
- * De tre talen ska gå ihop på skärmen: värdet minus det insatta är resultatet. "Satt in" är därför
+ * De tre talen ska gå ihop på skärmen: värdet minus det insatta är resultatet (på kronan när det insatta är
+ * under 1 000 kr och visas med ören men resultatet visas i hela kronor). "Satt in" är därför
  * [PortfolioTotalCalc.Result.netDepositsKr] – insatt netto, köp med avgift minus sälj efter avgift –
  * eftersom totalresultatet är just värdet minus det nettot. Talen avrundas som de visas
  * ([MoneyFormat.displayed]) och resultatet räknas på de avrundade talen, så att två avrundningar inte
