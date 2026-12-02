@@ -68,6 +68,7 @@ import se.kodhast.fonder.domain.usecase.PortfolioPerformanceCalc
 import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
 import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
+import se.kodhast.fonder.testing.CountingDispatcher
 import se.kodhast.fonder.testing.FailingUntilRetry
 import se.kodhast.fonder.testing.RECENT_PURCHASE_DAYS
 import se.kodhast.fonder.testing.assertRecentWithLongHistoryAnalysis
@@ -147,8 +148,12 @@ class HemViewModelTest {
         fakeScheduler,
         backupStatus,
         PortfolioRiskSource(preferencesRepository, fakeSwitchWatchRepo, fakeSuggestionRecordRepo),
+        computation,
         today
     )
+
+    /** Beräkningsdispatchern – samma klocka som [dispatcher], men räknar att portföljen räknas där. */
+    private val computation = CountingDispatcher(dispatcher)
 
     /** Backup-kontraktets innehåll (HEM-12) — tomt som standard, så påminnelsen syns bara i sina egna tester. */
     private val fakeBackupRepo = FakeBackupRepository()
@@ -384,6 +389,19 @@ class HemViewModelTest {
             var state = awaitItemSkipping { it.loading }
             assertEquals(1, state.content.analysisSummary.flagged.size)
             assertEquals(fond.fundId, state.content.analysisSummary.flagged.first().fund.fundId)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `portfoljen raknas pa berakningsdispatchern, inte pa huvudtraden`() = runTest(dispatcher) {
+        holdFundAWorth1200(fakeTransactionRepo, fakeFundPriceRepo, LocalDate.now())
+
+        val vm = viewModel()
+        vm.uiState.test {
+            val state = awaitItemSkipping { it.loading }
+            assertTrue(state.content.hasHoldings)
+            assertTrue("portföljen räknades på huvudtråden", computation.dispatches > 0)
             cancelAndIgnoreRemainingEvents()
         }
     }

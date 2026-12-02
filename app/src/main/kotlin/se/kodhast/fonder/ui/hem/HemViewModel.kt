@@ -9,6 +9,7 @@ import javax.inject.Inject
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
@@ -29,6 +31,7 @@ import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.data.repository.analysisHistory
+import se.kodhast.fonder.di.DefaultDispatcher
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundMetadata
@@ -209,6 +212,8 @@ class HemViewModel internal constructor(
     private val fundPriceRefreshScheduler: FundPriceRefreshScheduler,
     private val backupStatusRepository: BackupStatusRepository,
     private val portfolioRiskSource: PortfolioRiskSource,
+    /** Portföljens beräkningar, utanför huvudtråden – se [buildPortfolio]. Testdispatchern i testerna. */
+    private val computation: CoroutineDispatcher,
     /** "Idag" — fast i testerna, så att årets skatt (HEM-16) inte beror på när de körs. */
     private val today: () -> LocalDate
 ) : ViewModel() {
@@ -222,7 +227,8 @@ class HemViewModel internal constructor(
         pendingDecisionsSource: PendingDecisionsSource,
         fundPriceRefreshScheduler: FundPriceRefreshScheduler,
         backupStatusRepository: BackupStatusRepository,
-        portfolioRiskSource: PortfolioRiskSource
+        portfolioRiskSource: PortfolioRiskSource,
+        @DefaultDispatcher computation: CoroutineDispatcher
     ) : this(
         transactionRepository,
         fundPriceRepository,
@@ -232,6 +238,7 @@ class HemViewModel internal constructor(
         fundPriceRefreshScheduler,
         backupStatusRepository,
         portfolioRiskSource,
+        computation,
         LocalDate::now
     )
 
@@ -336,63 +343,10 @@ class HemViewModel internal constructor(
                 settings
             ) { prices, metadataByIsin, currentSettings ->
                 val enriched = PortfolioCalc.withCurrentValue(holdings, prices)
-                val today = today()
-                val firstTransactionByFund = PortfolioCalc.firstTransactionEpochDayByFund(transactions).mapValues { LocalDate.ofEpochDay(it.value) }
-                // **En** hämtning per fond, inte en per läsare. Innehaven läser analyshistoriken
-                // (den delade [analysisHistory], minst tre år bakåt, issue #214), som rymmer både
-                // avkastningskurvans "sedan första köpet" och dag/vecka/månadens
-                // HISTORY_LOOKBACK_DAYS; helt sålda och bevakade fonder analyseras inte och läser
-                // bara portföljfönstret. Var och en klipper sedan till sitt eget fönster i minnet —
-                // analysen räknar volatilitet på hela listan den får (ANA-7) och måste därför få
-                // exakt sitt, och kurvan och periodresultaten ska fortsatt utgå från köpet (HEM-1, HEM-9).
-                val analysisHistoryByFundId = holdings.associate { holding ->
-                    val fundId = holding.fund.fundId
-                    fundId to fundPriceRepository.analysisHistory(fundId, firstTransactionByFund[fundId], today)
-                }
-                val historyByFundId = funds.associate { fund ->
-                    val since = (
-                        firstTransactionByFund[fund.fundId]
-                            ?.let { minOf(it, today.minusDays(PortfolioPerformanceCalc.HISTORY_LOOKBACK_DAYS)) }
-                            ?: today.minusYears(PORTFOLIO_FALLBACK_LOOKBACK_YEARS)
-                        ).toEpochDay()
-                    fund.fundId to (
-                        analysisHistoryByFundId[fund.fundId]?.filter { it.epochDay >= since }
-                            ?: fundPriceRepository.priceHistory(fund.fundId, since, today.toEpochDay())
-                        )
-                }
+                // Sidoeffekterna stannar på huvudtråden: de läser och skriver ViewModel:ens egna fält.
                 refreshMetadata(enriched.mapNotNull { it.fund.isin })
                 requestBenchmarkIfMissing(currentSettings.benchmark, hasHoldings = enriched.isNotEmpty())
-                val exposure = PortfolioExposureCalc.compute(enriched, metadataByIsin)
-                val navEpochDay = PortfolioCalc.oldestKnownNavEpochDay(enriched)
-                val transactionsByFundId = transactions.groupBy { it.fundId }
-                HemPortfolio(
-                    hasHoldings = enriched.isNotEmpty(),
-                    totalInvested = PortfolioCalc.totalInvested(enriched),
-                    totalValue = PortfolioCalc.totalValue(enriched),
-                    totalGainLoss = PortfolioCalc.totalGainLoss(enriched),
-                    totalGainLossFraction = PortfolioCalc.totalGainLossFraction(enriched),
-                    total = PortfolioTotalCalc.compute(transactions, enriched, navEpochDay),
-                    performance = PortfolioPerformanceCalc.totalPerformance(enriched, transactionsByFundId, today, historyByFundId),
-                    analysisSummary = buildAnalysisSummary(enriched, transactionsByFundId, analysisHistoryByFundId, today),
-                    returnSeries = PortfolioReturnSeriesCalc.compute(funds, transactions, historyByFundId),
-                    benchmarkSeries = buildBenchmark(
-                        refs = currentSettings.benchmark,
-                        transactions = transactions,
-                        unclassifiedFraction = IndexBenchmarkSelector.exposureSplit(exposure.byType).unclassifiedFraction,
-                        today = today
-                    ),
-                    purchaseEpochDays = transactions
-                        .filter { it.type == TransactionType.KOP }
-                        .map { it.epochDay }
-                        .distinct()
-                        .sorted()
-                        .toImmutableList(),
-                    navEpochDay = navEpochDay,
-                    feeSummary = PortfolioFeeCalc.compute(enriched, metadataByIsin, today),
-                    portfolioRisk = PortfolioRiskCalc.compute(enriched, metadataByIsin),
-                    riskBase = portfolioRiskSource.base(currentSettings.risk, funds, transactions, exposure.byRiskLevel, metadataByIsin, today),
-                    iskTax = if (currentSettings.accountType == AccountType.ISK_KF) TaxCalc.iskTaxForYear(today.year, today, transactions, historyByFundId) else null
-                )
+                withContext(computation) { buildPortfolio(funds, holdings, transactions, enriched, metadataByIsin, currentSettings) }
             }
         }.map { HemUiState(portfolio = DetailUiState.Content(it)) }
             .combine(pendingDecisionsSource.observe()) { state, decisions ->
@@ -428,6 +382,76 @@ class HemViewModel internal constructor(
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = HemUiState()
             )
+
+    /**
+     * Portföljens tillstånd ur innehav, kurser, metadata och inställningar: cacheläsningar och ren
+     * räkning på flera års kurser per fond, ~10–25 ms per emission på en JVM och mångdubbelt på en
+     * telefon (mätt i issue #314). Körs därför på [computation], aldrig på huvudtråden.
+     */
+    private suspend fun buildPortfolio(
+        funds: List<Fund>,
+        holdings: List<Holding>,
+        transactions: List<Transaction>,
+        enriched: List<Holding>,
+        metadataByIsin: Map<String, FundMetadata>,
+        currentSettings: Settings
+    ): HemPortfolio {
+        val today = today()
+        val firstTransactionByFund = PortfolioCalc.firstTransactionEpochDayByFund(transactions).mapValues { LocalDate.ofEpochDay(it.value) }
+        // **En** hämtning per fond, inte en per läsare. Innehaven läser analyshistoriken
+        // (den delade [analysisHistory], minst tre år bakåt, issue #214), som rymmer både
+        // avkastningskurvans "sedan första köpet" och dag/vecka/månadens
+        // HISTORY_LOOKBACK_DAYS; helt sålda och bevakade fonder analyseras inte och läser
+        // bara portföljfönstret. Var och en klipper sedan till sitt eget fönster i minnet —
+        // analysen räknar volatilitet på hela listan den får (ANA-7) och måste därför få
+        // exakt sitt, och kurvan och periodresultaten ska fortsatt utgå från köpet (HEM-1, HEM-9).
+        val analysisHistoryByFundId = holdings.associate { holding ->
+            val fundId = holding.fund.fundId
+            fundId to fundPriceRepository.analysisHistory(fundId, firstTransactionByFund[fundId], today)
+        }
+        val historyByFundId = funds.associate { fund ->
+            val since = (
+                firstTransactionByFund[fund.fundId]
+                    ?.let { minOf(it, today.minusDays(PortfolioPerformanceCalc.HISTORY_LOOKBACK_DAYS)) }
+                    ?: today.minusYears(PORTFOLIO_FALLBACK_LOOKBACK_YEARS)
+                ).toEpochDay()
+            fund.fundId to (
+                analysisHistoryByFundId[fund.fundId]?.filter { it.epochDay >= since }
+                    ?: fundPriceRepository.priceHistory(fund.fundId, since, today.toEpochDay())
+                )
+        }
+        val exposure = PortfolioExposureCalc.compute(enriched, metadataByIsin)
+        val navEpochDay = PortfolioCalc.oldestKnownNavEpochDay(enriched)
+        val transactionsByFundId = transactions.groupBy { it.fundId }
+        return HemPortfolio(
+            hasHoldings = enriched.isNotEmpty(),
+            totalInvested = PortfolioCalc.totalInvested(enriched),
+            totalValue = PortfolioCalc.totalValue(enriched),
+            totalGainLoss = PortfolioCalc.totalGainLoss(enriched),
+            totalGainLossFraction = PortfolioCalc.totalGainLossFraction(enriched),
+            total = PortfolioTotalCalc.compute(transactions, enriched, navEpochDay),
+            performance = PortfolioPerformanceCalc.totalPerformance(enriched, transactionsByFundId, today, historyByFundId),
+            analysisSummary = buildAnalysisSummary(enriched, transactionsByFundId, analysisHistoryByFundId, today),
+            returnSeries = PortfolioReturnSeriesCalc.compute(funds, transactions, historyByFundId),
+            benchmarkSeries = buildBenchmark(
+                refs = currentSettings.benchmark,
+                transactions = transactions,
+                unclassifiedFraction = IndexBenchmarkSelector.exposureSplit(exposure.byType).unclassifiedFraction,
+                today = today
+            ),
+            purchaseEpochDays = transactions
+                .filter { it.type == TransactionType.KOP }
+                .map { it.epochDay }
+                .distinct()
+                .sorted()
+                .toImmutableList(),
+            navEpochDay = navEpochDay,
+            feeSummary = PortfolioFeeCalc.compute(enriched, metadataByIsin, today),
+            portfolioRisk = PortfolioRiskCalc.compute(enriched, metadataByIsin),
+            riskBase = portfolioRiskSource.base(currentSettings.risk, funds, transactions, exposure.byRiskLevel, metadataByIsin, today),
+            iskTax = if (currentSettings.accountType == AccountType.ISK_KF) TaxCalc.iskTaxForYear(today.year, today, transactions, historyByFundId) else null
+        )
+    }
 
     /**
      * Analyserar varje innehav och summerar statusarna (HEM-4). Kurshistoriken kommer från den
