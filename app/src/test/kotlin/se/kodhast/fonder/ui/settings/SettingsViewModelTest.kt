@@ -50,6 +50,7 @@ import se.kodhast.fonder.data.repository.RestoreSummary
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupTarget
+import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
@@ -135,6 +136,9 @@ class SettingsViewModelTest {
         val preferences = PreferencesRepository(dataStore)
         // Tom-markören pekar på en körning som töms med databasen — den får inte dölja nästa plan.
         preferences.setSwitchPlanEmptiedAt(5_000)
+        // Notisloggen (issue #311) pekar på förslag och byten som töms; valet är en inställning och står kvar.
+        preferences.setDecisionNoticeLog(DecisionNoticeLog(lastNoticeEpochDay = 20_400L, notifiedKeys = setOf("a")))
+        preferences.setNotificationsEnabled(true)
         val vm = viewModel(preferences)
 
         vm.uiState.test {
@@ -146,6 +150,8 @@ class SettingsViewModelTest {
 
             assertTrue(clearAllCalled)
             assertNull(preferences.switchPlanEmptiedAtEpochMillis.first())
+            assertEquals(DecisionNoticeLog(), preferences.decisionNoticeLog.first())
+            assertTrue(preferences.notificationsEnabled.first())
             cancelAndIgnoreRemainingEvents()
         }
     }

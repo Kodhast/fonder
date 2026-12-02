@@ -313,11 +313,14 @@ class SettingsViewModel @Inject constructor(
      * Tömmer hela databasen (fonder, transaktioner, cachade kurser) — irreversibelt, se SET-1.
      * Tom-markören för bytesplanen (HEM-8) nollställs med: den pekar på en körning som inte
      * längre finns, och hade annars dolt den första planen efter en nystart tills nästa tomma körning.
+     * Loggen över visade notiser (issue #311) töms av samma skäl: nycklarna pekar på förslag och
+     * byten som inte längre finns. Notisvalet är en inställning, inte data, och står kvar.
      */
     private fun clearDatabase() {
         viewModelScope.launch {
             transactionRepository.clearAll()
             preferences.clearSwitchPlanEmptiedAt()
+            preferences.clearDecisionNoticeLog()
             databaseCleared.update { true }
         }
     }
