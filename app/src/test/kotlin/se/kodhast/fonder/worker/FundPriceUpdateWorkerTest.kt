@@ -1078,9 +1078,11 @@ class FundPriceUpdateWorkerTest {
         refreshSucceeded: Boolean = true,
         scanSwitchPlan: Boolean = true,
         canPost: Boolean = true,
+        refreshForced: Boolean = false,
         pending: suspend () -> PendingDecisions = { pendingWithProposal() }
     ) = runScans(
         refreshSucceeded = refreshSucceeded,
+        refreshForced = refreshForced,
         scanComparisons = false,
         scanSwitchPlan = scanSwitchPlan,
         decisionNotice = DecisionNoticeHooks(
@@ -1142,13 +1144,26 @@ class FundPriceUpdateWorkerTest {
     }
 
     @Test
-    fun `ingen notis vid misslyckad kursuppdatering - inte heller nar planen raknas pa cachen`() = runTest {
+    fun `notis aven nar kursuppdateringen misslyckats och planen raknats pa cachen`() = runTest {
         setUpOverweightedPortfolio()
         preferencesRepository.setAccountType(AccountType.ISK_KF)
         preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
         preferencesRepository.setNotificationsEnabled(true)
 
         runScansWithNotice(refreshSucceeded = false)
+
+        assertEquals(listOf<DecisionNoticePlanner.Notice>(DecisionNoticePlanner.Notice.NewProposals(1)), postedNotices)
+        assertEquals(testDay.toEpochDay(), preferencesRepository.decisionNoticeLog.first().lastNoticeEpochDay)
+    }
+
+    @Test
+    fun `ingen notis nar en forcerad kursuppdatering misslyckats - ingen planskanning`() = runTest {
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setNotificationsEnabled(true)
+
+        runScansWithNotice(refreshSucceeded = false, refreshForced = true)
 
         assertTrue(postedNotices.isEmpty())
         assertEquals(DecisionNoticeLog(), preferencesRepository.decisionNoticeLog.first())

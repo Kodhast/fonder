@@ -120,4 +120,23 @@ class DecisionNotifierTest {
         assertFalse(notifier.post(Notice.WatchExpiring(2)))
         assertEquals(0, shadowOf(manager).size())
     }
+
+    @Test
+    fun `en start fran Senaste oppnar inte Beslut igen`() {
+        val fromHistory = android.content.Intent()
+            .putExtra(DecisionNotifier.EXTRA_OPEN_BESLUT, true)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        assertFalse(DecisionNotifier.opensBeslut(fromHistory))
+    }
+
+    @Test
+    fun `ingen notis nar kanalen Beslut ar avstangd`() {
+        manager.createNotificationChannel(
+            android.app.NotificationChannel(DecisionNotifier.CHANNEL_ID, "Beslut", android.app.NotificationManager.IMPORTANCE_NONE)
+        )
+
+        assertFalse(notifier.canPost())
+        assertFalse(notifier.post(Notice.NewProposals(1)))
+        assertEquals(0, shadowOf(manager).size())
+    }
 }

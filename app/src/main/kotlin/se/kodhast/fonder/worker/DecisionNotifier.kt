@@ -104,8 +104,13 @@ class DecisionNotifier @Inject constructor(
         /** Extran som får [MainActivity] att öppna fliken Beslut. Bara ett booleskt värde läses. */
         const val EXTRA_OPEN_BESLUT = "se.kodhast.fonder.extra.OPEN_BESLUT"
 
-        /** Om [intent] ber om fliken Beslut — det enda appen läser ur en inkommande intent. */
-        fun opensBeslut(intent: Intent?): Boolean = intent?.getBooleanExtra(EXTRA_OPEN_BESLUT, false) == true
+        /**
+         * Om [intent] ber om fliken Beslut — det enda appen läser ur en inkommande intent. En start från
+         * Senaste bär den gamla intenten med extran; den räknas inte, annars öppnade appen Beslut varje gång.
+         */
+        fun opensBeslut(intent: Intent?): Boolean = intent != null &&
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 &&
+            intent.getBooleanExtra(EXTRA_OPEN_BESLUT, false)
 
         /**
          * Får appen visa notiser: `POST_NOTIFICATIONS` (API 33+) och systemets reglage för appen.
@@ -114,7 +119,10 @@ class DecisionNotifier @Inject constructor(
         fun canPostNotifications(context: Context): Boolean {
             val permitted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            return permitted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+            val manager = NotificationManagerCompat.from(context)
+            // En avstängd kanal "Beslut" sväljer notisen tyst — då får den inte loggas som visad.
+            val channelBlocked = manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+            return permitted && manager.areNotificationsEnabled() && !channelBlocked
         }
     }
 }

@@ -435,7 +435,7 @@
     <!-- Notiser om väntande beslut (issue #311) — inga fondnamn eller belopp, notisen syns på låsskärmen. -->
     <string name="settings_notifications_title">Notiser</string>
     <string name="settings_notifications_body">Få en notis när något ska göras. Högst en per dag.</string>
-    <string name="settings_notifications_blocked">Notiser är avstängda för Fonder i telefonens inställningar.</string>
+    <string name="settings_notifications_blocked">Tillåt notiser för Fonder i telefonens inställningar.</string>
     <string name="notice_channel_name">Beslut</string>
     <string name="notice_new_proposals_title">Nytt förslag i Fonder</string>
     <plurals name="format_notice_new_proposals_text">

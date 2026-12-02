@@ -278,6 +278,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                         suggestionDismissalRepository,
                         switchWatchRepository
                     )
+                    // Planen räknades på cachen; en bevakning som snart går ut ska aviseras även när källan
+                    // är nere (BYT-6). Läget läses ur samma cache som Beslut visar.
+                    if (decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
                 }
                 return
             }
@@ -315,7 +318,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                     suggestionDismissalRepository = suggestionDismissalRepository
                 )
             }
-            // Sist, och bara efter en lyckad planskanning: läget läses efter skanningarna, så ett byte
+            // Sist, och bara efter en planskanning: läget läses efter skanningarna, så ett byte
             // som just stängts eller ett förslag som just försvunnit aldrig aviseras (issue #311).
             if (scanSwitchPlan && decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
         }
