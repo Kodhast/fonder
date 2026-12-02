@@ -28,6 +28,7 @@ import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchDecision
 import se.kodhast.fonder.domain.usecase.SwitchOption
+import se.kodhast.fonder.domain.usecase.TransactionFormValidator.NegativeHolding
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.contracts
 import se.kodhast.fonder.ui.theme.FonderTheme
@@ -77,10 +78,11 @@ class TransactionFormScreenTest {
         switchAnswered: Boolean = true,
         owned: Double? = null,
         linkFailed: Boolean = false,
-        saveUnchanged: Boolean = false
+        saveUnchanged: Boolean = false,
+        negativeHolding: NegativeHolding? = null
     ): EditorState<TransactionForm> = EditorState(
         stored,
-        transactionFormValidator(switchAnswered = { switchAnswered }, ownedShares = { owned }, linkFailed = { linkFailed }),
+        transactionFormValidator(switchAnswered = { switchAnswered }, ownedShares = { owned }, linkFailed = { linkFailed }, negativeHolding = { negativeHolding }),
         AppErrors,
         saveUnchanged = saveUnchanged
     ).apply {
@@ -130,6 +132,37 @@ class TransactionFormScreenTest {
         valid = true,
         switchField = SwitchFieldUi(TransactionType.SALJ, persistentListOf(none), selected = none),
         ownedShares = 37.5214
+    )
+
+    // --- Ändra en transaktion (TRX-10) ---
+
+    private val editSaleForm = TransactionForm(fund = smabolag, type = TransactionType.SALJ, date = LocalDate.of(2026, 9, 24), sharesText = "40", priceText = "152,40", feeText = "19,00")
+
+    /** Ett sparat sälj som ändras: avgiften rättad. Fond och typ låsta, ingen bytesväljare. */
+    private val edit = TransactionFormUiState(
+        editor = editor(editSaleForm, changed = editSaleForm.copy(feeText = "9,00")).ui(),
+        funds = persistentListOf(smabolag, avanza),
+        valid = true,
+        fundLocked = true,
+        typeLocked = true,
+        editing = true
+    )
+
+    /** Samma sälj när det startade ett byte: datumet låst och kortet överst. */
+    private val editLinked = edit.copy(linkedToSwitch = true)
+
+    private val editBuyForm = TransactionForm(fund = avanza, type = TransactionType.KOP, date = LocalDate.of(2026, 3, 2), sharesText = "120", priceText = "179,40")
+    private val overshoot = NegativeHolding(epochDay = LocalDate.of(2026, 8, 14).toEpochDay(), transactionId = 7, overshootShares = 12.5)
+
+    /** Ett köp minskat så att ett senare sälj säljer fler andelar än som fanns. */
+    private val editError = TransactionFormUiState(
+        editor = editor(editBuyForm, changed = editBuyForm.copy(sharesText = "80"), negativeHolding = overshoot).ui(),
+        funds = persistentListOf(smabolag, avanza),
+        valid = false,
+        fundLocked = true,
+        typeLocked = true,
+        editing = true,
+        negativeHolding = overshoot
     )
 
     private fun show(state: TransactionFormUiState, onClose: () -> Unit = {}, onWatchFund: () -> Unit = {}, onSellAll: () -> Unit = {}, onRetry: () -> Unit = {}, onSwitchSelect: (SwitchOption) -> Unit = {}) {
@@ -372,5 +405,68 @@ class TransactionFormScreenTest {
     @Test
     fun `skärmdump inga bevakade fonder`() = composeRule.captureLightAndDark("TransactionForm_noFunds") {
         TransactionFormContent(state = TransactionFormUiState(editor = editor().ui()), events = EditorEvents.None, onClose = {})
+    }
+
+    @Test
+    fun `andringslaget har egen rubrik Spara andringen lasta falt och ingen bytesvaljare`() {
+        show(edit)
+
+        composeRule.onAllNodesWithText("Ändra sälj").assertCountEquals(1)
+        composeRule.onNodeWithText("Spara ändringen").assertIsEnabled()
+        composeRule.onNode(hasContentDescription("Fond, SEB Sverige Småbolag")).assertIsNotEnabled()
+        composeRule.onNode(hasContentDescription("Typ, Sälj")).assertIsNotEnabled()
+        composeRule.onAllNodes(hasContentDescription("Hör till byte", substring = true)).assertCountEquals(0)
+        composeRule.onNodeWithText("Datumet styr bytet", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Du äger", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `ett andrat kop heter Andra kop`() {
+        show(editError)
+        composeRule.onAllNodesWithText("Ändra köp").assertCountEquals(1)
+    }
+
+    @Test
+    fun `en transaktion i ett byte har kortet overst och datumet last med skalet`() {
+        show(editLinked)
+
+        composeRule.onNodeWithText("Säljet startade ett byte. Kopplingen ligger kvar när du ändrar, och likviden på Beslut följer med.").assertIsDisplayed()
+        composeRule.onNode(hasText("Datumet styr bytet. Radera och registrera om för att byta dag."), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasContentDescription("Datum", substring = true) and hasContentDescription("2026", substring = true)).assertIsNotEnabled()
+        composeRule.onNodeWithText("Spara ändringen").assertIsEnabled()
+    }
+
+    @Test
+    fun `ett kop i ett byte sager att det avslutade bytet`() {
+        show(editError.copy(linkedToSwitch = true))
+        composeRule.onNodeWithText("Köpet avslutade ett byte. Kopplingen ligger kvar när du ändrar.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `ett oversalt salj sags under antalet med dag och andelar och slacker Spara`() {
+        show(editError)
+
+        composeRule.onNodeWithText(
+            "Då räcker inte andelarna: säljet 14 aug 2026 skulle sälja 12,5 andelar mer än du har. Rätta antalet eller radera säljet först."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Spara ändringen").assertIsNotEnabled()
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump ändra sälj`() = composeRule.captureLightAndDark("TransactionForm_edit") {
+        TransactionFormContent(state = edit, events = EditorEvents.None, onClose = {})
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump ändra sälj i ett byte`() = composeRule.captureLightAndDark("TransactionForm_edit_linked") {
+        TransactionFormContent(state = editLinked, events = EditorEvents.None, onClose = {})
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump ändring som ger negativt innehav`() = composeRule.captureLightAndDark("TransactionForm_edit_error") {
+        TransactionFormContent(state = editError, events = EditorEvents.None, onClose = {})
     }
 }

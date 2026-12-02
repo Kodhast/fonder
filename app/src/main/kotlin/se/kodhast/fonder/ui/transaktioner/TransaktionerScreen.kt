@@ -19,8 +19,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import kotlinx.datetime.toJavaLocalDate
-import kotlinx.datetime.toKotlinLocalDate
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
@@ -39,7 +37,6 @@ import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.AppCardStyle
 import se.kodhast.ui.components.AppSegmentedChoice
 import se.kodhast.ui.components.ButtonVariant
-import se.kodhast.ui.components.DateField
 import se.kodhast.ui.components.DeleteAction
 import se.kodhast.ui.components.EmptyAction
 import se.kodhast.ui.components.EmptyContent
@@ -63,6 +60,7 @@ import se.kodhast.ui.theme.Spacing
 fun TransaktionerScreen(
     onOpenSwitchWatch: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onEditTransaction: (Long) -> Unit = {},
     onNewTransaction: () -> Unit = {},
     onImportOrders: () -> Unit = {},
     viewModel: TransaktionerViewModel = hiltViewModel()
@@ -85,7 +83,7 @@ fun TransaktionerScreen(
         onDeleteTransaction = { viewModel.onEvent(TransaktionerEvent.DeleteTransaction(it)) },
         onStartSwitchWatch = { viewModel.onEvent(TransaktionerEvent.StartSwitchWatch(it)) },
         onRetry = { viewModel.onEvent(TransaktionerEvent.Retry) },
-        onCorrectDate = { id, date -> viewModel.onEvent(TransaktionerEvent.CorrectDate(id, date)) },
+        onEditTransaction = onEditTransaction,
         onNewTransaction = onNewTransaction,
         onImportOrders = onImportOrders,
         modifier = modifier
@@ -101,7 +99,7 @@ fun TransaktionerContent(
     onDeleteTransaction: (Long) -> Unit = {},
     onStartSwitchWatch: (TransaktionRad) -> Unit = {},
     onRetry: () -> Unit = {},
-    onCorrectDate: (Long, LocalDate) -> Unit = { _, _ -> },
+    onEditTransaction: (Long) -> Unit = {},
     onNewTransaction: () -> Unit = {},
     onImportOrders: () -> Unit = {}
 ) {
@@ -133,7 +131,7 @@ fun TransaktionerContent(
             row = row,
             onDelete = { onDeleteTransaction(row.transaction.id) },
             onStartSwitchWatch = onStartSwitchWatch,
-            onCorrectDate = onCorrectDate
+            onEdit = { onEditTransaction(row.transaction.id) }
         )
     }
 }
@@ -260,15 +258,16 @@ private fun RealizedCard(state: TransaktionerUiState, modifier: Modifier = Modif
 /**
  * En transaktion (TRX-1): fondnamn, datum och typ i undertexten och belopp med tecken — in (sälj) eller ut (köp) — på
  * bibliotekets `Foldout`. Ett sälj visar sitt realiserade resultat i undertexten, osäkert markerat i text
- * (SLD-2), ett uppskattat datum likaså (TRX-9). Tryck fäller ut detaljerna (SLD-4); Radera står sist i det
- * utfällda, och svep åt vänster begär samma radering – båda frågar först (TRX-2, android-ui #118).
+ * (SLD-2), ett uppskattat datum likaså (TRX-9). Tryck fäller ut detaljerna (SLD-4); i det utfällda står
+ * "Bevaka alternativ" (SLD-5) och **Ändra** (TRX-10) och Radera sist, och svep åt vänster begär samma
+ * radering – båda frågar först (TRX-2, android-ui #118).
  */
 @Composable
 private fun HandelseRow(
     row: TransaktionRad,
     onDelete: () -> Unit,
     onStartSwitchWatch: (TransaktionRad) -> Unit,
-    onCorrectDate: (Long, LocalDate) -> Unit
+    onEdit: () -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Foldout(
@@ -284,8 +283,8 @@ private fun HandelseRow(
             // att chevronen ska få plats.
             Box(Modifier.weight(1f)) { HandelseRowText(row) }
         },
-        actions = if (row.canStartSwitchWatch) {
-            {
+        actions = {
+            if (row.canStartSwitchWatch) {
                 AppButton(
                     text = stringResource(R.string.switch_watch_start),
                     onClick = { onStartSwitchWatch(row) },
@@ -293,8 +292,12 @@ private fun HandelseRow(
                     compact = true
                 )
             }
-        } else {
-            null
+            AppButton(
+                text = stringResource(R.string.handelse_edit),
+                onClick = onEdit,
+                variant = ButtonVariant.Text,
+                compact = true
+            )
         },
         delete = DeleteAction(
             title = stringResource(R.string.transaktion_delete_title),
@@ -302,7 +305,7 @@ private fun HandelseRow(
             onConfirm = onDelete
         )
     ) {
-        HandelseDetails(row = row, onCorrectDate = onCorrectDate)
+        HandelseDetails(row = row)
     }
 }
 
@@ -357,10 +360,11 @@ private fun saleSubtitle(type: TransactionType, sale: RealizedSale?): String {
 /**
  * Utfällda detaljer (SLD-4): andelar och kurs, för ett sälj även belopp, avgift,
  * anskaffningsvärde, resultatet i kr + % och en ev. osäkerhetsvarning (SLD-2). Ett uppskattat datum
- * förklaras och kan rättas här (TRX-9). "Bevaka alternativ" (SLD-5) och Radera står under, i radens knappar.
+ * förklaras här och rättas med Ändra (TRX-9, TRX-10). "Bevaka alternativ" (SLD-5), Ändra och Radera
+ * står under, i radens knappar.
  */
 @Composable
-private fun HandelseDetails(row: TransaktionRad, onCorrectDate: (Long, LocalDate) -> Unit) {
+private fun HandelseDetails(row: TransaktionRad) {
     val tx = row.transaction
     val sale = row.sale
     Column(
@@ -388,11 +392,6 @@ private fun HandelseDetails(row: TransaktionRad, onCorrectDate: (Long, LocalDate
                 stringResource(R.string.handelse_estimated_date_explain),
                 style = AppTheme.typography.itemSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            DateField(
-                label = stringResource(R.string.handelse_correct_date),
-                date = LocalDate.ofEpochDay(tx.epochDay).toKotlinLocalDate(),
-                onDateChange = { onCorrectDate(tx.id, it.toJavaLocalDate()) }
             )
         }
     }

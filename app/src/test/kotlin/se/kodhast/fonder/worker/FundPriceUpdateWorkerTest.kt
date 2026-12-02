@@ -112,7 +112,6 @@ class FundPriceUpdateWorkerTest {
         override suspend fun addTransaction(tx: Transaction): Long = 0
         override suspend fun getTransaction(id: Long): Transaction? = null
         override suspend fun updateTransaction(tx: Transaction): Boolean = false
-        override suspend fun correctDate(id: Long, epochDay: Long) {}
         override suspend fun deleteTransaction(id: Long) {}
         override suspend fun clearAll() {}
     }

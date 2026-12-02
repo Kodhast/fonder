@@ -23,11 +23,13 @@ import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
+import se.kodhast.fonder.domain.usecase.SwedishDateFormat
 import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
 import se.kodhast.fonder.domain.usecase.SwitchOption
 import se.kodhast.fonder.ui.navigation.TransactionFormKey
 import se.kodhast.fonder.ui.theme.Filled
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
+import se.kodhast.ui.common.DateFormat
 import se.kodhast.ui.common.EditorEvents
 import se.kodhast.ui.common.ListUiState
 import se.kodhast.ui.components.AppButton
@@ -75,9 +77,11 @@ fun TransactionFormScreen(
     )
 }
 
-/** Formulärets rubrik (NAV-4, BYT-2): "Ny transaktion", eller "Säljet"/"Köpet" förifyllt. */
+/** Formulärets rubrik (NAV-4, BYT-2, TRX-10): "Ny transaktion", "Säljet"/"Köpet" förifyllt, "Ändra sälj"/"Ändra köp" i ändringsläget. */
 @StringRes
 internal fun TransactionFormUiState.titleRes(): Int = when {
+    editing && type == TransactionType.SALJ -> R.string.transaktionsform_title_edit_sale
+    editing -> R.string.transaktionsform_title_edit_buy
     !prefilled -> R.string.transaktionsform_title
     type == TransactionType.SALJ -> R.string.transaktionsform_title_sale
     else -> R.string.transaktionsform_title_buy
@@ -94,6 +98,10 @@ internal fun TransactionFormUiState.titleRes(): Int = when {
  * förklaring medan en fråga utan förval är obesvarad. Vid sälj står innehavet under antalet med
  * "Sälj alla andelar" ([onSellAll], TRX-5). Utan bevakade fonder visas i stället ett tomt läge med
  * "Bevaka en fond" ([onWatchFund], TRX-6).
+ *
+ * I ändringsläget (TRX-10) är fond och typ låsta, sparknappen heter "Spara ändringen" och
+ * bytesväljaren visas inte. Hör transaktionen till ett byte står det överst, i samma kort som Följs
+ * förslag, och datumet är låst med skälet under. Ett sälj som ändringen gör översålt sägs under antalet.
  */
 @Composable
 fun TransactionFormContent(
@@ -126,15 +134,14 @@ fun TransactionFormContent(
         onSave = onSave,
         onClose = onClose,
         modifier = modifier,
-        saveLabel = stringResource(if (state.prefilled && state.type == TransactionType.SALJ) R.string.transaktionsform_save_sale else R.string.save),
+        saveLabel = stringResource(state.saveLabelRes()),
         onRetry = onRetry,
         formError = if (state.linkFailed) stringResource(R.string.transaktionsform_link_failed) else null,
         horizontalMargin = Spacing.l
     ) {
-        state.followIntro?.let { intro ->
-            AppCard(tone = Tone.Filled, modifier = Modifier.fillMaxWidth()) {
-                Text(followIntroText(intro), style = AppTheme.typography.body)
-            }
+        state.followIntro?.let { intro -> IntroCard(followIntroText(intro)) }
+        if (state.linkedToSwitch) {
+            IntroCard(stringResource(if (state.type == TransactionType.SALJ) R.string.transaktionsform_edit_linked_sale else R.string.transaktionsform_edit_linked_buy))
         }
 
         SelectField(
@@ -170,21 +177,33 @@ fun TransactionFormContent(
             )
         }
 
-        DateField(
-            label = stringResource(R.string.transaktionsform_date_label),
-            date = state.date.toKotlinLocalDate(),
-            onDateChange = { onDateChange(it.toJavaLocalDate()) }
-        )
+        if (state.linkedToSwitch) {
+            // Datumet styr bytet (TRX-10): visas som ett låst fält – som fonden – med skälet under.
+            SelectField(
+                label = stringResource(R.string.transaktionsform_date_label),
+                options = listOf(state.date),
+                selected = state.date,
+                optionLabel = { DateFormat.display(it.toKotlinLocalDate()) },
+                onSelect = {},
+                supportingText = stringResource(R.string.transaktionsform_date_locked),
+                enabled = false
+            )
+        } else {
+            DateField(
+                label = stringResource(R.string.transaktionsform_date_label),
+                date = state.date.toKotlinLocalDate(),
+                onDateChange = { onDateChange(it.toJavaLocalDate()) }
+            )
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                val sharesError = editor.errorFor(TRANSACTION_SHARES)
                 AppTextField(
                     value = state.sharesText,
                     onValueChange = onSharesTextChange,
                     label = stringResource(R.string.transaktionsform_shares_label),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    error = sharesError?.let { stringResource(it) },
+                    error = sharesErrorText(state),
                     modifier = Modifier.weight(1f)
                 )
                 val priceError = editor.errorFor(TRANSACTION_PRICE)
@@ -228,6 +247,37 @@ fun TransactionFormContent(
                 }
             }
         }
+    }
+}
+
+/** Sparknappen: "Spara säljet" förifyllt från Följ, "Spara ändringen" i ändringsläget (TRX-10), annars "Spara". */
+@StringRes
+private fun TransactionFormUiState.saveLabelRes(): Int = when {
+    editing -> R.string.transaktionsform_save_edit
+    prefilled && type == TransactionType.SALJ -> R.string.transaktionsform_save_sale
+    else -> R.string.save
+}
+
+/** Infokortet överst: Följs förslag (BYT-2) eller bytet den ändrade transaktionen hör till (TRX-10). */
+@Composable
+private fun IntroCard(text: String) {
+    AppCard(tone = Tone.Filled, modifier = Modifier.fillMaxWidth()) {
+        Text(text, style = AppTheme.typography.body)
+    }
+}
+
+/**
+ * Felet under antalet; ett sälj som ändringen gör översålt (TRX-10) med säljets dag och hur många
+ * andelar det saknas.
+ */
+@Composable
+private fun sharesErrorText(state: TransactionFormUiState): String? {
+    val error = state.editor.errorFor(TRANSACTION_SHARES) ?: return null
+    val negative = state.negativeHolding
+    return when {
+        error != R.string.format_transaktionsform_error_negative_holding -> stringResource(error)
+        negative != null -> stringResource(error, SwedishDateFormat.dayMonthYear(LocalDate.ofEpochDay(negative.epochDay)), SwedishNumberFormat.formatShares(negative.overshootShares))
+        else -> stringResource(R.string.transaktionsform_error_oversell)
     }
 }
 

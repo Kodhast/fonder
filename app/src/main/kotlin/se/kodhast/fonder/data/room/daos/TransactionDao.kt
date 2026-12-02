@@ -47,7 +47,8 @@ interface TransactionDao {
     /**
      * Rättar handelsdagen och rensar [TransactionEntity.dateEstimated] i samma uppdatering (IMP-2,
      * #222) — ett datum användaren själv satt är inte längre en uppskattning. Returnerar antalet
-     * ändrade rader (0 om id:t inte finns).
+     * ändrade rader (0 om id:t inte finns). Appen rättar datum via [update] (Ändra, TRX-10); den här
+     * används av migreringstestet.
      */
     @Query("UPDATE transactions SET epochDay = :epochDay, dateEstimated = 0 WHERE id = :id")
     suspend fun correctDate(id: Long, epochDay: Long): Int
