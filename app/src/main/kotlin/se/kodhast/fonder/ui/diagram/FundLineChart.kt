@@ -73,6 +73,7 @@ import se.kodhast.fonder.domain.usecase.ChartPeriodFilter
 import se.kodhast.fonder.domain.usecase.ChartSeriesNormalizer
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.PurchaseMarkerFilter
+import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
 import se.kodhast.fonder.ui.theme.ChartSeriesColors
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
 import se.kodhast.ui.components.ChoiceChips
@@ -286,7 +287,7 @@ fun FundLineChart(
                         chart = rememberCartesianChart(
                             rememberLineCartesianLayer(lineProvider = lineProvider, rangeProvider = PriceRangeProvider),
                             startAxis = when (valueAxis) {
-                                ChartValueAxis.KRONOR -> VerticalAxis.rememberStart()
+                                ChartValueAxis.KRONOR -> VerticalAxis.rememberStart(valueFormatter = PriceValueFormatter)
                                 ChartValueAxis.PROCENT -> VerticalAxis.rememberStart(valueFormatter = PercentValueFormatter)
                             },
                             bottomAxis = HorizontalAxis.rememberBottom(valueFormatter = DateValueFormatter),
@@ -571,6 +572,15 @@ internal object PriceRangeProvider : CartesianLayerRangeProvider {
         val range = maxY - minY
         return if (range > 0.0) range * PADDING_FRACTION else max(abs(maxY), 1.0) * PADDING_FRACTION
     }
+}
+
+/** Y-axelns etiketter i kronläge: 332.89 → "332,89" (decimalkomma som resten av appen; Vicos standard skriver punkt). */
+private object PriceValueFormatter : CartesianValueFormatter {
+    override fun format(
+        context: CartesianMeasuringContext,
+        value: Double,
+        verticalAxisPosition: Axis.Position.Vertical?
+    ): CharSequence = SwedishNumberFormat.format(value, 2)
 }
 
 /** Y-axelns etiketter i procentläge: 0.123 → "+12,3 %" (samma formatering som resten av appens avkastningstal, UI-3). */

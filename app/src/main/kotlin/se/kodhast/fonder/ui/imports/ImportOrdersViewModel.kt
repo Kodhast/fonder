@@ -266,8 +266,8 @@ class ImportOrdersViewModel @Inject constructor(
             matchedFund = match?.fund,
             matchConfidence = match?.confidence,
             date = LocalDate.ofEpochDay(transaction.epochDay),
-            sharesText = transaction.shares.toString(),
-            priceText = transaction.pricePerShare.toString(),
+            sharesText = SwedishNumberFormat.formatShares(transaction.shares),
+            priceText = SwedishNumberFormat.formatPrice(transaction.pricePerShare),
             priceFetchFailed = priceFetchFailed
         )
     }

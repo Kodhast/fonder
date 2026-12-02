@@ -34,4 +34,19 @@ object SwedishNumberFormat {
         .let { if (it.scale() < 0) it.setScale(0) else it }
         .toPlainString()
         .replace('.', ',')
+
+    /** Flest decimaler en kurs visas med i ett redigerbart fält — fonder noteras ibland med fyra. */
+    const val PRICE_MAX_DECIMALS = 4
+
+    /**
+     * En kurs för ett redigerbart fält: minst två och högst [PRICE_MAX_DECIMALS] decimaler, med
+     * decimalkomma och utan tusentalsavgränsare ("325,00", "12,3456") — tolkas tillbaka av [parse].
+     * Ersätter `Double.toString()`, som ger decimalpunkt ("325.0") och ibland exponent ("1.0E-4").
+     */
+    fun formatPrice(value: Double): String = java.math.BigDecimal.valueOf(value)
+        .setScale(PRICE_MAX_DECIMALS, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .let { if (it.scale() < 2) it.setScale(2) else it }
+        .toPlainString()
+        .replace('.', ',')
 }

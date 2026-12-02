@@ -68,4 +68,14 @@ class SwedishNumberFormatTest {
         assertEquals("100", SwedishNumberFormat.formatShares(100.0))
         assertEquals(37.5214, SwedishNumberFormat.parse(SwedishNumberFormat.formatShares(37.5214))!!, 1e-12)
     }
+
+    @Test
+    fun `kurs visas med decimalkomma minst tva och hogst fyra decimaler och aldrig med exponent`() {
+        assertEquals("325,00", SwedishNumberFormat.formatPrice(325.0))
+        assertEquals("175,50", SwedishNumberFormat.formatPrice(175.5))
+        assertEquals("12,3457", SwedishNumberFormat.formatPrice(12.345678))
+        assertEquals("0,0001", SwedishNumberFormat.formatPrice(0.0001))
+        assertEquals("1234567,89", SwedishNumberFormat.formatPrice(1_234_567.89))
+        assertEquals(12.3456, SwedishNumberFormat.parse(SwedishNumberFormat.formatPrice(12.3456))!!, 1e-12)
+    }
 }

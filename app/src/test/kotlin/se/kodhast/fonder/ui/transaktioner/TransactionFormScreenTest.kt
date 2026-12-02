@@ -90,7 +90,7 @@ class TransactionFormScreenTest {
 
     private fun EditorState<TransactionForm>.ui() = state.value
 
-    private val followForm = TransactionForm(fund = smabolag, type = TransactionType.SALJ, date = today, sharesText = "38,4615", priceText = "325.0")
+    private val followForm = TransactionForm(fund = smabolag, type = TransactionType.SALJ, date = today, sharesText = "38,4615", priceText = "325,00")
 
     /** "Registrera säljet" från Följ: fond och typ låsta, förifyllt, planraden förvald – får sparas oförändrat. */
     private val follow = TransactionFormUiState(
@@ -183,7 +183,7 @@ class TransactionFormScreenTest {
     fun `fran Folj star forslaget overst fond och typ ar lasta och Spara saljet ar aktiv utan andring`() {
         show(follow)
 
-        composeRule.onAllNodesWithText("Registrera säljet").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Säljet").assertCountEquals(1)
         composeRule.onNodeWithText(
             "Byte 2 i bytesplanen: sälj för ${MoneyFormat.kr(12_500.0)} och köp Spiltan Räntefond Sverige när likviden landat. " +
                 "Gör säljet i banken först och registrera det här."
@@ -295,7 +295,7 @@ class TransactionFormScreenTest {
     fun `medan formularet lases visas inga falt och Spara ar slackt`() {
         show(TransactionFormUiState(editor = EditorUiState(TransactionForm(type = TransactionType.KOP), loading = true), prefilled = true, typeLocked = true, fundLocked = true))
 
-        composeRule.onAllNodesWithText("Registrera köpet").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Köpet").assertCountEquals(1)
         composeRule.onNodeWithText("Antal andelar").assertDoesNotExist()
         composeRule.onNodeWithText("Inga bevakade fonder").assertDoesNotExist()
         composeRule.onNodeWithText("Spara").assertIsNotEnabled()
