@@ -356,10 +356,21 @@ private fun AdviceSection(
         is FundAdvice.Fee -> advice.alternative.candidate.isin
         else -> null
     }
-    val onWhyToggle = { whyExpanded = !whyExpanded }
-    // Diagrammet hämtas när "Varför?" fälls ut – och igen om rådet byts medan det står utfällt (ANA-11).
-    LaunchedEffect(whyExpanded, adviceIsin) {
-        if (whyExpanded) adviceIsin?.let(onSuggestionExpand)
+    // Diagrammet hämtas när "Varför?" fälls ut (synkront i klicket) – och om rådet byts medan det står
+    // utfällt (ANA-11). [fetchedFor] hindrar att samma råd hämtas två gånger.
+    var fetchedFor by remember { mutableStateOf<String?>(null) }
+    val fetchComparison = {
+        if (adviceIsin != null && adviceIsin != fetchedFor) {
+            fetchedFor = adviceIsin
+            onSuggestionExpand(adviceIsin)
+        }
+    }
+    val onWhyToggle = {
+        whyExpanded = !whyExpanded
+        if (whyExpanded) fetchComparison()
+    }
+    LaunchedEffect(adviceIsin) {
+        if (whyExpanded) fetchComparison()
     }
     val details: @Composable ColumnScope.() -> Unit = {
         SwitchDetails(
