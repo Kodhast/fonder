@@ -82,9 +82,10 @@ data/
 ├── repository/   TransactionRepository (Room) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
 │                 FundMetadataRepository (fondmetadata + Handelsbanken-köpbarhet + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
-│                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (moln, SET-7) ·
+│                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
+│                 SuggestionRecordRepository (inspelade bytesförslag, Facit) · BackupStatusRepository (senaste säkerhetskopia) ·
 │                 EtfSearchRepository (Fondsöks ETF-träffar och deras risknivå, POR-11/#304)
 └── room/         AppDatabase (v23) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
                   SuggestionDismissalEntity) · daos (inkl. FxRateDao, FundMetadataDao, SwitchWatchDao, SuggestionDismissalDao)
@@ -226,8 +227,8 @@ det bara som backfill — när cachen inte redan når tillbaka så långt räcke
 fönster (KRAVLISTA TP-18, issue #37). Räcker inte fondlista provas en prioritetsordnad
 lista av `IsinPriceHistorySource` som reserv — i dag bara Avanzas odokumenterade fond-API
 (`AvanzaPriceSource`, samma riskprofil, se KRAVLISTA TP-14); den täcker fonder som saknas i
-katalogen och därför identifieras med sitt ISIN. `BackupRepository` och `AuthRepository` är
-fortfarande kontrakt med stubbar tills respektive feature byggs.
+katalogen och därför identifieras med sitt ISIN. `BackupRepository` (`LocalBackupRepository`), `DriveBackupRepository`
+(`GoogleDriveBackupRepository`) och `AuthRepository` (`FirebaseAuthRepository`) har riktiga implementationer; bindningarna står i `di/RepositoryModule`.
 
 **Fondbolagsfilter:** källans `company`-parameter filtrerar fondlistan exakt — utan den
 levereras hela plattformens katalog (~1500 fonder), med den bara det valda bolagets.
@@ -293,13 +294,13 @@ versionen i tabellen.
 
 | Behov | API | Artefakt:version | Används i | Verifierad |
 |---|---|---|---|---|
-| Expressive-tema | `se.kodhast.ui.theme.AppTheme` (android-ui, `MaterialExpressiveTheme` + `MotionScheme.expressive()`) (inga egna former sedan android-ui 3.0.0) | `material3:1.5.0`, `ui-theme:0.5.0` | `ui/theme/Theme.kt` | 2026-10-20 (kompilerad, skärmdumparna oförändrade utom ljust temas vinst- och förlustfärg) |
-| Flytande verktygsrad | android-ui:s `AppFloatingToolbar(items, selectedIndex, onSelect, action)` | `ui-components:1.2.0` | `ui/navigation/AppNavigation.kt` | 2026-11-16 (kompilerad) |
-| Plusknapp med meny | android-ui:s `ToolbarAction(label, icon, menu: List<AppMenuItem>)` | `ui-components:1.2.0` | `ui/navigation/AppNavigation.kt` | 2026-11-16 (kompilerad) |
+| Expressive-tema | `se.kodhast.ui.theme.AppTheme` (android-ui, `MaterialExpressiveTheme` + `MotionScheme.expressive()`) (inga egna former sedan android-ui 3.0.0) | `material3:1.5.0`, `ui-theme:5.7.0` | `ui/theme/Theme.kt` | 2026-10-20 (kompilerad, skärmdumparna oförändrade utom ljust temas vinst- och förlustfärg) |
+| Flytande verktygsrad | android-ui:s `AppFloatingToolbar(items, selectedIndex, onSelect, action)` | `ui-components:5.7.0` | `ui/navigation/AppNavigation.kt` | 2026-11-16 (kompilerad med 1.2.0; ej omkompilerad med 5.7.0) |
+| Plusknapp med meny | android-ui:s `ToolbarAction(label, icon, menu: List<AppMenuItem>)` | `ui-components:5.7.0` | `ui/navigation/AppNavigation.kt` | 2026-11-16 (kompilerad med 1.2.0; ej omkompilerad med 5.7.0) |
 | Växlingsknapp | `ToggleButton` | `material3:1.5.0` | `ui/components` | 2026-10-20 (kompilerad) |
-| Dra för att uppdatera | android-ui:s `AppPullToRefresh(refreshing, onRefresh, modifier, content)` | `ui-components:1.2.0` | Hem, Innehav, Beslut, Facit, Pågående byte | 2026-11-16 (kompilerad) |
-| Navigering | `NavDisplay`, `rememberSaveableStateHolderNavEntryDecorator()` | `navigation3-ui`/`-runtime:1.2.0` | `ui/navigation/AppNavigation.kt` | 2026-10-20 (kompilerad) |
-| ViewModel per nav-post | `rememberViewModelStoreNavEntryDecorator()` | `lifecycle-viewmodel-navigation3:2.11.0` | `ui/navigation/AppNavigation.kt` | 2026-10-20 (kompilerad) |
+| Dra för att uppdatera | android-ui:s `AppPullToRefresh(refreshing, onRefresh, modifier, content)` | `ui-components:5.7.0` | Hem, Innehav, Beslut, Facit, Pågående byte | 2026-11-16 (kompilerad med 1.2.0; ej omkompilerad med 5.7.0) |
+| Navigering | `NavDisplay`, `rememberSaveableStateHolderNavEntryDecorator()` | `navigation3-ui`/`-runtime:1.2.2` | `ui/navigation/AppNavigation.kt` | 2026-10-20 (kompilerad med 1.2.0; ej omkompilerad med 1.2.2) |
+| ViewModel per nav-post | `rememberViewModelStoreNavEntryDecorator()` | `lifecycle-viewmodel-navigation3:2.11.1` | `ui/navigation/AppNavigation.kt` | 2026-10-20 (kompilerad med 2.11.0; ej omkompilerad med 2.11.1) |
 | Diagram | `CartesianChartHost` | `vico:3.3.1` | `ui/diagram` (skill `diagram`) | 2026-10-20 (kompilerad) |
 | Google-inloggning | `CredentialManager` + `GetSignInWithGoogleOption` | `credentials:1.6.0`, `googleid:1.2.1` | `data/auth` | 2026-10-20 (kompilerad) |
 | Drive-behörighet | `AuthorizationClient` (`Identity.getAuthorizationClient`) | `play-services-auth:22.0.0` | `data/repository/DriveBackupRepository` | 2026-10-20 (kompilerad) |
@@ -311,15 +312,15 @@ versionen i tabellen.
 | Vad | Värde | Kommentar |
 |---|---|---|
 | Version | `version.properties` | `versionCode`, `versionName`; `-PversionNameOverride` från `release.yml`/`release-debug.yml` går före. Höjs i funktions-PR:en (CLAUDE.md → PR-flöde). Filen ligger utanför CI-filtren i `android.yml` |
-| minSdk / targetSdk / compileSdk | 30 / 36 / 37 | `app/build.gradle.kts`, KRAVLISTA TP-1 |
-| Gradle | 9.8.1 | wrapper |
-| AGP | 9.4.1 | inbyggt Kotlin-stöd – `org.jetbrains.kotlin.android` används inte |
+| minSdk / targetSdk / compileSdk | 30 / 36 / 37 (minor API 1) | `app/build.gradle.kts`, KRAVLISTA TP-1 |
+| Gradle | 9.9.2 | wrapper |
+| AGP | 9.5.2 | inbyggt Kotlin-stöd – `org.jetbrains.kotlin.android` används inte |
 | Kotlin | 2.4.21 | `libs.versions.toml` |
-| KSP / Hilt | 2.3.12 / 2.60.1 | KAPT används inte |
+| KSP / Hilt | 2.3.14 / 2.60.1 | KAPT används inte |
 | Java | källa och mål 17 för alla moduler (rotens `build.gradle.kts`, `subprojects {}`), JDK 21 kör bygget | Robolectric kräver 21 för SDK 36 (`.github/actions/setup-android`) |
 | Compose | BOM 2026.11.01, `material3` 1.5.0 | se Verifierade API:er |
 | Kontroller | Konsist (`UiConsistencyTest`), PMD CPD (`cpdCheck`), Spotless/ktlint lokalt | skill `shared-ui-components`, `ci-budget` |
 | Moduler | `:core` (Kotlin/JVM, plugins `kotlin.jvm` + `kotlin.serialization`), `:app` | `settings.gradle.kts`: `include(":core", ":app")`; #171 |
-| android-ui | `se.kodhast.ui` 1.0.0 (`ui-components`, med `ui-theme` och `ui-common` transitivt; i test `ui-testing`) | Mats komponentbibliotek ([Kodhast/android-ui](https://github.com/Kodhast/android-ui)), delat med ReseApoteket och Dagboken. GitHub Packages kräver inloggning även för läsning: `GPR_USER`/`GPR_TOKEN` (classic token, `read:packages`) i sessionen; i CI sätter `setup-android` dem från `secrets.GPR_TOKEN`, annars `github.token` med `packages: read`. Temat (`AppTheme`, `Spacing`) sedan #172, listtillstånd och fel (`ListUiState`, `UiError`, `ErrorMapper`) sedan #173 |
+| android-ui | `se.kodhast.ui` 5.7.0 (`ui-components`, `ui-theme`, `ui-common`, `ui-navigation`; i test `ui-testing`; alla under versionsvariabeln `androidUi`) | Mats komponentbibliotek ([Kodhast/android-ui](https://github.com/Kodhast/android-ui)), delat med ReseApoteket och Dagboken. GitHub Packages kräver inloggning även för läsning: `GPR_USER`/`GPR_TOKEN` (classic token, `read:packages`) i sessionen; i CI sätter `setup-android` dem från `secrets.GPR_TOKEN`, annars `github.token` med `packages: read`. Temat (`AppTheme`, `Spacing`) sedan #172, listtillstånd och fel (`ListUiState`, `UiError`, `ErrorMapper`) sedan #173 |
 
 Övrig Gradle-uppsättning (plugins, KSP-inställningar, cache) står i skill `android-projekt` → Gradle.
