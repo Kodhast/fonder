@@ -99,7 +99,8 @@ class BackupRoundTripTest {
             db.fundPriceDao(),
             db.suggestionRecordDao(),
             db.switchWatchDao(),
-            db.suggestionDismissalDao()
+            db.suggestionDismissalDao(),
+            db.fundExposureDao()
         )
     }
 

@@ -22,7 +22,7 @@ import kotlin.math.min
  * lista som blir tom, betyder att uppgiften saknas för fonden.
  *
  * **Undre gräns:** källan ger bara fondernas största innehav, så bolagsandelarna och [Overlap.fraction]
- * är undre gränser. Bolag kopplas ihop på källans id; två aktieslag i samma bolag är två nycklar och
+ * är undre gränser. Bolag kopplas ihop på nyckeln datalagret ger (normaliserat bolagsnamn); två aktieslag i samma bolag är två nycklar och
  * räknas som två bolag.
  */
 object PortfolioLookThroughCalc {
@@ -33,7 +33,7 @@ object PortfolioLookThroughCalc {
     /** Uppgifter äldre än så här många dagar märks som gamla ([Result.isStale]). */
     const val STALE_AFTER_DAYS = 100L
 
-    /** En post i en fond: bolag (källans id), land eller bransch. [weight] är andel 0–1 av fonden. */
+    /** En post i en fond: bolag (normaliserat namn), land eller bransch. [weight] är andel 0–1 av fonden. */
     data class LookThroughEntry(val key: String, val name: String, val weight: Double)
 
     /**

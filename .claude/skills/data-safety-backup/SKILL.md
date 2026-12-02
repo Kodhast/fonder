@@ -59,7 +59,9 @@ av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet
 hämtas om från källan och som skulle mångdubbla filen utan att skydda något oåterskapbart.
 De **töms heller inte** av en återställning, så lokal kurshistorik behålls och genomlysningen har sin
 uppgift kvar (`BackupRoundTripTest.innehavsdatan_ingar_inte_i_filen_och_rors_inte_av_en_aterstallning`;
-motivet står också vid fältvakten i `BackupSerializerTest`).
+motivet står också vid fältvakten i `BackupSerializerTest`). Töm databasen (SET-1, `clearAll`) tömmer
+`fund_prices` och innehavsdatan – den senare hämtas bara för ägda fonder, så dess ISIN är innehavet –
+men inte `fund_metadata` och `fx_rates`.
 
 Samma gräns gäller cache och driftstatus i DataStore: `lastPriceSyncEpochMillis`,
 `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (körnings-id för senaste tomma

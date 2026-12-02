@@ -1,5 +1,6 @@
 package se.kodhast.fonder.data.network
 
+import java.text.Normalizer
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import se.kodhast.fonder.domain.model.ExposureKind
 import se.kodhast.fonder.domain.model.FundExposure
+import se.kodhast.fonder.domain.usecase.FundNameKey
 
 /**
  * Fondens innehav, länder och branscher ur Avanzas öppna svar (issue #307), normaliserade till
@@ -22,7 +24,7 @@ import se.kodhast.fonder.domain.model.FundExposure
  * | | `countryChartData` | `name`, `y`, `countryCode` | procent |
  * | | `sectorChartData` | `name` (svenska, "Teknik"), `y` | procent |
  * | | `portfolioDate` | `"2026-11-30"` | |
- * | `market-etf/{id}/details` | `fundExposures` | `orderbookId`, `name`, `exposure` | `exposure` som **andel** (0.0818) |
+ * | `market-etf/{id}/details` | `fundExposures` | `orderbookId`, `name`, `exposure` – **inget ISIN** | `exposure` som **andel** (0.0818) |
  * | | `countryExposures` | objekt `{updated, exposures: [{countryCode, countryName, weight}]}` | `weight` i **procent** (97.28) |
  * | | `sectorExposures` | objekt `{updated, exposures: [{sector: "TECH", weight}]}` | procent |
  * | | `portfolioDate` | `"2026-10-31"` | |
@@ -31,6 +33,13 @@ import se.kodhast.fonder.domain.model.FundExposure
  * enhet här och ett parsertest per enhet. Som skyddsnät stryks en sort vars vikter efter
  * normaliseringen summerar till mer än [MAX_TOTAL_WEIGHT] – då har källan bytt enhet, och en saknad
  * uppgift är bättre än en hundrafaldigt fel.
+ *
+ * **Bolagens nyckel är det normaliserade bolagsnamnet** ([companyKey]), inte Avanzas `orderbookId`: id:t
+ * pekar på en **notering**, och samma bolag kan ha olika noteringar i två svar – verifierat 2026-12-02,
+ * Walmart är `4008` (USA) i fondens svar men `1706902` (Xetra) i ETF:ens, Applied Materials likaså. ISIN
+ * hade varit samma för alla noteringar, men ETF-svaret saknar det. Namnet är däremot Avanzas eget
+ * instrumentnamn i båda svaren ("Walmart", "Alphabet Inc Class A"). Saknar en post namn används
+ * `orderbookId`, sedan ISIN.
  *
  * Varje sort tolkas **för sig** och tolerant, som [AvanzaJsonParser.parseGuide]: ett trasigt eller
  * saknat fält tar inte de andra med sig, en post utan namn eller vikt hoppas över, ett tal som sträng
@@ -79,7 +88,8 @@ object AvanzaExposureParser {
         val date = root.date("portfolioDate")
         return listOf(
             root.entries(fundIsin, ExposureKind.HOLDING, "holdingChartData", date) { item ->
-                Raw(item.text("orderbookId") ?: item.text("isin") ?: item.text("name"), item.text("name"), item.number("y")?.div(PERCENT))
+                val name = item.text("name")
+                Raw(holdingKey(name, item.text("orderbookId"), item.text("isin")), name, item.number("y")?.div(PERCENT))
             },
             root.entries(fundIsin, ExposureKind.COUNTRY, "countryChartData", date) { item ->
                 Raw(item.text("countryCode")?.uppercase() ?: item.text("name"), item.text("name"), item.number("y")?.div(PERCENT))
@@ -97,7 +107,8 @@ object AvanzaExposureParser {
         val date = root.date("portfolioDate")
         return listOf(
             root.entries(fundIsin, ExposureKind.HOLDING, "fundExposures", date) { item ->
-                Raw(item.text("orderbookId") ?: item.text("name"), item.text("name"), item.number("exposure"))
+                val name = item.text("name")
+                Raw(holdingKey(name, item.text("orderbookId"), isin = null), name, item.number("exposure"))
             },
             root.entries(fundIsin, ExposureKind.COUNTRY, "countryExposures", date) { item ->
                 Raw(item.text("countryCode")?.uppercase() ?: item.text("countryName"), item.text("countryName"), item.number("weight")?.div(PERCENT))
@@ -108,6 +119,45 @@ object AvanzaExposureParser {
             }
         ).flatten()
     }
+
+    /** Nyckeln för ett bolag: [companyKey] av namnet, annars [orderbookId], annars [isin]. */
+    private fun holdingKey(name: String?, orderbookId: String?, isin: String?): String? = name?.let(::companyKey)?.takeIf { it.isNotEmpty() } ?: orderbookId ?: isin
+
+    /**
+     * Bolagsnamnet som nyckel, så att samma bolag får samma nyckel oavsett notering och svar:
+     *
+     * - gemener, diakritiska tecken borttagna ("Nestlé" = "Nestle"), punkter, apostrofer och snedstreck
+     *   borttagna ("S.A." = "SA", "A/S" = "AS", "McDonald's" = "McDonalds"), övriga skiljetecken som
+     *   blanksteg ([FundNameKey]);
+     * - bolagsformer och noteringsord stryks var de än står ([IGNORED_WORDS]: Inc, Corp, Co, Ltd, plc, AB,
+     *   publ, ASA, AS, Oyj, SA, AG, NV, SE, SpA, Holding(s), ADR, "The" …), men aldrig så att inget blir kvar;
+     * - **aktieslaget behålls**: bara ordet "Class"/"ser." stryks, bokstaven står kvar – "Alphabet Inc
+     *   Class A" blir `alphabet a` och "Alphabet Inc Class C" `alphabet c`, två poster, som källan redovisar
+     *   dem. "Meta Platforms A" och "Meta Platforms Class A" blir samma.
+     *
+     * Kvar att missa: samma bolag under helt olika namn ("TSMC" mot "Taiwan Semiconductor Manufacturing"),
+     * förkortningar ("Intl" mot "International") och aktieslag utskrivet bara på ena sidan ("Novo Nordisk B"
+     * mot "Novo Nordisk") – då blir överlappet för lågt, aldrig för högt. Omvänt slås två olika bolag med
+     * samma normaliserade namn ihop, vilket inte setts i källan.
+     */
+    internal fun companyKey(name: String): String {
+        val folded = Normalizer.normalize(name, Normalizer.Form.NFD)
+            .replace(COMBINING_MARKS, "")
+            .lowercase()
+            .replace(JOINING_PUNCTUATION, "")
+        val words = FundNameKey.of(folded).split(' ').filter { it.isNotEmpty() }
+        return words.filterNot { it in IGNORED_WORDS }.ifEmpty { words }.joinToString(" ")
+    }
+
+    private val COMBINING_MARKS = Regex("\\p{Mn}+")
+    private val JOINING_PUNCTUATION = Regex("[.'’/]")
+
+    /** Bolagsformer, noteringsord och aktieslagsord som inte skiljer ett bolag från ett annat. */
+    internal val IGNORED_WORDS = setOf(
+        "the", "inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "llc", "lp",
+        "ab", "publ", "asa", "as", "oyj", "abp", "sa", "ag", "nv", "se", "spa", "holding", "holdings",
+        "adr", "ads", "class", "cl", "ser", "series", "serie", "reg", "ord"
+    )
 
     /** En post som den lästes, innan den prövats: null i något fält gör att posten hoppas över. */
     private class Raw(val key: String?, val name: String?, val weight: Double?)

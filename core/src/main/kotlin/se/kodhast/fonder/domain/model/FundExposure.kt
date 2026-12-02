@@ -6,8 +6,10 @@ package se.kodhast.fonder.domain.model
  *
  * @param fundIsin fondens ISIN – nyckeln fonden har i cachen.
  * @param key postens identitet, som kopplar ihop samma post mellan fonder:
- *   - [ExposureKind.HOLDING]: Avanzas `orderbookId` för bolaget (finns i både fondens och ETF:ens svar),
- *     annars bolagets ISIN, annars namnet.
+ *   - [ExposureKind.HOLDING]: det normaliserade bolagsnamnet (`alphabet a`, `walmart`), annars Avanzas
+ *     `orderbookId`, annars ISIN. Inte `orderbookId` först: det pekar på en notering, och samma bolag har
+ *     olika noteringar i fondens och ETF:ens svar (Walmart `4008` mot `1706902`); ETF-svaret saknar ISIN.
+ *     Aktieslag är skilda poster. Regeln står i `AvanzaExposureParser.companyKey`.
  *   - [ExposureKind.COUNTRY]: landskoden (ISO 3166-1 alfa-2, t.ex. `US`), annars namnet.
  *   - [ExposureKind.SECTOR]: branschkoden (`TECH`, `FINANCE` …, ETF-svarets koder; fondens svenska
  *     namn översätts till samma kod), annars namnet.

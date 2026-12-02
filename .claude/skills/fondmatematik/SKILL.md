@@ -196,7 +196,7 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
 ## Genomlysning och överlapp
 
 - **Källa:** fondens största innehav (Avanza ger 25), länder och branscher med vikt som andel 0–1 och
-  `portfolioDate` (issue #307). Bolag kopplas ihop mellan fonder på källans id; **två aktieslag är två
+  `portfolioDate` (issue #307). Bolag kopplas ihop mellan fonder på normaliserat bolagsnamn (källans id skiljer sig mellan marknadsplatser); **två aktieslag är två
   nycklar och räknas som två bolag**, så överlappet blir för lågt för sådana bolag.
 - **En fonds poster:** samma nyckel två gånger slås ihop, vikter ≤ 0 eller ogiltiga stryks, och
   summerar resten till mer än 1 skalas de ner till 1. En saknad eller tom lista = uppgift saknas.

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundDao
+import se.kodhast.fonder.data.room.daos.FundExposureDao
 import se.kodhast.fonder.data.room.daos.FundPriceDao
 import se.kodhast.fonder.data.room.daos.SuggestionDismissalDao
 import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
@@ -89,6 +90,9 @@ interface TransactionRepository {
      *
      * `fund_metadata` och `fx_rates` rensas medvetet **inte** — ren cache som hämtas om vid
      * behov (se `FundMetadataEntity`s KDoc), utan koppling till vad användaren har bevakat.
+     * Fondernas innehavsdata (`fund_exposures`/`fund_exposure_fetches`, issue #307) töms däremot: den
+     * hämtas bara för fonder användaren äger, så dess ISIN är innehavet, och workern hämtar om den
+     * för en ny portfölj.
      */
     suspend fun clearAll()
 }
@@ -101,7 +105,8 @@ class RoomTransactionRepository @Inject constructor(
     private val fundPriceDao: FundPriceDao,
     private val suggestionRecordDao: SuggestionRecordDao,
     private val switchWatchDao: SwitchWatchDao,
-    private val suggestionDismissalDao: SuggestionDismissalDao
+    private val suggestionDismissalDao: SuggestionDismissalDao,
+    private val fundExposureDao: FundExposureDao
 ) : TransactionRepository {
 
     override fun observeFunds(): Flow<List<Fund>> = fundDao.observeAll().map { list -> list.map(FundEntity::toDomain) }
@@ -151,6 +156,8 @@ class RoomTransactionRepository @Inject constructor(
             // med dem (SET-1) — kandidaterna följer med via ON DELETE CASCADE.
             switchWatchDao.deleteAll()
             fundDao.deleteAll()
+            // Innehavsdatan hämtades för de fonder som just tömts (issue #307) – se clearAll i gränssnittet.
+            fundExposureDao.deleteAll()
         }
     }
 }

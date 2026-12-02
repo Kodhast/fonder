@@ -30,9 +30,9 @@ class AvanzaExposureParserTest {
         val parsed = AvanzaExposureParser.parseFundGuide(FUND_GUIDE_WITH_EXPOSURES, fundIsin)!!
 
         val holdings = parsed.of(ExposureKind.HOLDING)
-        assertEquals(0.0652, holdings.getValue("3323").weight, 1e-12)
-        assertEquals("Apple", holdings.getValue("3323").name)
-        assertEquals(0.0465, holdings.getValue("3873").weight, 1e-12)
+        assertEquals(0.0652, holdings.getValue("apple").weight, 1e-12)
+        assertEquals("Apple", holdings.getValue("apple").name)
+        assertEquals(0.0465, holdings.getValue("microsoft").weight, 1e-12)
         assertEquals(0.7238, parsed.of(ExposureKind.COUNTRY).getValue("US").weight, 1e-12)
         assertEquals("USA", parsed.of(ExposureKind.COUNTRY).getValue("US").name)
         assertEquals(0.3016, parsed.of(ExposureKind.SECTOR).getValue("TECH").weight, 1e-12)
@@ -43,7 +43,7 @@ class AvanzaExposureParserTest {
     fun `ETF-ens bolag ar redan andel men lander och branscher ar procent`() {
         val parsed = AvanzaExposureParser.parseEtfDetails(ETF_DETAILS_WITH_EXPOSURES, etfIsin)!!
 
-        assertEquals(0.0817884, parsed.of(ExposureKind.HOLDING).getValue("3323").weight, 1e-12)
+        assertEquals(0.0817884, parsed.of(ExposureKind.HOLDING).getValue("apple").weight, 1e-12)
         assertEquals(0.97279828, parsed.of(ExposureKind.COUNTRY).getValue("US").weight, 1e-12)
         assertEquals("USA", parsed.of(ExposureKind.COUNTRY).getValue("US").name)
         assertEquals(0.5790305, parsed.of(ExposureKind.SECTOR).getValue("TECH").weight, 1e-12)
@@ -55,8 +55,8 @@ class AvanzaExposureParserTest {
         val fund = AvanzaExposureParser.parseFundGuide(FUND_GUIDE_WITH_EXPOSURES, fundIsin)!!
         val etf = AvanzaExposureParser.parseEtfDetails(ETF_DETAILS_WITH_EXPOSURES, etfIsin)!!
 
-        // Bolagen kopplas ihop på Avanzas orderbookId, branscherna på koden (fondens "Teknik" = ETF:ens TECH).
-        assertEquals(setOf("3323"), fund.of(ExposureKind.HOLDING).keys intersect etf.of(ExposureKind.HOLDING).keys)
+        // Bolagen kopplas ihop på namnet, branscherna på koden (fondens "Teknik" = ETF:ens TECH).
+        assertEquals(setOf("apple", "walmart"), fund.of(ExposureKind.HOLDING).keys intersect etf.of(ExposureKind.HOLDING).keys)
         assertEquals(setOf("TECH", "CONSUMER_CYCLIC"), fund.of(ExposureKind.SECTOR).keys intersect etf.of(ExposureKind.SECTOR).keys)
         assertEquals("Konsument, cyklisk", etf.of(ExposureKind.SECTOR).getValue("CONSUMER_CYCLIC").name)
         assertEquals("Teknik", fund.of(ExposureKind.SECTOR).getValue("TECH").name)
@@ -64,11 +64,50 @@ class AvanzaExposureParserTest {
     }
 
     @Test
-    fun `ett onoterat bolag utan orderbookId nycklas pa ISIN`() {
-        val holdings = AvanzaExposureParser.parseFundGuide(FUND_GUIDE_WITH_EXPOSURES, fundIsin)!!.of(ExposureKind.HOLDING)
+    fun `Walmart med olika orderbookId i fondens och ETF-ens svar far samma nyckel`() {
+        // Live 2026-12-02: 4008 (USA) i fondens svar, 1706902 (Xetra) i ETF:ens – samma bolag.
+        val fund = AvanzaExposureParser.parseFundGuide(FUND_GUIDE_WITH_EXPOSURES, fundIsin)!!.of(ExposureKind.HOLDING)
+        val etf = AvanzaExposureParser.parseEtfDetails(ETF_DETAILS_WITH_EXPOSURES, etfIsin)!!.of(ExposureKind.HOLDING)
 
-        assertEquals(0.005, holdings.getValue("SE0000000099").weight, 1e-12)
-        assertEquals("Onoterat Bolag", holdings.getValue("SE0000000099").name)
+        assertEquals(0.0084, fund.getValue("walmart").weight, 1e-12)
+        assertEquals(0.0269678, etf.getValue("walmart").weight, 1e-12)
+    }
+
+    @Test
+    fun `bolagsnyckeln - bolagsform, noteringsord, skiljetecken och accenter stryks, aktieslaget star kvar`() {
+        val key = AvanzaExposureParser::companyKey
+
+        assertEquals("walmart", key("Walmart Inc."))
+        assertEquals("alphabet a", key("Alphabet Inc Class A"))
+        assertEquals("alphabet c", key("Alphabet Inc Class C"))
+        assertEquals(key("Meta Platforms A"), key("Meta Platforms, Inc. Class A"))
+        assertEquals("asml", key("ASML HOLDING"))
+        assertEquals(key("ASML Holding N.V."), key("ASML HOLDING"))
+        assertEquals("nestle", key("Nestlé S.A."))
+        assertEquals("novartis", key("Novartis AG"))
+        assertEquals("novo nordisk b", key("Novo Nordisk A/S ser. B"))
+        assertEquals("volvo b", key("AB Volvo ser. B"))
+        assertEquals("merck", key("Merck & Co"))
+        assertEquals("johnson johnson", key("Johnson & Johnson"))
+        assertEquals("mcdonalds", key("McDonald's Corp"))
+        assertEquals("home depot", key("The Home Depot"))
+        assertEquals("taiwan semiconductor manufacturing", key("Taiwan Semiconductor Manufacturing Co Ltd ADR"))
+        // Ett namn som bara är en bolagsform behålls hellre än blir tomt.
+        assertEquals("ab", key("AB"))
+    }
+
+    @Test
+    fun `ett bolag med namn som inte ger nagon nyckel nycklas pa orderbookId, sedan ISIN`() {
+        val json = """
+            {"holdingChartData":[
+                {"name":"–","y":1.0,"orderbookId":"5555","isin":"SE0000000099"},
+                {"name":"—","y":2.0,"orderbookId":null,"isin":"SE0000000098"}
+            ]}
+        """.trimIndent()
+
+        val holdings = AvanzaExposureParser.parseFundGuide(json, fundIsin)!!.of(ExposureKind.HOLDING)
+
+        assertEquals(setOf("5555", "SE0000000098"), holdings.keys)
     }
 
     @Test
@@ -133,7 +172,7 @@ class AvanzaExposureParserTest {
 
         val holding = AvanzaExposureParser.parseEtfDetails(json, etfIsin)!!.single()
 
-        assertEquals("3323", holding.key)
+        assertEquals("apple", holding.key)
         assertEquals("Apple", holding.name)
         assertEquals(0.06, holding.weight, 1e-12)
     }

@@ -15,6 +15,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.entities.FundEntity
+import se.kodhast.fonder.data.room.entities.FundExposureEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
 import se.kodhast.fonder.data.room.entities.SuggestionDismissalEntity
 import se.kodhast.fonder.data.room.entities.SuggestionRecordEntity
@@ -50,7 +51,8 @@ class RoomTransactionRepositoryTest {
             db.fundPriceDao(),
             db.suggestionRecordDao(),
             db.switchWatchDao(),
-            db.suggestionDismissalDao()
+            db.suggestionDismissalDao(),
+            db.fundExposureDao()
         )
     }
 
@@ -58,7 +60,7 @@ class RoomTransactionRepositoryTest {
     fun tearDown() = db.close()
 
     @Test
-    fun clearAll_tommer_fonder_transaktioner_kurser_och_inspelade_forslag() = runTest {
+    fun clearAll_tommer_fonder_transaktioner_kurser_inspelade_forslag_och_innehavsdata() = runTest {
         db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
         db.transactionDao().insert(
             TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 100, shares = 3.0, pricePerShare = 50.0)
@@ -107,8 +109,18 @@ class RoomTransactionRepositoryTest {
             SuggestionDismissalEntity(sellIsin = "SE0000582033", buyIsin = "SE0001466368", kind = "RISK_PLAN", dismissedAtEpochDay = 100)
         )
 
+        // Innehavsdatan (issue #307) hämtas bara för ägda fonder – dess ISIN är innehavet och töms med det.
+        db.fundExposureDao().replaceForFund(
+            "SE0000582033",
+            listOf(FundExposureEntity("SE0000582033", "HOLDING", "apple", "Apple", 0.0652, 100)),
+            fetchedAtEpochDay = 100
+        )
+        db.fundExposureDao().replaceForFund("SE0001466368", emptyList(), fetchedAtEpochDay = 100)
+
         repository.clearAll()
 
+        assertTrue(db.fundExposureDao().observeAll().first().isEmpty())
+        assertTrue(db.fundExposureDao().getFetches(listOf("SE0000582033", "SE0001466368")).isEmpty())
         assertTrue(repository.observeFunds().first().isEmpty())
         assertTrue(repository.observeTransactions().first().isEmpty())
         assertTrue(db.fundPriceDao().getRange("SHB0000442", 0, 200).isEmpty())

@@ -57,6 +57,14 @@ private class InMemoryFundExposureDao : FundExposureDao {
         fetches.value = fetches.value + (fetch.fundIsin to fetch.fetchedAtEpochDay)
     }
 
+    override suspend fun deleteAllRows() {
+        rows.value = emptyList()
+    }
+
+    override suspend fun deleteAllFetches() {
+        fetches.value = emptyMap()
+    }
+
     private fun snapshot() = fetches.value.map { (isin, day) -> FundExposureFetchWithRows(FundExposureFetchEntity(isin, day), rows.value.filter { it.fundIsin == isin }) }
 }
 
@@ -155,10 +163,10 @@ class FundExposureRepositoryTest {
         assertEquals(1, attempted)
         assertEquals(listOf("guide/878001"), source.calls)
         val exposures = repository.observeExposures().first().getValue("SE0000000001")
-        assertEquals(0.0652, exposures.single { it.kind == ExposureKind.HOLDING && it.key == "3323" }.weight, 1e-12)
+        assertEquals(0.0652, exposures.single { it.kind == ExposureKind.HOLDING && it.key == "apple" }.weight, 1e-12)
         // Ordningen: sort, sedan störst vikt först.
         assertEquals(ExposureKind.entries.toList(), exposures.map { it.kind }.distinct())
-        assertEquals("3323", exposures.first().key)
+        assertEquals("apple", exposures.first().key)
         assertEquals(today.toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
     }
 
@@ -258,7 +266,7 @@ class FundExposureRepositoryTest {
         repository.refreshIfStale(listOf(global), today = today)
 
         val single = repository.exposuresFor(listOf("SE0000000001")).getValue("SE0000000001").single()
-        assertEquals("3323", single.key)
+        assertEquals("apple", single.key)
         assertEquals(0.07, single.weight, 1e-12)
     }
 
@@ -266,7 +274,7 @@ class FundExposureRepositoryTest {
     fun `ETF-en hamtas ur detaljvyn, och utan cachat id via ETF-soket`() = runTest {
         repo().refreshIfStale(listOf(etf), today = today)
         assertEquals(listOf("etf/2143396"), source.calls)
-        assertEquals(0.0817884, dao.rows.value.single { it.fundIsin == "IE0000000003" && it.key == "3323" && it.kind == "HOLDING" }.weight, 1e-12)
+        assertEquals(0.0817884, dao.rows.value.single { it.fundIsin == "IE0000000003" && it.key == "apple" && it.kind == "HOLDING" }.weight, 1e-12)
 
         source.calls.clear()
         source.instrumentSearchResponse = XNAS_SEARCH_HITS

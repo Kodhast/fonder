@@ -281,9 +281,13 @@ skärmen ← FundExposureRepository.observeExposures (bara cachen, aldrig nätet
 
 Enheterna skiljer sig i källan – fondens vikter och ETF:ens länder och branscher är procent, ETF:ens bolag
 andel – och normaliseras i parsern; en sort som efter det summerar över 1,5 stryks som enhetsbyte. Bolag
-kopplas ihop mellan fonder på Avanzas `orderbookId`, länder på landskoden och branscher på ETF-svarets kod
-(fondens svenska namn översätts). Ett fel från källan behåller cachen; en fond utan uppgift sparas som hämtad
-men tom. Till källan går bara fondens id.
+kopplas ihop mellan fonder på det **normaliserade bolagsnamnet** (`AvanzaExposureParser.companyKey`: gemener,
+utan accenter, skiljetecken och bolagsformer som Inc/Corp/AB/SA/Holding, aktieslaget kvar – `alphabet a`),
+inte på `orderbookId`: id:t pekar på en notering, och samma bolag har olika noteringar i fondens och ETF:ens
+svar (Walmart `4008` mot `1706902`), och ETF-svaret saknar ISIN. Länder kopplas på landskoden och branscher
+på ETF-svarets kod (fondens svenska namn översätts). Ett fel från källan behåller cachen; en fond utan
+uppgift sparas som hämtad men tom. Till källan går bara fondens id. Töm databasen (SET-1) tömmer båda
+tabellerna – ISIN:en i dem är innehavet.
 
 **Fonder som bara är kända via ISIN:** importmatchade fonder (`findFundByIsin`) har ISIN:et
 som `fundId` och saknar plattformskod. De får ett uppslaget `fondlistaFundId` (namnkandidat
@@ -312,7 +316,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundPriceEntity` | `fund_prices` | `fundId`, `epochDay` | nej, cache från källorna |
 | `FxRateEntity` | `fx_rates` | `currency`, `epochDay` | nej, cache från Riksbanken |
 | `FundMetadataEntity` | `fund_metadata` | `isin` | nej, cache från Avanza/Handelsbanken |
-| `FundExposureEntity` | `fund_exposures` | `fundIsin`, `kind` (`HOLDING`/`COUNTRY`/`SECTOR`), `key` (bolagets `orderbookId`, landskod eller branschkod); fälten `name`, `weight` (andel 0–1), `portfolioDateEpochDay`, sedan 23→24 (#307) | nej, cache från Avanza |
+| `FundExposureEntity` | `fund_exposures` | `fundIsin`, `kind` (`HOLDING`/`COUNTRY`/`SECTOR`), `key` (normaliserat bolagsnamn, landskod eller branschkod); fälten `name`, `weight` (andel 0–1), `portfolioDateEpochDay`, sedan 23→24 (#307) | nej, cache från Avanza; töms av SET-1 |
 | `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – hämtdagen per fond, även när källan inte gav några poster (TTL 7 dygn), sedan 23→24 (#307) | nej, cache |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,

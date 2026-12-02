@@ -46,4 +46,20 @@ interface FundExposureDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFetch(fetch: FundExposureFetchEntity)
+
+    /**
+     * Tömmer båda tabellerna (SET-1, töm databasen). Cachen är fondfakta, men vilka ISIN som finns i den
+     * avslöjar vad användaren ägt – efter en tömning ska den inte ligga kvar.
+     */
+    @Transaction
+    suspend fun deleteAll() {
+        deleteAllRows()
+        deleteAllFetches()
+    }
+
+    @Query("DELETE FROM fund_exposures")
+    suspend fun deleteAllRows()
+
+    @Query("DELETE FROM fund_exposure_fetches")
+    suspend fun deleteAllFetches()
 }
