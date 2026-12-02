@@ -46,8 +46,9 @@ användaren angivna avgiften `manualFeePercent`, #304), transaktioner, samtliga
 inspelade förslag (`SuggestionRecord`, inkl. `followed`, `switchValueKr`, `batchEpochMillis`,
 `kind`, `navEpochDay` och de inbäddade köpkandidaterna `candidates`, #239), pågående och avslutade byten (`switchWatches`, ANA-12, #114), avstådda bytesförslag
 (`suggestionDismissals`, HEM-14), riskprofil (SET-3, inkl.
-legacy-fältet `targetRiskLevel`), kontotyp (SET-4), temaval och den egenvalda referensfonden
-(`chosenBenchmarkIsin`, HEM-10).
+legacy-fältet `targetRiskLevel`), kontotyp (SET-4), temaval, den egenvalda referensfonden
+(`chosenBenchmarkIsin`, HEM-10), bevakningstiden (`switchWatchTtlDays`, SET-8) och notisvalet
+(`notificationsEnabled`, issue #311 – default falskt, alltid skrivet vid återställning).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata`. Härledd cache som
 hämtas om från källan och som skulle mångdubbla filen utan att skydda något oåterskapbart.
@@ -55,7 +56,9 @@ De **töms heller inte** av en återställning, så lokal kurshistorik behålls.
 
 Samma gräns gäller cache och driftstatus i DataStore: `lastPriceSyncEpochMillis`,
 `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (körnings-id för senaste tomma
-bytesplansskanning – skanningen räknar fram den igen), den automatiskt valda jämförelseblandningen (`benchmark`), Drive-flaggan
+bytesplansskanning – skanningen räknar fram den igen), loggen över visade beslutsnotiser
+(`decisionNoticeLog`, nycklarna `decision_notice_*`, issue #311 – rensas av SET-1 men inte av en
+återställning), den automatiskt valda jämförelseblandningen (`benchmark`), Drive-flaggan
 "behöver auktorisering" och **senaste säkerhetskopia** (`lastBackup`: datum, mål, fingeravtryck,
 antal transaktioner – nycklarna `last_backup_*`, med reserven `last_drive_backup_epoch_millis`
 från före HEM-12) är **enhetsmetadata**, inte användardata, och ska aldrig in i `BackupPayload`:

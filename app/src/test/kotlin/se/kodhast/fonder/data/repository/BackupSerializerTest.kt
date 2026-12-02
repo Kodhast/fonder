@@ -45,6 +45,7 @@ class BackupSerializerTest {
         exportedAtEpochMillis = 1_754_300_000_000,
         chosenBenchmarkIsin = "SE0011527613",
         switchWatchTtlDays = 60L,
+        notificationsEnabled = true,
         funds = listOf(
             Fund(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"),
             // Issue #304: en börshandlad fond med avgiften angiven av användaren (0,20 %). Fond A har
@@ -239,7 +240,7 @@ class BackupSerializerTest {
             setOf(
                 "formatVersion", "exportedAtEpochMillis", "funds", "transactions",
                 "suggestionRecords", "switchWatches", "suggestionDismissals", "riskProfile", "accountType",
-                "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays"
+                "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled"
             ),
             root.keys
         )
@@ -330,6 +331,20 @@ class BackupSerializerTest {
         val utanTid = BackupSerializer.encode(fullPayload()).replace(Regex(",\\s*\"switchWatchTtlDays\": \\d+"), "")
         assertFalse(utanTid.contains("switchWatchTtlDays"))
         assertNull(BackupSerializer.decode(utanTid).getOrThrow().switchWatchTtlDays)
+    }
+
+    @Test
+    fun `notisvalet overlever och en aldre fil utan det lases som av`() {
+        // Issue #311: ett val, därför i kontraktet. En fil från före notiserna saknar nyckeln helt —
+        // samma formatversion, och valet läses som av (default), aldrig en avvisad fil.
+        val restored = BackupSerializer.decode(BackupSerializer.encode(fullPayload())).getOrThrow()
+        assertTrue(restored.notificationsEnabled)
+
+        val utanVal = BackupSerializer.encode(fullPayload()).replace(Regex(",\\s*\"notificationsEnabled\": (true|false)"), "")
+        assertFalse(utanVal.contains("notificationsEnabled"))
+        val gammal = BackupSerializer.decode(utanVal).getOrThrow()
+        assertFalse(gammal.notificationsEnabled)
+        assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
     }
 
     @Test
@@ -560,20 +575,21 @@ class BackupSerializerTest {
      * genererad med [BackupSerializer] på `master` före bytet ur samma [fullPayload]. Formatet bär
      * inga klassnamn (ingen polymorf serialisering), så paketbytet får inte tappa något: filen ska
      * läsas till exakt samma payload som i dag.
+     *
+     * Filen är historisk och ändras aldrig. Fält som lagts till i kontraktet efter den saknas i
+     * filen och läses som sin default ([FIELDS_AFTER_253]) — det är just det äldre filer ska göra.
      */
     @Test
     fun `en fil fran fore paketbytet lases utan att nagot tappas`() {
         val text = checkNotNull(javaClass.getResource("/backup/fore-paketbytet-253.json")).readText()
-        // Filen är äldre än fondens instrumenttyp och angivna avgift (#304): de läses som standardvärden,
-        // och de nycklarna är de enda som skiljer dagens kodning från filen.
-        val expected = fullPayload().utanInstrumentfalten()
+        // Filen är äldre än fondens instrumenttyp och angivna avgift (#304) och valet Notiser (#311): de
+        // läses som standardvärden, och de nycklarna är de enda som skiljer dagens kodning från filen.
+        val expected = fullPayload().utanInstrumentfalten().copy(notificationsEnabled = false)
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
         assertEquals(expected, BackupSerializer.decode(text).getOrThrow())
-        assertEquals(
-            Json.parseToJsonElement(text),
-            Json.parseToJsonElement(BackupSerializer.encode(expected)).jsonObject.utanFondnycklar(INSTRUMENT_KEYS)
-        )
+        val encodedToday = Json.parseToJsonElement(BackupSerializer.encode(expected)).jsonObject.utanFondnycklar(INSTRUMENT_KEYS)
+        assertEquals(Json.parseToJsonElement(text), JsonObject(encodedToday - FIELDS_AFTER_253))
     }
 
     /** [fullPayload] som den läses ur en fil från före #304: fonderna med standardvärdena för de nya fälten. */
@@ -586,5 +602,8 @@ class BackupSerializerTest {
     private companion object {
         /** Fondens nycklar som tillkom i issue #304 – saknas i filer skrivna före den. */
         val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
+
+        /** Toppnivåfält som tillkommit efter filen i testet ovan, alla med default. */
+        val FIELDS_AFTER_253 = setOf("notificationsEnabled")
     }
 }
