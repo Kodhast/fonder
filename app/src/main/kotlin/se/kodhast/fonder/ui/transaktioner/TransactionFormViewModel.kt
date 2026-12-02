@@ -319,6 +319,9 @@ class TransactionFormViewModel @AssistedInject constructor(
     /** Formulärets text för den lagrade transaktionen — ett fält med samma text behåller sitt lagrade värde. */
     private var storedForm: TransactionForm? = null
 
+    /** Datumet har valts i fältet i ändringsläget – ett uppskattat datum är då bekräftat (TRX-9). */
+    private var dateConfirmed = false
+
     // Låst från start när nyckeln pekar ut en fond (eller en sparad transaktion): annars hann ett val
     // i fondväljaren göras under uppslaget och skrivas över av det.
     private val prefill = MutableStateFlow(PrefillState(fundLocked = key.prefilled || key.editing))
@@ -487,7 +490,9 @@ class TransactionFormViewModel @AssistedInject constructor(
             epochDay = form.date.toEpochDay(),
             shares = value(form.sharesText, loaded?.sharesText, stored.shares, SwedishNumberFormat::parse) ?: return null,
             pricePerShare = value(form.priceText, loaded?.priceText, stored.pricePerShare, SwedishNumberFormat::parse) ?: return null,
-            fee = value(form.feeText, loaded?.feeText, stored.fee, ::parseFee) ?: return null
+            fee = value(form.feeText, loaded?.feeText, stored.fee, ::parseFee) ?: return null,
+            // Ett uppskattat datum som valts i datumfältet, även samma dag, är bekräftat (TRX-9).
+            dateEstimated = stored.dateEstimated && !dateConfirmed
         )
     }
 
@@ -560,6 +565,8 @@ class TransactionFormViewModel @AssistedInject constructor(
      * rört: ett flyttat datum kan göra ett sälj översålt, och felet står under antalet.
      */
     private fun onDateChange(newDate: LocalDate) {
+        // Valt i fältet: ett uppskattat datum räknas som bekräftat, även samma dag (TRX-9).
+        if (key.editing) dateConfirmed = true
         if (edit.value.linked) return
         val fields = if (key.editing) arrayOf(TRANSACTION_DATE, TRANSACTION_SHARES) else arrayOf(TRANSACTION_DATE)
         editor.update(*fields) { it.copy(date = newDate) }

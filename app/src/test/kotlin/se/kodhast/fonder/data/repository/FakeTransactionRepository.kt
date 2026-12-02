@@ -53,13 +53,13 @@ class FakeTransactionRepository(
     override suspend fun updateTransaction(tx: Transaction): Boolean {
         val stored = getTransaction(tx.id) ?: return false
         updates++
-        // Som Room: fond och typ rörs inte, och markeringen rensas bara när dagen ändras.
+        // Som Room: fond och typ rörs inte, och markeringen rensas när dagen ändras eller datumet bekräftats.
         val updated = stored.copy(
             epochDay = tx.epochDay,
             shares = tx.shares,
             pricePerShare = tx.pricePerShare,
             fee = tx.fee,
-            dateEstimated = stored.dateEstimated && stored.epochDay == tx.epochDay
+            dateEstimated = stored.dateEstimated && tx.dateEstimated && stored.epochDay == tx.epochDay
         )
         transactions.value = transactions.value.map { if (it.id == tx.id) updated else it }
         switchWatches?.let { fake ->

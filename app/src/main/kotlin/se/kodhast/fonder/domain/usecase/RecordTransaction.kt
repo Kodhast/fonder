@@ -271,15 +271,18 @@ class RecordTransaction internal constructor(
      * 1. finns den inte längre → [UpdateResult.NotFound];
      * 2. ändrad fond eller typ är ett programmeringsfel ([IllegalArgumentException]) — de rättas
      *    med radera och registrera om, formuläret låser dem;
-     * 3. ingen skillnad i datum, antal, kurs eller avgift → [UpdateResult.Unchanged], utan skrivning;
+     * 3. ingen skillnad i datum, antal, kurs eller avgift, och inget bekräftat uppskattat datum →
+     *    [UpdateResult.Unchanged], utan skrivning;
      * 4. ändrat datum på en transaktion i ett byte → [UpdateResult.DateLocked]: säljdagen är
      *    kandidaternas nollpunkt och köpdagen bevakningens stängningsdag;
      * 5. fondens hela historik med den ändrade raden får inte bli översåld någonstans
      *    ([TransactionFormValidator.firstNegativeHolding]) → annars [UpdateResult.NegativeHolding].
      *
      * Efter skrivningen begärs **en** omräkning av planen (BYT-3): innehaven eller likviden på väg
-     * har ändrats. [Transaction.dateEstimated] i [transaction] läses inte — markeringen rensas bara
-     * när datumet ändras (IMP-2).
+     * har ändrats. Markeringen "uppskattat datum" rensas när datumet ändras, eller när
+     * [transaction] bär [Transaction.dateEstimated] falsk på en uppskattad rad — användaren har
+     * bekräftat dagen i datumfältet (TRX-9, IMP-2). Bekräftelsen ändrar inte dagen och går därför
+     * också på en transaktion i ett byte.
      */
     suspend fun update(transaction: Transaction): UpdateResult {
         val stored = transactionRepository.getTransaction(transaction.id) ?: return UpdateResult.NotFound
@@ -290,7 +293,8 @@ class RecordTransaction internal constructor(
         val unchanged = !dateChanged &&
             transaction.shares == stored.shares &&
             transaction.pricePerShare == stored.pricePerShare &&
-            transaction.fee == stored.fee
+            transaction.fee == stored.fee &&
+            !(stored.dateEstimated && !transaction.dateEstimated)
         if (unchanged) return UpdateResult.Unchanged
         if (dateChanged && switchWatchRepository.isLinkedToTransaction(transaction.id)) return UpdateResult.DateLocked
 

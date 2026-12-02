@@ -52,8 +52,8 @@ interface TransactionRepository {
      * I **en** databastransaktion: raden skrivs, och är den säljet i en bevakning (öppen eller
      * stängd) sätts bevakningens likvid till det nya beloppet minus avgiften — en likvid som inte
      * följer med hade visat det gamla beloppet på Beslut och räknat fel pengar på väg (BYT-3).
-     * [Transaction.dateEstimated] i [tx] läses inte: markeringen rensas bara när dagen faktiskt
-     * ändras (IMP-2, #222).
+     * Markeringen [Transaction.dateEstimated] rensas när dagen ändras, eller när [tx] bär den
+     * som falsk — användaren har bekräftat datumet (TRX-9, IMP-2). Sann i [tx] rensar aldrig.
      *
      * @return sant när raden skrevs; falskt när den inte finns längre — ingen rad skapas och ingen bevakning rörs.
      */
@@ -112,7 +112,7 @@ class RoomTransactionRepository @Inject constructor(
     override suspend fun getTransaction(id: Long): Transaction? = transactionDao.getById(id)?.toDomain()
 
     override suspend fun updateTransaction(tx: Transaction): Boolean = database.withTransaction {
-        val updated = transactionDao.update(tx.id, tx.epochDay, tx.shares, tx.pricePerShare, tx.fee) == 1
+        val updated = transactionDao.update(tx.id, tx.epochDay, tx.shares, tx.pricePerShare, tx.fee, confirmDate = !tx.dateEstimated) == 1
         // Synken går på länken, inte på tx.type: bara ett sälj kan vara en bevaknings säljtransaktion.
         if (updated) switchWatchDao.updateProceedsForSale(tx.id, tx.amount - tx.fee)
         updated

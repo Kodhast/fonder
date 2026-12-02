@@ -1093,4 +1093,34 @@ class TransactionFormViewModelTest {
         }
         assertTrue(updatedTransactions.isEmpty())
     }
+
+    @Test
+    fun `ett uppskattat datum som valts igen samma dag bekraftas och sparas`() = runTest(dispatcher) {
+        val estimated = editBuy.copy(dateEstimated = true)
+        transactions.value = listOf(estimated, editSale)
+        val vm = viewModel(TransactionFormKey.edit(estimated.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.DateChange(LocalDate.ofEpochDay(estimated.epochDay)))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(estimated.copy(dateEstimated = false)), updatedTransactions)
+    }
+
+    @Test
+    fun `ett uppskattat datum ar kvar nar bara avgiften andras`() = runTest(dispatcher) {
+        val estimated = editBuy.copy(dateEstimated = true)
+        transactions.value = listOf(estimated, editSale)
+        val vm = viewModel(TransactionFormKey.edit(estimated.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.FeeTextChange("5"))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(estimated.copy(fee = 5.0)), updatedTransactions)
+    }
 }

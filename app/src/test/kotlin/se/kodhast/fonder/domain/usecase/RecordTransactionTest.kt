@@ -967,11 +967,22 @@ class RecordTransactionTest {
         val purchase = savedPurchaseInSellFund(dateEstimated = true)
         val scansBefore = scheduler.switchPlanScans
 
-        // dateEstimated i indata är ingen ändring — markeringen styrs av datumet.
-        assertEquals(RecordTransaction.UpdateResult.Unchanged, useCase.update(purchase.copy(dateEstimated = false)))
+        assertEquals(RecordTransaction.UpdateResult.Unchanged, useCase.update(purchase))
         assertEquals(0, transactions.updates)
         assertEquals(scansBefore, scheduler.switchPlanScans)
         assertTrue(transactions.transactions.value.single().dateEstimated)
+    }
+
+    @Test
+    fun `ett bekraftat uppskattat datum skrivs utan att dagen andras`() = runTest {
+        // TRX-9: användaren valde samma dag i datumfältet — datumet är känt.
+        setUpPlan()
+        val purchase = savedPurchaseInSellFund(dateEstimated = true)
+
+        assertEquals(RecordTransaction.UpdateResult.Updated, useCase.update(purchase.copy(dateEstimated = false)))
+        val stored = transactions.transactions.value.single()
+        assertFalse(stored.dateEstimated)
+        assertEquals(purchase.epochDay, stored.epochDay)
     }
 
     @Test

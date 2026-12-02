@@ -225,21 +225,30 @@ class RoomTransactionRepositoryTest {
     }
 
     @Test
-    fun updateTransaction_rensar_uppskattat_datum_bara_nar_dagen_andras() = runTest {
-        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
-        val id = db.transactionDao().insert(
-            TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 1.0, pricePerShare = 100.0, dateEstimated = true)
-        )
-        val base = repository.getTransaction(id)!!
+    fun updateTransaction_rensar_uppskattat_datum_nar_dagen_andras_eller_bekraftas() = runTest {
+        val base = insertEstimatedBuy()
+        val id = base.id
 
-        // Indatans markering läses inte — bara datumet avgör.
-        repository.updateTransaction(base.copy(fee = 5.0, dateEstimated = false))
+        // En ändrad avgift med kvar markering gör inte datumet känt.
+        repository.updateTransaction(base.copy(fee = 5.0))
         assertEquals(true, repository.getTransaction(id)!!.dateEstimated)
 
+        // Ett flyttat datum rensar markeringen även när indatan bär den.
         repository.updateTransaction(base.copy(fee = 5.0, epochDay = 18_990, dateEstimated = true))
         val stored = repository.getTransaction(id)!!
         assertEquals(false, stored.dateEstimated)
         assertEquals(18_990L, stored.epochDay)
+    }
+
+    @Test
+    fun updateTransaction_bekraftat_datum_rensar_markeringen_utan_att_flytta_dagen() = runTest {
+        val base = insertEstimatedBuy()
+        val id = base.id
+
+        assertTrue(repository.updateTransaction(base.copy(dateEstimated = false)))
+        val stored = repository.getTransaction(id)!!
+        assertEquals(false, stored.dateEstimated)
+        assertEquals(19_000L, stored.epochDay)
     }
 
     @Test
@@ -276,5 +285,14 @@ class RoomTransactionRepositoryTest {
         assertTrue(dao.isLinkedToTransaction(2))
         assertTrue(dao.isLinkedToTransaction(3))
         assertFalse(dao.isLinkedToTransaction(4))
+    }
+
+    /** Ett köp på dag 19 000 med uppskattat datum (IMP-2), i fonden "Fond A". */
+    private suspend fun insertEstimatedBuy(): Transaction {
+        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
+        val id = db.transactionDao().insert(
+            TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 1.0, pricePerShare = 100.0, dateEstimated = true)
+        )
+        return repository.getTransaction(id)!!
     }
 }
