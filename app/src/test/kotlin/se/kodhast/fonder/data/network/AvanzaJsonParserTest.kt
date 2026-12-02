@@ -58,6 +58,21 @@ class AvanzaJsonParserTest {
     }
 
     @Test
+    fun `parseGuide laser ISIN, valuta och risknivå för Fondsöks träffar`() {
+        // Trimmat och avidentifierat guide-svar (issue #327): påhittat namn och ISIN.
+        val guide = """{"isin":"LU0000NDR003","name":"Nordisk Dollarränta (USD)","nav":36.76,"currency":"USD","risk":2,"riskText":"Låg"}"""
+
+        assertEquals(AvanzaJsonParser.Guide(isin = "LU0000NDR003", currency = "USD", risk = 2), AvanzaJsonParser.parseGuide(guide))
+    }
+
+    @Test
+    fun `parseGuide lämnar det som saknas eller är orimligt som null`() {
+        assertEquals(AvanzaJsonParser.Guide(isin = null, currency = "SEK", risk = null), AvanzaJsonParser.parseGuide("""{"isin":" ","currency":"SEK","risk":0}"""))
+        assertEquals(AvanzaJsonParser.Guide(isin = null, currency = null, risk = null), AvanzaJsonParser.parseGuide("""{"risk":8}"""))
+        assertNull(AvanzaJsonParser.parseGuide("inte json"))
+    }
+
+    @Test
     fun `parseChart laser rakurser i angiven valuta`() {
         // Rått utdrag från /_api/fund-guide/chart/325406/2020-01-01/2020-06-01?raw=true.
         val chartResponse = """

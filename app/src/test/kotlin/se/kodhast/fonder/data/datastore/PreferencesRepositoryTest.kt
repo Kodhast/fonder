@@ -24,6 +24,7 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.RiskProfileAnswers
@@ -313,6 +314,35 @@ class PreferencesRepositoryTest {
         assertTrue(repository.notificationsEnabled.first())
     }
 
+    // --- Valet "Sök hos" i Fondsök (NAV-3, issue #327) ---
+
+    @Test
+    fun `Sok hos ar Avanza innan nagot val gjorts`() = runTest {
+        assertNull(repository.fundSearchChoiceSetting.first())
+        assertEquals(FundSearchChoice.Avanza, repository.fundSearchChoice.first())
+    }
+
+    @Test
+    fun `Sok hos rundturar for varje val och kan nollstallas`() = runTest {
+        listOf(FundSearchChoice.AllCompanies, FundSearchChoice.Company("4711"), FundSearchChoice.Avanza).forEach { choice ->
+            repository.setFundSearchChoice(choice)
+            assertEquals(choice, repository.fundSearchChoice.first())
+            assertEquals(choice.encoded, repository.fundSearchChoiceSetting.first())
+        }
+
+        repository.clearFundSearchChoice()
+        assertNull(repository.fundSearchChoiceSetting.first())
+        assertEquals(FundSearchChoice.Avanza, repository.fundSearchChoice.first())
+    }
+
+    @Test
+    fun `ett okant sparat Sok hos-varde lases som Avanza`() = runTest {
+        // Ett värde från en nyare app eller ett trasigt värde ska ge förvalet, inte ett undantag.
+        dataStore.edit { it[stringPreferencesKey("fund_search_choice")] = "nordnet" }
+
+        assertEquals(FundSearchChoice.Avanza, repository.fundSearchChoice.first())
+    }
+
     // --- Trasig inställningsfil ---
 
     @Test
@@ -351,6 +381,7 @@ class PreferencesRepositoryTest {
         assertNull(repo.targetPortfolio.first())
         assertNull(repo.lastPriceSyncEpochMillis.first())
         assertFalse(repo.notificationsEnabled.first())
+        assertEquals(FundSearchChoice.Avanza, repo.fundSearchChoice.first())
         assertEquals(DecisionNoticeLog(), repo.decisionNoticeLog.first())
     }
 }

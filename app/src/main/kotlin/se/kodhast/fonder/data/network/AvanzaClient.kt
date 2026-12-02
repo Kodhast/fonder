@@ -71,7 +71,10 @@ class AvanzaClient @Inject constructor(
         const val INSTRUMENT_SEARCH_URL = "https://www.avanza.se/_api/search/filtered-search"
         const val ETF_URL = "https://www.avanza.se/_api/market-etf"
 
-        /** Antal träffar per sökning — en ETF har en notering per marknadsplats, sällan fler än ett par. */
+        /**
+         * Antal träffar per sökning — fonder och ETF-noteringar tillsammans (en ETF har en notering per
+         * marknadsplats, sällan fler än ett par).
+         */
         private const val INSTRUMENT_SEARCH_SIZE = 10
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
@@ -95,8 +98,12 @@ class AvanzaClient @Inject constructor(
             return "$CHART_URL/$orderbookId/${from.format(DATE_FORMAT)}/${effectiveTo.format(DATE_FORMAT)}?raw=true&resolution=DAY"
         }
 
-        /** Begäran till [INSTRUMENT_SEARCH_URL]: alla typer (`types` tom), första sidan. */
-        internal fun instrumentSearchBody(query: String): String = """{"query":${jsonQuote(query)},"searchFilter":{"types":[]},"pagination":{"from":0,"size":$INSTRUMENT_SEARCH_SIZE}}"""
+        /**
+         * Begäran till [INSTRUMENT_SEARCH_URL]: bara fonder och börshandlade fonder, första sidan. Filtret
+         * respekteras av källan (verifierat live 2026-12-02) – utan det tog aktier, index och FAQ-svar
+         * platserna bland de tio träffarna (issue #327).
+         */
+        internal fun instrumentSearchBody(query: String): String = """{"query":${jsonQuote(query)},"searchFilter":{"types":["FUND","EXCHANGE_TRADED_FUND"]},"pagination":{"from":0,"size":$INSTRUMENT_SEARCH_SIZE}}"""
 
         private fun jsonQuote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }

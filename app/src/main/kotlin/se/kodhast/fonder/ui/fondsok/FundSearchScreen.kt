@@ -16,9 +16,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.collections.immutable.toImmutableList
 import se.kodhast.fonder.R
-import se.kodhast.fonder.domain.model.EtfSearchHit
+import se.kodhast.fonder.domain.model.AvanzaSearchHit
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCompany
+import se.kodhast.fonder.domain.model.FundSearchChoice
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.ui.components.EtfBadge
 import se.kodhast.fonder.ui.components.RiskBadge
 import se.kodhast.fonder.ui.components.copyableFundName
@@ -47,7 +49,7 @@ fun FundSearchScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPickFund: ((Fund) -> Unit)? = null,
-    viewModel: FundSearchViewModel = hiltViewModel<FundSearchViewModel, FundSearchViewModel.Factory> { it.create(picking = onPickFund != null) }
+    viewModel: FundSearchViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     FundSearchContent(
@@ -55,9 +57,9 @@ fun FundSearchScreen(
         title = title,
         onBack = onBack,
         onQueryChange = { viewModel.onEvent(FundSearchEvent.QueryChange(it)) },
-        onCompanySelect = { viewModel.onEvent(FundSearchEvent.CompanySelected(it)) },
+        onChoiceSelect = { viewModel.onEvent(FundSearchEvent.ChoiceSelected(it)) },
         onAddFund = { viewModel.onEvent(FundSearchEvent.AddFund(it)) },
-        onAddEtf = { viewModel.onEvent(FundSearchEvent.AddEtf(it)) },
+        onAddAvanzaHit = { viewModel.onEvent(FundSearchEvent.AddAvanzaHit(it)) },
         onRefresh = { viewModel.onEvent(FundSearchEvent.Refresh) },
         onRetry = { viewModel.onEvent(FundSearchEvent.Retry) },
         onPickFund = onPickFund,
@@ -66,15 +68,20 @@ fun FundSearchScreen(
 }
 
 /**
- * Tillståndsdriven, testbar del av [FundSearchScreen] — inget ViewModel/Hilt-beroende. Fondbolag och
+ * Tillståndsdriven, testbar del av [FundSearchScreen] — inget ViewModel/Hilt-beroende. "Sök hos" och
  * sökfält står fast under toppraden i alla lägen (ramens `filter`); träffarna står som rader i ett kort
  * med risknivån under namnet (UI-10). Laddning, "Inga fonder hittades" och fel med "Försök igen"
- * ([onRetry]) är ramens lägen (NFR-6), och dra ned hämtar om katalogen (UI-11, [onRefresh]). Ingen lägg
+ * ([onRetry]) är ramens lägen (NFR-6), och dra ned hämtar om (UI-11, [onRefresh]). Ingen lägg
  * till-knapp – varje träff har sin egen.
  *
- * Har Avanza börshandlade fonder för sökordet ([FundSearchUiState.etfHits], POR-11) delas listan i två
- * grupper: "Fondkatalogen" (med "Inga träffar på …" när den är tom) och "Börshandlade fonder hos Avanza",
- * med förklaringen under. Utan ETF-träffar – och i väljarläget ([onPickFund]) – ser Fondsök ut som förut.
+ * - **Avanza** (förvalt, issue #327): utan sökord på minst tre tecken bara anvisningen under sökfältet;
+ *   annars kortet "Fonder hos Avanza" med vanliga fonder och ETF:er, "Inga träffar på …" när sökningen inte
+ *   gav något och felet "Kunde inte söka hos Avanza".
+ * - **Katalogval**: katalogens träffar. Har Avanza träffar när katalogen saknar dem
+ *   ([FundSearchUiState.avanzaHits], POR-11) delas listan i två grupper: "Fondkatalogen" (med "Inga träffar
+ *   på …") och "Fonder hos Avanza", med förklaringen av ETF:er under när en ETF finns bland träffarna.
+ *
+ * I väljarläget ([onPickFund]) är allt detsamma utom raden: "Välj" i stället för "Lägg till".
  */
 @Composable
 fun FundSearchContent(
@@ -82,9 +89,9 @@ fun FundSearchContent(
     title: String = stringResource(R.string.fondsok_title),
     onBack: () -> Unit = {},
     onQueryChange: (String) -> Unit = {},
-    onCompanySelect: (FundCompany?) -> Unit = {},
+    onChoiceSelect: (FundSearchChoice) -> Unit = {},
     onAddFund: (Fund) -> Unit = {},
-    onAddEtf: (EtfSearchHit) -> Unit = {},
+    onAddAvanzaHit: (AvanzaSearchHit) -> Unit = {},
     /**
      * Satt = skärmen är en **väljare** (HEM-10, issue #102): raden erbjuder "Välj" i stället för
      * "Lägg till", och en redan bevakad fond visar ingen bock — den bocken betyder "finns i din
@@ -96,17 +103,27 @@ fun FundSearchContent(
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    // Väljarläget (jämförelsefond, Pågående bytes alternativ) tar bara fonder ur katalogen.
-    val showEtfs = onPickFund == null && state.etfHits.isNotEmpty()
-    val catalogGroup = ListGroup(
-        title = stringResource(R.string.fondsok_group_catalog),
-        showCount = false,
-        emptyText = stringResource(R.string.format_fondsok_catalog_no_hits, state.query.trim())
-    )
-    val etfGroup = ListGroup(title = stringResource(R.string.fondsok_group_etf), showCount = false)
+    val avanzaMode = state.choice == FundSearchChoice.Avanza
+    // Med ett katalogval är Avanza en reserv: bara träffar visas, aldrig sökningens laddning eller fel.
+    val showAvanzaGroup = !avanzaMode && state.avanzaHits.isNotEmpty()
+    val noHitsText = stringResource(R.string.format_fondsok_catalog_no_hits, state.query.trim())
+    val catalogGroup = ListGroup(title = stringResource(R.string.fondsok_group_catalog), showCount = false, emptyText = noHitsText)
+    val avanzaGroup = ListGroup(title = stringResource(R.string.fondsok_group_avanza), showCount = false, emptyText = noHitsText)
+    val avanzaSearched = avanzaMode && state.avanza.term != null && !state.avanza.searching && state.avanza.error == null
+    val groups = when {
+        avanzaSearched -> listOf(avanzaGroup)
+        showAvanzaGroup -> listOf(catalogGroup, avanzaGroup)
+        else -> emptyList()
+    }
+    val showEtfExplain = showAvanzaGroup && state.avanzaHits.any { it.instrumentType == InstrumentType.ETF }
     EntityListScreen(
         title = title,
-        state = if (showEtfs) searchRowsWithEtfs(state) else state.list.toSearchRows(),
+        state = when {
+            state.choice == null -> ListUiState.Loading
+            avanzaMode -> state.avanza.toSearchRows()
+            showAvanzaGroup -> catalogRowsWithAvanza(state)
+            else -> state.list.toSearchRows()
+        },
         empty = EmptyContent(
             icon = UiR.drawable.ic_search,
             title = stringResource(R.string.fondsok_empty_title),
@@ -117,37 +134,40 @@ fun FundSearchContent(
         modifier = modifier,
         onRetry = onRetry,
         onBack = onBack,
-        filter = { SearchFields(state, onCompanySelect, onQueryChange) },
+        filter = { SearchFields(state, onChoiceSelect, onQueryChange) },
         topBarSize = TopBarSize.Small,
         refreshing = state.refreshing,
         onRefresh = onRefresh,
-        // Nätverksfel och "inga träffar" är skilda lägen (issue #78) – felet säger att det är listan som inte kom.
-        errorTitle = stringResource(R.string.fondsok_load_failed_title),
-        group = if (showEtfs) ({ row -> if (row is SearchRow.Catalog) catalogGroup else etfGroup }) else null,
-        // Grupperna står kvar även när katalogen saknar träff – den säger då "Inga träffar på …".
-        groups = if (showEtfs) listOf(catalogGroup, etfGroup) else emptyList(),
-        footer = if (showEtfs) ({ ItemRowText(title = null, subtitle = stringResource(R.string.fondsok_etf_explain)) }) else null
+        // Nätverksfel och "inga träffar" är skilda lägen (issue #78) – felet säger vilken lista som inte kom.
+        errorTitle = stringResource(if (avanzaMode) R.string.fondsok_avanza_failed_title else R.string.fondsok_load_failed_title),
+        group = if (groups.isEmpty()) null else ({ row -> if (row is SearchRow.Catalog) catalogGroup else avanzaGroup }),
+        // Grupperna står kvar även utan träffar – de säger då "Inga träffar på …".
+        groups = groups,
+        footer = if (showEtfExplain) ({ ItemRowText(title = null, subtitle = stringResource(R.string.fondsok_etf_explain)) }) else null
     ) { row ->
+        val actionLabelRes = if (onPickFund == null) R.string.add else R.string.fondsok_pick
         when (row) {
             is SearchRow.Catalog -> FundResultRow(
                 fund = row.fund,
                 added = onPickFund == null && row.fund.fundId in state.addedFundIds,
                 riskLevel = state.riskLevels[row.fund.fundId],
-                actionLabelRes = if (onPickFund == null) R.string.add else R.string.fondsok_pick,
+                actionLabelRes = actionLabelRes,
                 onAction = { onPickFund?.invoke(row.fund) ?: onAddFund(row.fund) }
             )
 
-            is SearchRow.Etf -> EtfResultRow(
+            is SearchRow.Avanza -> AvanzaResultRow(
                 hit = row.hit,
-                added = row.hit.isin in state.addedFundIds,
-                riskLevel = state.etfRiskLevels[row.hit.orderbookId],
-                onAdd = { onAddEtf(row.hit) }
+                added = onPickFund == null && row.hit.isin != null && row.hit.isin in state.addedFundIds,
+                actionLabelRes = actionLabelRes,
+                onAction = {
+                    if (onPickFund != null) row.hit.toFund()?.let(onPickFund) else onAddAvanzaHit(row.hit)
+                }
             )
         }
     }
 }
 
-/** En rad i Fondsöks lista: en fond ur katalogen eller en börshandlad fond hos Avanza (POR-11). */
+/** En rad i Fondsöks lista: en fond ur katalogen eller en fond/ETF hos Avanza (NAV-3, POR-11). */
 private sealed interface SearchRow {
     val key: String
 
@@ -155,12 +175,12 @@ private sealed interface SearchRow {
         override val key: String get() = fund.fundId
     }
 
-    data class Etf(val hit: EtfSearchHit) : SearchRow {
-        override val key: String get() = "etf:" + hit.orderbookId
+    data class Avanza(val hit: AvanzaSearchHit) : SearchRow {
+        override val key: String get() = "avanza:" + hit.orderbookId
     }
 }
 
-/** Katalogens läge som rader – samma lägen som förut när inga ETF-träffar visas. */
+/** Katalogens läge som rader – samma lägen som förut när inga träffar hos Avanza visas. */
 private fun ListUiState<Fund>.toSearchRows(): ListUiState<SearchRow> = when (this) {
     is ListUiState.Content -> ListUiState.Content(items.map { SearchRow.Catalog(it) }.toImmutableList())
     is ListUiState.Error -> ListUiState.Error(error)
@@ -168,27 +188,60 @@ private fun ListUiState<Fund>.toSearchRows(): ListUiState<SearchRow> = when (thi
     ListUiState.Loading -> ListUiState.Loading
 }
 
-/** Katalogens träffar (kanske inga) följda av ETF-träffarna – alltid innehåll, grupperna säger resten. */
-private fun searchRowsWithEtfs(state: FundSearchUiState): ListUiState<SearchRow> = ListUiState.Content((state.results.map { SearchRow.Catalog(it) } + state.etfHits.map { SearchRow.Etf(it) }).toImmutableList())
+/**
+ * Sökningen hos Avanza som rader: laddning medan den väntar eller pågår, felet, och annars träffarna (kanske
+ * inga – gruppen säger då "Inga träffar på …"). Utan sökord inga rader: anvisningen står under sökfältet.
+ */
+private fun AvanzaSearchState.toSearchRows(): ListUiState<SearchRow> = when {
+    searching -> ListUiState.Loading
+    error != null -> ListUiState.Error(error)
+    else -> ListUiState.Content(hits.map { SearchRow.Avanza(it) }.toImmutableList())
+}
 
-/** Fondbolag och sökord – ramens `filter`, fast i alla lägen. */
+/** Katalogens träffar (kanske inga) följda av träffarna hos Avanza – alltid innehåll, grupperna säger resten. */
+private fun catalogRowsWithAvanza(state: FundSearchUiState): ListUiState<SearchRow> = ListUiState.Content((state.results.map { SearchRow.Catalog(it) } + state.avanzaHits.map { SearchRow.Avanza(it) }).toImmutableList())
+
+/**
+ * "Sök hos" och sökord – ramens `filter`, fast i alla lägen. Valen i ordning: Avanza, Handelsbanken, Alla
+ * fondbolag och sedan katalogens övriga bolag (NAV-3). Utan hämtad katalog finns Avanza och Alla fondbolag.
+ */
 @Composable
-private fun SearchFields(state: FundSearchUiState, onCompanySelect: (FundCompany?) -> Unit, onQueryChange: (String) -> Unit) {
+private fun SearchFields(state: FundSearchUiState, onChoiceSelect: (FundSearchChoice) -> Unit, onQueryChange: (String) -> Unit) {
+    val avanzaLabel = stringResource(R.string.fondsok_source_avanza)
     val allaFondbolag = stringResource(R.string.fondsok_company_all)
+    val handelsbanken = state.companies.firstOrNull { it.id == FundCompany.HANDELSBANKEN_ID }
+    val options = buildList {
+        add(FundSearchChoice.Avanza)
+        handelsbanken?.let { add(FundSearchChoice.Company(it.id)) }
+        add(FundSearchChoice.AllCompanies)
+        state.companies.filter { it != handelsbanken }.forEach { add(FundSearchChoice.Company(it.id)) }
+    }
+    val companyNames = state.companies.associate { it.id to it.name }
+    val showHint = state.choice == FundSearchChoice.Avanza && state.avanza.term == null
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         SelectField(
-            label = stringResource(R.string.fondsok_company_label),
-            options = state.companies,
-            selected = state.selectedCompany,
-            optionLabel = { it.name },
-            onSelect = onCompanySelect,
-            placeholder = allaFondbolag,
-            clearOptionLabel = allaFondbolag
+            label = stringResource(R.string.fondsok_source_label),
+            options = options,
+            selected = state.choice,
+            optionLabel = { choice ->
+                when (choice) {
+                    FundSearchChoice.Avanza -> avanzaLabel
+
+                    FundSearchChoice.AllCompanies -> allaFondbolag
+
+                    is FundSearchChoice.Company -> companyNames[choice.id].orEmpty()
+
+                    // Valet läses fortfarande – listan visar laddning.
+                    null -> ""
+                }
+            },
+            onSelect = { choice -> choice?.let(onChoiceSelect) }
         )
         AppTextField(
             value = state.query,
             onValueChange = onQueryChange,
             label = stringResource(R.string.fondsok_label),
+            helper = if (showHint) stringResource(R.string.fondsok_avanza_hint) else null,
             // Fondnamn skrivs som de står i katalogen – ingen versal i början som bibliotekets standard.
             keyboardOptions = KeyboardOptions.Default
         )
@@ -232,22 +285,25 @@ private fun FundResultRow(
 }
 
 /**
- * En börshandlad fond hos Avanza (POR-11): namn, risknivå och [EtfBadge] under namnet, och var den handlas.
- * En notering i kronor har samma "Lägg till"/bock som katalogens rader; en ETF som bara handlas i annan
- * valuta visas dämpad, utan knapp, med varför den inte går att lägga till.
+ * En fond eller ETF hos Avanza (NAV-3, POR-11): namn, risknivå (och [EtfBadge] för en ETF) under namnet,
+ * och fondtyp och region för en fond respektive var en ETF handlas. En träff som kan följas har samma
+ * "Lägg till"/"Välj"/bock som katalogens rader. En ETF som bara handlas i annan valuta och en fond som
+ * saknar ISIN hos Avanza visas dämpade, utan knapp, med varför de inte går att lägga till; en fond vars
+ * ISIN ännu slås upp har ingen knapp än.
  */
 @Composable
-private fun EtfResultRow(hit: EtfSearchHit, added: Boolean, riskLevel: Int?, onAdd: () -> Unit) {
-    val addLabel = stringResource(R.string.add)
+private fun AvanzaResultRow(hit: AvanzaSearchHit, added: Boolean, actionLabelRes: Int, onAction: () -> Unit) {
+    val actionLabel = stringResource(actionLabelRes)
+    val explained = !hit.tradable && (hit.instrumentType == InstrumentType.ETF || hit.detailsLoaded)
     ItemRow(
         title = hit.name,
         modifier = Modifier.semantics(mergeDescendants = true) {}.copyableFundName(hit.name),
-        subtitle = etfSubtitle(hit),
-        inactive = !hit.tradable,
+        subtitle = avanzaSubtitle(hit),
+        inactive = explained,
         below = {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-                if (hit.tradable) RiskBadge(level = riskLevel)
-                EtfBadge()
+                if (!explained) RiskBadge(level = hit.riskLevel)
+                if (hit.instrumentType == InstrumentType.ETF) EtfBadge()
             }
         },
         trailing = when {
@@ -258,10 +314,10 @@ private fun EtfResultRow(hit: EtfSearchHit, added: Boolean, riskLevel: Int?, onA
             else -> (
                 {
                     AppButton(
-                        text = addLabel,
-                        onClick = onAdd,
+                        text = actionLabel,
+                        onClick = onAction,
                         variant = ButtonVariant.Text,
-                        contentDescription = stringResource(R.string.format_fondsok_action, addLabel, hit.name)
+                        contentDescription = stringResource(R.string.format_fondsok_action, actionLabel, hit.name)
                     )
                 }
                 )
@@ -269,9 +325,17 @@ private fun EtfResultRow(hit: EtfSearchHit, added: Boolean, riskLevel: Int?, onA
     )
 }
 
-/** "NT100 · Stockholmsbörsen · handlas i kronor", eller varför en ETF i annan valuta inte kan läggas till. */
+/**
+ * En fond: "Indexfond · Global" (fondtyp när den inte är en indexfond), eller att ISIN saknas. En ETF:
+ * "NT100 · Stockholmsbörsen · handlas i kronor", eller varför en ETF i annan valuta inte kan läggas till.
+ */
 @Composable
-private fun etfSubtitle(hit: EtfSearchHit): String {
+private fun avanzaSubtitle(hit: AvanzaSearchHit): String? {
+    if (hit.instrumentType == InstrumentType.FUND) {
+        if (hit.isin == null && hit.detailsLoaded) return stringResource(R.string.fondsok_no_isin)
+        val kind = if (hit.indexFund) stringResource(R.string.fondsok_index_fund) else hit.fundType
+        return listOfNotNull(kind, hit.region).joinToString(" · ").ifEmpty { null }
+    }
     if (!hit.tradable) {
         val currency = currencyName(hit.currency)
         return hit.marketPlace?.let { stringResource(R.string.format_fondsok_etf_other_currency_at, currency, it) }

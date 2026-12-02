@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.ui.theme.FonderTheme
 import se.kodhast.ui.common.toListUiState
 
@@ -34,6 +35,7 @@ class FundSearchScreenTest {
                 FundSearchContent(
                     state = FundSearchUiState(
                         list = persistentListOf(fondA).toListUiState(),
+                        choice = FundSearchChoice.AllCompanies,
                         riskLevels = persistentMapOf(fondA.fundId to 6)
                     )
                 )
@@ -51,6 +53,7 @@ class FundSearchScreenTest {
                 FundSearchContent(
                     state = FundSearchUiState(
                         list = persistentListOf(fondA, fondB).toListUiState(),
+                        choice = FundSearchChoice.AllCompanies,
                         riskLevels = persistentMapOf(fondA.fundId to 6)
                     )
                 )

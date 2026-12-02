@@ -50,7 +50,8 @@ legacy-fältet `targetRiskLevel`), kontotyp (SET-4), temaval, den egenvalda refe
 (`chosenBenchmarkIsin`, HEM-10), bevakningstiden (`switchWatchTtlDays`, SET-8), notisvalet
 (`notificationsEnabled`, issue #311 – default falskt, alltid skrivet vid återställning) och målportföljen per
 fond (`targetPortfolio`, #306: vikter per `fundId`, null = inget mål; en ogiltig eller saknad i filen
-tar bort ett befintligt mål vid återställning).
+tar bort ett befintligt mål vid återställning) samt valet Sök hos i Fondsök (`fundSearchChoice`, #327: strängformen
+av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet, okänd form likaså).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata`. Härledd cache som
 hämtas om från källan och som skulle mångdubbla filen utan att skydda något oåterskapbart.

@@ -26,6 +26,7 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchWithCandidates
 import se.kodhast.fonder.data.room.entities.TransactionEntity
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 /**
@@ -98,12 +99,13 @@ class LocalBackupRepository @Inject constructor(
         chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
         switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
         targetPortfolio = preferences.targetPortfolio.first(),
-        notificationsEnabled = preferences.notificationsEnabled.first()
+        notificationsEnabled = preferences.notificationsEnabled.first(),
+        fundSearchChoice = preferences.fundSearchChoiceSetting.first()
     )
 
     /**
      * Room-halvan via [InvalidationTracker] på kontraktets tabeller — bara en signal, ingen
-     * läsning av raderna — och DataStore-halvan via kontraktets sex inställningar. Varje källa
+     * läsning av raderna — och DataStore-halvan via kontraktets inställningar. Varje källa
      * ger en första signal, så anroparen bör `debounce`:a.
      */
     override fun observeChanges(): Flow<Unit> = merge(
@@ -123,7 +125,8 @@ class LocalBackupRepository @Inject constructor(
         preferences.chosenBenchmarkIsin.map { },
         preferences.switchWatchTtlDaysSetting.map { },
         preferences.targetPortfolio.map { },
-        preferences.notificationsEnabled.map { }
+        preferences.notificationsEnabled.map { },
+        preferences.fundSearchChoiceSetting.map { }
     )
 
     /**
@@ -200,6 +203,11 @@ class LocalBackupRepository @Inject constructor(
             // BackupPayload), och ett val gjort efter att filen skrevs överlever inte (SET-6).
             // Loggen över redan visade notiser är den här enhetens driftstatus och rörs inte.
             preferences.setNotificationsEnabled(payload.notificationsEnabled)
+            // "Sök hos" (issue #327): en fil utan valet ger förvalet (SET-6 ersätter, slår inte ihop), och en
+            // form den här versionen inte känner igen blir förvalet i stället för att fälla återställningen.
+            payload.fundSearchChoice
+                ?.let { preferences.setFundSearchChoice(FundSearchChoice.decode(it)) }
+                ?: preferences.clearFundSearchChoice()
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()

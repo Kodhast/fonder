@@ -24,6 +24,7 @@ import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
@@ -63,6 +64,7 @@ class PreferencesRepository @Inject constructor(
     private val switchWatchTtlDaysKey = longPreferencesKey("switch_watch_ttl_days")
     private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
     private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
+    private val fundSearchChoiceKey = stringPreferencesKey("fund_search_choice")
     private val decisionNoticeLastEpochDayKey = longPreferencesKey("decision_notice_last_epoch_day")
     private val decisionNoticeKeysKey = stringSetPreferencesKey("decision_notice_keys")
 
@@ -297,6 +299,29 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
         dataStore.edit { it[notificationsEnabledKey] = enabled }
+    }
+
+    /**
+     * Var Fondsök letar, valet "Sök hos" (NAV-3, issue #327) i sin sparade strängform — null om
+     * inget val gjorts. Rått värde, för backupen (NFR-1): ett val som aldrig gjorts ska inte skrivas
+     * in i filen som ett val. Appen läser [fundSearchChoice].
+     */
+    val fundSearchChoiceSetting: Flow<String?> = preferences.map { prefs -> prefs[fundSearchChoiceKey] }
+
+    /**
+     * Valet "Sök hos" som gäller: användarens senaste val, annars [FundSearchChoice.DEFAULT] (Avanza).
+     * Ett sparat värde som inte går att läsa ger också förvalet ([FundSearchChoice.decode]).
+     */
+    val fundSearchChoice: Flow<FundSearchChoice> =
+        fundSearchChoiceSetting.map(FundSearchChoice::decode).distinctUntilChanged()
+
+    suspend fun setFundSearchChoice(choice: FundSearchChoice) {
+        dataStore.edit { it[fundSearchChoiceKey] = choice.encoded }
+    }
+
+    /** Tillbaka till förvalet — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
+    suspend fun clearFundSearchChoice() {
+        dataStore.edit { it.remove(fundSearchChoiceKey) }
     }
 
     /**

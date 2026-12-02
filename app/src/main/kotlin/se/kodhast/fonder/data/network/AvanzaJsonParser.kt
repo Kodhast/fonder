@@ -29,7 +29,11 @@ object AvanzaJsonParser {
     private data class FundSearchView(val isin: String, val name: String, val orderbookId: String)
 
     @Serializable
-    private data class GuideResponse(val currency: String? = null)
+    private data class GuideResponse(
+        val currency: String? = null,
+        val isin: String? = null,
+        val risk: Int? = null
+    )
 
     @Serializable
     private data class ChartResponse(val dataSerie: List<ChartPoint> = emptyList())
@@ -47,8 +51,25 @@ object AvanzaJsonParser {
     /** Bästa (första, mest relevanta) träffen bland sökresultaten — används för namnsökning. */
     fun bestMatch(responseJson: String): SearchMatch? = searchViews(responseJson).firstOrNull()?.toMatch()
 
+    /** Det Fondsök behöver ur fondens guide (issue #327): ISIN, valuta och risknivå 1–7, null där de saknas. */
+    data class Guide(val isin: String?, val currency: String?, val risk: Int?)
+
     /** Fondens valuta, eller null om svaret saknar/inte kunde tolkas. */
-    fun parseCurrency(responseJson: String): String? = runCatching { json.decodeFromString<GuideResponse>(responseJson) }.getOrNull()?.currency
+    fun parseCurrency(responseJson: String): String? = parseGuide(responseJson)?.currency
+
+    /**
+     * Fondens guide (`fund-guide/guide/{orderbookId}`): ISIN, valuta och risknivå. En risknivå utanför
+     * 1–7 räknas som okänd (UI-10). Null om svaret inte går att tolka.
+     */
+    fun parseGuide(responseJson: String): Guide? = runCatching { json.decodeFromString<GuideResponse>(responseJson) }
+        .getOrNull()
+        ?.let { guide ->
+            Guide(
+                isin = guide.isin?.trim()?.takeIf { it.isNotEmpty() },
+                currency = guide.currency?.takeIf { it.isNotBlank() },
+                risk = guide.risk?.takeIf { it in 1..7 }
+            )
+        }
 
     /**
      * Daglig kurshistorik i [currency] (kräver `raw=true` för absolut NAV i stället för

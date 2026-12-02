@@ -1,12 +1,13 @@
 package se.kodhast.fonder.domain.usecase
 
 /**
- * När Fondsök frågar Avanza efter en börshandlad fond (issue #304, POR-11): bara när katalogen inte
- * har någon träff och sökordet är minst [MIN_QUERY_LENGTH] tecken – ett ISIN, en kortkod ("XNAS") eller
- * en del av ett namn. Ett kortare sökord ger för många och för slumpmässiga träffar för att vara värt
- * ett nätanrop. Ett ISIN skickas med versaler, så "ie00bmfkg444" hittar samma fond.
+ * När Fondsök frågar Avanza (issue #304, #327; NAV-3, POR-11): med valet Avanza alltid, med ett katalogval
+ * bara när katalogen inte har någon träff – och i båda fallen bara när sökordet är minst
+ * [MIN_QUERY_LENGTH] tecken – ett ISIN, en kortkod ("XNAS") eller en del av ett namn. Ett kortare sökord ger
+ * för många och för slumpmässiga träffar för att vara värt ett nätanrop. Ett ISIN skickas med versaler, så
+ * "ie00bmfkg444" hittar samma fond.
  */
-object EtfSearchRule {
+object AvanzaSearchRule {
 
     /** Kortaste sökord som skickas till källan. */
     const val MIN_QUERY_LENGTH = 3
@@ -18,7 +19,8 @@ object EtfSearchRule {
 
     /**
      * Sökordet som ska skickas till källan, eller null när ingen sökning ska göras: katalogen har
-     * träffar ([catalogHasHits]) eller [query] är kortare än [MIN_QUERY_LENGTH] efter trimning.
+     * träffar ([catalogHasHits]; alltid false med valet Avanza) eller [query] är kortare än
+     * [MIN_QUERY_LENGTH] efter trimning.
      */
     fun searchTerm(query: String, catalogHasHits: Boolean): String? {
         if (catalogHasHits) return null

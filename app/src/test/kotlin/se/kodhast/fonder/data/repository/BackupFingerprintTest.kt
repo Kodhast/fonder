@@ -6,6 +6,7 @@ import org.junit.Test
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.SuggestionCandidate
 import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionKind
@@ -94,6 +95,11 @@ class BackupFingerprintTest {
         assertNotEquals(
             BackupFingerprint.of(payload),
             BackupFingerprint.of(payload.copy(notificationsEnabled = !payload.notificationsEnabled))
+        )
+        // Valet Sök hos (issue #327) likaså.
+        assertNotEquals(
+            BackupFingerprint.of(payload),
+            BackupFingerprint.of(payload.copy(fundSearchChoice = FundSearchChoice.AllCompanies.encoded))
         )
     }
 

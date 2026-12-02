@@ -59,13 +59,13 @@ class AvanzaClientTest {
     }
 
     @Test
-    fun `instrumentSearchBody soker alla typer pa forsta sidan och escapar fragan`() {
+    fun `instrumentSearchBody soker fonder och ETF-er pa forsta sidan och escapar fragan`() {
         assertEquals(
-            """{"query":"IE00BMFKG444","searchFilter":{"types":[]},"pagination":{"from":0,"size":10}}""",
+            """{"query":"IE00BMFKG444","searchFilter":{"types":["FUND","EXCHANGE_TRADED_FUND"]},"pagination":{"from":0,"size":10}}""",
             AvanzaClient.instrumentSearchBody("IE00BMFKG444")
         )
         assertEquals(
-            """{"query":"a\"b","searchFilter":{"types":[]},"pagination":{"from":0,"size":10}}""",
+            """{"query":"a\"b","searchFilter":{"types":["FUND","EXCHANGE_TRADED_FUND"]},"pagination":{"from":0,"size":10}}""",
             AvanzaClient.instrumentSearchBody("a\"b")
         )
     }
