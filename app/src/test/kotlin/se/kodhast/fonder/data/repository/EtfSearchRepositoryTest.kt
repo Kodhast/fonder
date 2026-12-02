@@ -6,6 +6,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import java.io.IOException
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -101,6 +102,45 @@ class EtfSearchRepositoryTest {
         val hits = AvanzaEtfSearchRepository(Source(instrumentSearch = { throw IOException("nere") })).search("XNAS")
 
         assertTrue(hits.isEmpty())
+    }
+
+    @Test
+    fun `en träff vars detaljvy felar hoppas över, övriga visas`() = runTest {
+        val twoSek = """
+            {"hits":[
+                {"type":"EXCHANGE_TRADED_FUND","title":"Nordisk Teknik 100 UCITS ETF (NT100)","orderBookId":"9001","price":{"currency":"SEK"},"marketPlaceName":"Stockholmsbörsen"},
+                {"type":"EXCHANGE_TRADED_FUND","title":"Fjäll Räntor UCITS ETF (FJRA)","orderBookId":"9003","price":{"currency":"SEK"},"marketPlaceName":"Stockholmsbörsen"},
+                {"type":"EXCHANGE_TRADED_FUND","title":"Alpin Världsindex UCITS ETF (ALPW)","orderBookId":"77","price":{"currency":"EUR"},"marketPlaceName":"Xetra"}
+            ]}
+        """.trimIndent()
+        val fjallDetails = """
+            {"orderbookId":"9003","name":"Fjäll Räntor UCITS ETF","isin":"SE0000FJRA01",
+             "listing":{"shortName":"FJRA","currency":"SEK","marketPlaceName":"Stockholmsbörsen"},"type":"EXCHANGE_TRADED_FUND"}
+        """.trimIndent()
+        val source = Source(
+            instrumentSearch = { twoSek },
+            etf = { id -> if (id == "9001") throw IOException("nere") else fjallDetails }
+        )
+
+        val hits = AvanzaEtfSearchRepository(source).search("UCITS")
+
+        assertEquals(
+            listOf(
+                EtfSearchHit("9003", "Fjäll Räntor UCITS ETF", "SE0000FJRA01", "FJRA", "SEK", "Stockholmsbörsen"),
+                EtfSearchHit("77", "Alpin Världsindex UCITS ETF", null, "ALPW", "EUR", "Xetra")
+            ),
+            hits
+        )
+        assertEquals(listOf("9001", "9003"), source.etfCalls)
+    }
+
+    @Test
+    fun `avbrott i en träff släpps igenom och fälls inte till en tom lista`() = runTest {
+        val source = Source(instrumentSearch = { xnasHits }, etf = { throw CancellationException("avbruten") })
+
+        val thrown = runCatching { AvanzaEtfSearchRepository(source).search("XNAS") }.exceptionOrNull()
+
+        assertTrue(thrown is CancellationException)
     }
 
     @Test

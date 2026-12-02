@@ -47,7 +47,7 @@ fun FundSearchScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onPickFund: ((Fund) -> Unit)? = null,
-    viewModel: FundSearchViewModel = hiltViewModel()
+    viewModel: FundSearchViewModel = hiltViewModel<FundSearchViewModel, FundSearchViewModel.Factory> { it.create(picking = onPickFund != null) }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     FundSearchContent(

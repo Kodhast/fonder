@@ -113,13 +113,16 @@ object AvanzaEtfParser {
     fun selectSekListing(responseJson: String): EtfLookup {
         val listings = parseSearch(responseJson)
         if (listings.isEmpty()) return EtfLookup.NotFound
-        val sek = listings.firstOrNull { it.currency.equals(SEK, ignoreCase = true) }
+        val sek = sekListing(listings)
         return if (sek != null) {
             EtfLookup.Found(sek)
         } else {
             EtfLookup.OtherCurrencyOnly(name = listings.first().name, currencies = listings.map { it.currency }.distinct())
         }
     }
+
+    /** Den första noteringen i kronor bland [listings] (samma ETF på flera marknadsplatser), eller null. */
+    fun sekListing(listings: List<EtfListing>): EtfListing? = listings.firstOrNull { it.currency.equals(SEK, ignoreCase = true) }
 
     /** Detaljvyn för en ETF-notering, eller null om svaret inte är en ETF med ISIN och id. */
     fun parseDetails(responseJson: String): EtfDetails? {

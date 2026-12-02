@@ -3,8 +3,10 @@ package se.kodhast.fonder.ui.fondsok
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
@@ -126,8 +128,13 @@ sealed interface FundSearchEvent {
  * (`FundCompanyMatcher.matches`, borttagen) — den gissningen behövs inte längre.
  */
 @OptIn(FlowPreview::class)
-@HiltViewModel
-class FundSearchViewModel @Inject constructor(
+@HiltViewModel(assistedFactory = FundSearchViewModel.Factory::class)
+class FundSearchViewModel @AssistedInject constructor(
+    /**
+     * Skärmen är en väljare (HEM-10, ANA-13 – `onPickFund` i [FundSearchScreen]): väljaren tar bara fonder
+     * ur katalogen, så ingen ETF-sökning görs hos Avanza.
+     */
+    @Assisted private val picking: Boolean,
     private val fundPriceRepository: FundPriceRepository,
     private val transactionRepository: TransactionRepository,
     private val fundMetadataRepository: FundMetadataRepository,
@@ -188,12 +195,22 @@ class FundSearchViewModel @Inject constructor(
     private val etf = MutableStateFlow(EtfState())
 
     /**
+     * Det sökord som gäller just nu ([etfSearchTerm]), satt innan fördröjningen – se [searchEtfs]. Bara
+     * huvudtråden läser och skriver det.
+     */
+    private var currentEtfTerm: String? = null
+
+    /**
      * Sökordet som ska skickas till Avanza, eller null ([EtfSearchRule]): bara när katalogen är hämtad
      * utan fel och inte har någon träff på sökordet. Under laddning eller fel söks inget – då vet vi inte
      * om katalogen har fonden.
+     *
+     * Träffarna bedöms mot **hela** katalogen ([allFunds]), inte mot det valda fondbolagets lista: ett
+     * sökord som ger en fond hos ett annat bolag ger ingen ETF-sökning. Handelsbanken är förvalt, så att
+     * stänga av sökningen när ett bolag är valt hade stängt av den i grundläget.
      */
     private val etfSearchTerm: Flow<String?> =
-        combine(visibleFunds, query, catalogState) { funds, query, catalog ->
+        combine(allFunds, query, catalogState) { funds, query, catalog ->
             val catalogHasHits = catalog.loading || catalog.error != null || filterCatalog(funds, query).isNotEmpty()
             EtfSearchRule.searchTerm(query, catalogHasHits)
         }.distinctUntilChanged()
@@ -310,13 +327,20 @@ class FundSearchViewModel @Inject constructor(
      * risknivåerna hämtas efteråt, en i taget, så de aldrig håller tillbaka listan.
      */
     private fun searchEtfs() {
+        if (picking) return
         viewModelScope.launch {
             etfSearchTerm
-                .onEach { term -> if (term == null) etf.value = EtfState() }
+                .onEach { term ->
+                    currentEtfTerm = term
+                    if (term == null) etf.value = EtfState()
+                }
                 .debounce { term -> if (term == null) 0L else EtfSearchRule.DEBOUNCE_MILLIS }
                 .collectLatest { term ->
                     if (term == null) return@collectLatest
                     val hits = etfSearchRepository.search(term)
+                    // Sökordet kan ha bytts medan sökningen pågick: det nya når collectLatest först efter
+                    // fördröjningen, så utan kontrollen skrevs träffar för ett sökord som inte längre gäller.
+                    if (currentEtfTerm != term) return@collectLatest
                     etf.value = EtfState(term = term, hits = hits)
                     hits.filter { it.tradable }.forEach { hit ->
                         val level = etfSearchRepository.riskLevel(hit) ?: return@forEach
@@ -376,5 +400,11 @@ class FundSearchViewModel @Inject constructor(
             )
             addedThisSession.value = addedThisSession.value + isin
         }
+    }
+
+    /** Skapar ViewModeln för normalläget eller väljarläget (assisted injection, `hiltViewModel` med `creationCallback`). */
+    @AssistedFactory
+    interface Factory {
+        fun create(picking: Boolean): FundSearchViewModel
     }
 }

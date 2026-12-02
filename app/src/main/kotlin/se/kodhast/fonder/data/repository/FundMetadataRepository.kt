@@ -4,14 +4,15 @@ import android.util.Log
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.network.AvanzaEtfParser
 import se.kodhast.fonder.data.network.AvanzaFundListParser
 import se.kodhast.fonder.data.network.AvanzaFundListRequestBuilder
 import se.kodhast.fonder.data.network.AvanzaSource
+import se.kodhast.fonder.data.network.findSekEtfListing
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.entities.FundAlternativeIsinsCodec
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
@@ -410,15 +411,10 @@ class AvanzaFundMetadataRepository @Inject constructor(
      * krasch. Bara noteringen i kronor används, samma som för kurserna (`AvanzaPriceSource`).
      */
     private suspend fun findEtfByIsin(isin: String): FundMetadata? {
-        val facts = try {
-            val listing = (AvanzaEtfParser.selectSekListing(source.searchInstruments(isin)) as? AvanzaEtfParser.EtfLookup.Found)?.listing
-            listing?.let { AvanzaEtfParser.parseFundFacts(source.fetchEtfDetails(it.orderbookId), isin, it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Kunde inte hämta ETF-fakta för $isin", e)
-            null
-        } ?: return null
+        val listing = source.findSekEtfListing(isin) ?: return null
+        val facts = suspendRunCatching { AvanzaEtfParser.parseFundFacts(source.fetchEtfDetails(listing.orderbookId), isin, listing) }
+            .onFailure { Log.w(TAG, "Kunde inte hämta ETF-fakta för $isin", it) }
+            .getOrNull() ?: return null
         dao.upsert(facts.toEntityPreservingDerivedState())
         return dao.getByIsin(isin)?.toDomain()
     }

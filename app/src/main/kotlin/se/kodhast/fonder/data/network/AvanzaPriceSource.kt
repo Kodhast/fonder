@@ -3,7 +3,6 @@ package se.kodhast.fonder.data.network
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
-import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.IsinFundInfo
@@ -45,7 +44,7 @@ class AvanzaPriceSource @Inject constructor(
      */
     override suspend fun fetchHistory(isin: String, from: LocalDate, to: LocalDate): List<IsinPricePoint> {
         val orderbookId = AvanzaJsonParser.findByIsin(source.search(isin), isin)?.orderbookId
-            ?: sekEtfListing(isin)?.orderbookId
+            ?: source.findSekEtfListing(isin)?.orderbookId
             ?: return emptyList()
         return AvanzaJsonParser.parseChart(
             source.fetchChart(orderbookId, from, to),
@@ -55,26 +54,14 @@ class AvanzaPriceSource @Inject constructor(
 
     override suspend fun suggestIsin(fundName: String): String? = AvanzaJsonParser.bestMatch(source.search(fundName))?.isin
 
-    /** För en ETF är valutan noteringens (alltid kronor, se [sekEtfListing]) och typen [InstrumentType.ETF]. */
+    /** För en ETF är valutan noteringens (alltid kronor, se [findSekEtfListing]) och typen [InstrumentType.ETF]. */
     override suspend fun findFund(isin: String): IsinFundInfo? {
         val match = AvanzaJsonParser.findByIsin(source.search(isin), isin)
         if (match != null) {
             val currency = AvanzaJsonParser.parseCurrency(source.fetchGuide(match.orderbookId)) ?: "SEK"
             return IsinFundInfo(name = match.name, currency = currency)
         }
-        val etf = sekEtfListing(isin) ?: return null
+        val etf = source.findSekEtfListing(isin) ?: return null
         return IsinFundInfo(name = etf.name, currency = etf.currency, instrumentType = InstrumentType.ETF)
     }
-
-    /**
-     * ETF-noteringen i kronor för [isin], eller null om ETF:en saknas, bara är noterad i annan
-     * valuta eller om uppslaget felar. En sökning på ISIN ger bara träffar med exakt det ISIN:et
-     * (se [AvanzaEtfParser]), så `market-etf` behöver inte anropas för att bekräfta det — ett
-     * extra anrop som annars kunde fälla kurshämtningen.
-     */
-    private suspend fun sekEtfListing(isin: String): AvanzaEtfParser.EtfListing? = suspendRunCatching {
-        AvanzaEtfParser.selectSekListing(source.searchInstruments(isin))
-    }.getOrNull()
-        .let { it as? AvanzaEtfParser.EtfLookup.Found }
-        ?.listing
 }

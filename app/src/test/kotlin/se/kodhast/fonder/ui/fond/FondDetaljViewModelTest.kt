@@ -1251,6 +1251,57 @@ class FondDetaljViewModelTest {
     }
 
     @Test
+    fun `vanlig fond utan avgift i metadatan har ingen avgiftsrad`() = runTest(dispatcher) {
+        // Uppslaget misslyckades (offline utan cache): ingen metadata alls. Avgiftsraden hör bara till ETF:er.
+        setUpHolding()
+        metadataByIsin = emptyMap()
+        val vm = viewModel()
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.content.etf)
+        assertNull(vm.uiState.value.feeStatus)
+
+        // Inte heller när metadatan finns men saknar avgift.
+        metadataByIsin = mapOf("SE0004297927" to testFundMetadata("SE0004297927", totalFee = null, risk = 4))
+        val second = viewModel()
+        backgroundScope.launch { second.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals(4, second.uiState.value.riskLevel)
+        assertNull(second.uiState.value.feeStatus)
+    }
+
+    @Test
+    fun `ETF köpt före första kända kurs visar vinst och GAV men ingen procent sedan köp, utan krasch`() = runTest(dispatcher) {
+        // Issue #304, "Kan gå sönder" 3: köpet ligger före noteringens första kurs hos källan.
+        val today = LocalDate.now()
+        val firstKnown = today.minusDays(30)
+        funds.value = listOf(fund.copy(isin = etfIsin, instrumentType = InstrumentType.ETF))
+        val tx = Transaction(fundId = fund.fundId, type = TransactionType.KOP, epochDay = today.minusDays(60).toEpochDay(), shares = 10.0, pricePerShare = 100.0)
+        transactionsForFund.value = listOf(tx)
+        allTransactions.value = listOf(tx)
+        history.value = (0..30L).map { daysAgo -> price(fund, today.minusDays(daysAgo), 121.0 - daysAgo * 0.3) }
+        latestPricesFlow.value = mapOf(fund.fundId to price(fund, today, 121.0))
+
+        val vm = viewModel()
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        val content = vm.uiState.value.content
+        assertTrue(content.etf)
+        // Diagrammet börjar vid första kända kurs, inte vid köpet.
+        assertEquals(firstKnown.toEpochDay(), content.prices.minOf { it.epochDay })
+        val analysis = content.analysis!!
+        val sincePurchase = analysis.keyFigures.periodReturns.first { it.period == FundAnalysisCalc.Period.SEDAN_KOP }
+        // Ingen kurs på köpdagen: procenten "sedan köp" är otillräcklig data, aldrig mätt från en senare kurs …
+        assertNull(sincePurchase.fraction)
+        assertNull(analysis.keyFigures.cagr)
+        // … men vinsten mot anskaffningsvärdet och GAV räknas på köpkursen och dagens kurs.
+        assertEquals(10.0 * 121.0 - 1000.0, sincePurchase.amount!!, 1e-6)
+        assertEquals(0.21, analysis.keyFigures.gavFraction!!, 1e-9)
+        assertEquals(today.minusDays(60).toEpochDay(), content.firstPurchaseEpochDay)
+    }
+
+    @Test
     fun `avgift med komma sparas och visas med årskostnaden`() = runTest(dispatcher) {
         val vm = etfViewModel()
 

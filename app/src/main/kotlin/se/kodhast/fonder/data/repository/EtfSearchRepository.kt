@@ -3,7 +3,7 @@ package se.kodhast.fonder.data.repository
 import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.network.AvanzaEtfParser
 import se.kodhast.fonder.data.network.AvanzaSource
 import se.kodhast.fonder.domain.model.EtfSearchHit
@@ -36,43 +36,44 @@ class AvanzaEtfSearchRepository @Inject constructor(
     private val source: AvanzaSource
 ) : EtfSearchRepository {
 
-    override suspend fun search(query: String): List<EtfSearchHit> = guarded("ETF-sökningen för \"$query\"", emptyList()) {
-        // Samma ETF har en notering per marknadsplats, med samma namn: en träff per namn.
-        AvanzaEtfParser.parseSearch(source.searchInstruments(query))
+    override suspend fun search(query: String): List<EtfSearchHit> {
+        val response = suspendRunCatching { source.searchInstruments(query) }
+            .onFailure { Log.w(TAG, "Kunde inte hämta ETF-sökningen för \"$query\"", it) }
+            .getOrNull() ?: return emptyList()
+        // Samma ETF har en notering per marknadsplats, med samma namn: en träff per namn. Varje träff
+        // har sin egen felhantering – en detaljvy som inte går att hämta fäller bara den träffen.
+        return AvanzaEtfParser.parseSearch(response)
             .groupBy { it.name.lowercase() }
             .values
             .take(EtfSearchRepository.MAX_HITS)
-            .mapNotNull { listings -> toHit(listings) }
+            .mapNotNull { listings ->
+                suspendRunCatching { toHit(listings) }
+                    .onFailure { Log.w(TAG, "Kunde inte hämta ETF-träffen ${listings.first().orderbookId}", it) }
+                    .getOrNull()
+            }
     }
 
-    override suspend fun riskLevel(hit: EtfSearchHit): Int? = guarded("risknivån för ${hit.orderbookId}", null) {
-        val isin = hit.isin ?: return@guarded null
+    override suspend fun riskLevel(hit: EtfSearchHit): Int? {
+        val isin = hit.isin ?: return null
         val listing = AvanzaEtfParser.EtfListing(hit.orderbookId, hit.name, hit.shortName, hit.currency, hit.marketPlace)
-        AvanzaEtfParser.parseFundFacts(source.fetchEtfDetails(hit.orderbookId), isin, listing)?.risk
+        return suspendRunCatching { AvanzaEtfParser.parseFundFacts(source.fetchEtfDetails(hit.orderbookId), isin, listing)?.risk }
+            .onFailure { Log.w(TAG, "Kunde inte hämta risknivån för ${hit.orderbookId}", it) }
+            .getOrNull()
     }
 
     /**
      * Noteringen i kronor med sitt ISIN ur detaljvyn (söksvaret saknar ISIN), annars den första
      * noteringen utan ISIN. En notering i kronor vars detaljvy inte går att tolka hoppas över: utan
-     * ISIN kan den varken läggas till eller förklaras.
+     * ISIN kan den varken läggas till eller förklaras. Kastar om detaljvyn inte går att hämta.
      */
     private suspend fun toHit(listings: List<AvanzaEtfParser.EtfListing>): EtfSearchHit? {
-        val sek = listings.firstOrNull { it.currency.equals(AvanzaEtfParser.SEK, ignoreCase = true) }
+        val sek = AvanzaEtfParser.sekListing(listings)
         if (sek == null) {
             val first = listings.first()
             return EtfSearchHit(first.orderbookId, first.name, isin = null, first.shortName, first.currency, first.marketPlace)
         }
         val details = AvanzaEtfParser.parseDetails(source.fetchEtf(sek.orderbookId)) ?: return null
         return EtfSearchHit(sek.orderbookId, sek.name, details.isin, sek.shortName ?: details.shortName, sek.currency, sek.marketPlace ?: details.marketPlace)
-    }
-
-    private suspend fun <T> guarded(what: String, fallback: T, block: suspend () -> T): T = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "Kunde inte hämta $what", e)
-        fallback
     }
 
     private companion object {

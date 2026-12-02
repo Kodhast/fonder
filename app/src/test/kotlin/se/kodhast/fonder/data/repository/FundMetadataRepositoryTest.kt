@@ -872,6 +872,43 @@ class FundMetadataRepositoryTest {
     }
 
     @Test
+    fun `en cachad ETF-rad blir aldrig kandidat i offline-fragorna`() = runTest {
+        // Issue #304: ETF-raden ligger i samma cache som offline-frågorna läser. Den saknar avgift,
+        // 12-månadersavkastning och taggar, så den får aldrig föreslås som köpkandidat, billigare
+        // alternativ eller referensfond – inte ens på sin egen risknivå och som "indexfond".
+        transactionRepository.funds.value = listOf(etfFund)
+        repo(etfSource()).metadataFor(listOf(etfIsin))
+        val etfRow = dao.stored.getValue(etfIsin)
+        assertEquals(5, etfRow.risk)
+        assertTrue(etfRow.indexFund)
+        dao.stored["SE_FOND"] = fundMetadataEntity(
+            isin = "SE_FOND",
+            name = "Vanlig Fond",
+            availableAtHandelsbanken = true,
+            availabilityResolvedAtEpochDay = LocalDate.now().toEpochDay()
+        ).copy(
+            totalFee = 0.4,
+            risk = 5,
+            indexFund = true,
+            developmentOneYear = 0.1,
+            tagsJson = """[{"title":"Aktiefond","category":"TYPE"},{"title":"Global","category":"COMMON_REGION"}]"""
+        )
+        val fundPriceRepo = FakeFundPriceRepository()
+        val offline = repo(FailingAvanzaSource(), fundPriceRepo)
+
+        // Referensfondens frågor (IndexBenchmarkSelector) kräver fondtypstaggar.
+        assertEquals(listOf("SE_FOND"), offline.query(FundScreenQuery(fundType = listOf("Aktiefond"), region = listOf("Global"))).map { it.isin })
+        // Avgiftsjämförelsens kandidatfråga har alltid ett avgiftstak.
+        assertEquals(listOf("SE_FOND"), offline.query(FundScreenQuery(maxTotalFee = 1.0)).map { it.isin })
+        // Bytesplanens och bevakningens pool kräver avgift och 12-månadersavkastning.
+        for (indexOnly in listOf(false, true)) {
+            val search = offline.searchSwitchCandidates(level = 5, excludeIsins = emptySet(), indexOnly = indexOnly)
+            assertEquals(listOf("SE_FOND"), search.candidates.map { it.metadata.isin })
+        }
+        assertEquals("ingen köpbarhet prövades för ETF-raden", 0, fundPriceRepo.lookupIsinCallCount)
+    }
+
+    @Test
     fun `suggestCheaperAlternatives for en ETF ger null utan natanrop`() = runTest {
         transactionRepository.funds.value = listOf(etfFund)
         val source = etfSource()

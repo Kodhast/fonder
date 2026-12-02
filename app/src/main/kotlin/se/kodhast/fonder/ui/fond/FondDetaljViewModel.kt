@@ -167,8 +167,8 @@ data class FondDetaljUiState(
     /** Kontotypen är depå/AF (SET-4): bytesavsnittet säger att planen bara ges i ISK/KF, aldrig att den "inte föreslår något" (ANA-15). */
     val depa: Boolean = false,
     /**
-     * Avgiftsraden (POR-11, issue #304): okänd eller angiven av användaren när källan saknar avgift.
-     * Null = ingen rad – källan har avgiften ([ManualFee.Status.FromSource] visas aldrig), eller
+     * Avgiftsraden (POR-11, issue #304), bara för en ETF: okänd eller angiven av användaren när källan
+     * saknar avgift. Null = ingen rad – fonden är ingen ETF, källan har avgiften ([ManualFee.Status.FromSource] visas aldrig), eller
      * metadatan är inte uppslagen än, så en fond med känd avgift aldrig blinkar förbi som "okänd".
      */
     val feeStatus: ManualFee.Status? = null,
@@ -548,11 +548,14 @@ class FondDetaljViewModel @AssistedInject constructor(
     }
 
     /**
-     * Avgiftsraden (POR-11): bara när fonden är läst och dess metadata uppslagen – en fond utan ISIN har
-     * ingen metadata att vänta på. Källans avgift går före; då visas ingen rad.
+     * Avgiftsraden (POR-11): bara för en ETF ([InstrumentType.ETF]), och först när fonden är läst och dess
+     * metadata uppslagen – en fond utan ISIN har ingen metadata att vänta på. Källans avgift går före; då
+     * visas ingen rad. En vanlig fond får aldrig raden, inte heller när uppslaget misslyckades (offline
+     * utan cache) och avgiften därför saknas.
      */
     private fun feeStatus(state: FondDetaljUiState, plan: PlanInput): ManualFee.Status? {
         val content = state.fund.valueOrNull() ?: return null
+        if (!content.etf) return null
         val isin = content.isin
         if (isin != null && isin !in plan.metadataLookedUp) return null
         val status = ManualFee.status(isin?.let { plan.metadataByIsin[it]?.totalFee }, content.manualFeePercent, content.holdingValue)
