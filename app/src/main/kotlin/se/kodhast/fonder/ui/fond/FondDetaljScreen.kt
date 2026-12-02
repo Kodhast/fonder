@@ -356,8 +356,9 @@ private fun AdviceSection(
         is FundAdvice.Fee -> advice.alternative.candidate.isin
         else -> null
     }
-    val onWhyToggle = {
-        whyExpanded = !whyExpanded
+    val onWhyToggle = { whyExpanded = !whyExpanded }
+    // Diagrammet hämtas när "Varför?" fälls ut – och igen om rådet byts medan det står utfällt (ANA-11).
+    LaunchedEffect(whyExpanded, adviceIsin) {
         if (whyExpanded) adviceIsin?.let(onSuggestionExpand)
     }
     val details: @Composable ColumnScope.() -> Unit = {
@@ -466,7 +467,7 @@ private fun noAdviceBody(reason: NoAdviceReason, state: FondDetaljUiState): Stri
  */
 private fun FondDetaljUiState.switchNote(): NoAdviceReason? = when {
     depa -> NoAdviceReason.DEPA
-    content.analysis == null -> NoAdviceReason.NOT_A_HOLDING
+    !ownsFund -> NoAdviceReason.NOT_A_HOLDING
     switchPlan.isEmpty() && feeComparison == null -> null
     switchPlan.isEmpty() && dismissedPlanCount == 0 -> NoAdviceReason.PLAN_NONE
     else -> null
@@ -520,10 +521,13 @@ private fun SwitchDetails(
 
             else -> Unit
         }
-        SwitchMessage(stringResource(R.string.switch_section_explain))
-
         val adviceSuggestion = (advice as? FundAdvice.Plan)?.suggestion
         val otherPlanRows = state.switchPlan.filter { it != adviceSuggestion }
+        val otherAlternatives = (state.feeComparison as? FeeComparisonUiState.Found)?.alternatives.orEmpty()
+            .filter { it != (advice as? FundAdvice.Fee)?.alternative }
+        // "Förslagen nedan …" bara när det står förslag nedan.
+        if (otherPlanRows.isNotEmpty() || otherAlternatives.isNotEmpty()) SwitchMessage(stringResource(R.string.switch_section_explain))
+
         if (otherPlanRows.isNotEmpty()) {
             SwitchGroupLabel(stringResource(R.string.switch_plan_title))
             otherPlanRows.forEach { suggestion ->

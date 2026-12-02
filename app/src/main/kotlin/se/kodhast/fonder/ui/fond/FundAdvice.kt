@@ -1,6 +1,7 @@
 package se.kodhast.fonder.ui.fond
 
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
+import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 
 /**
@@ -57,7 +58,7 @@ enum class NoAdviceReason {
  * före ett billigare alternativ, och bara förslag som väntar – ett sålt (BYT-1) eller kvitterat (SET-5) har
  * användaren redan följt. "Behåll" bara när jämförelsen gett [FeeComparisonUiState.NoCheaperAlternative] och
  * planen inte nämner fonden, inte ens med ett överhoppat byte – aldrig i depå/AF, där planen inte ges, och bara för
- * en fond man äger.
+ * en fond man äger och aldrig när fondens status är en säljsignal (ANA-3).
  */
 fun FondDetaljUiState.fundAdvice(): FundAdvice {
     val etfWithoutPlan = content.etf && switchPlan.isEmpty()
@@ -78,12 +79,14 @@ fun FondDetaljUiState.fundAdvice(): FundAdvice {
 
         feeRow != null -> FundAdvice.Fee(feeRow, recordedFeeSwitches[feeRow.candidate.isin])
 
-        feeComparison == FeeComparisonUiState.NoCheaperAlternative && switchPlan.isEmpty() && dismissedCount == 0 && !depa && content.analysis != null ->
+        // Aldrig "Behåll" ovanför en säljsignal (ANA-3): då säger kortet bara att planen inte föreslår något.
+        feeComparison == FeeComparisonUiState.NoCheaperAlternative && switchPlan.isEmpty() && dismissedCount == 0 && !depa &&
+            content.analysis.let { it != null && it.status != FundAnalysisCalc.SignalLevel.ROD } ->
             FundAdvice.Keep
 
         depa -> FundAdvice.None(NoAdviceReason.DEPA)
 
-        content.analysis == null -> FundAdvice.None(NoAdviceReason.NOT_A_HOLDING)
+        !ownsFund -> FundAdvice.None(NoAdviceReason.NOT_A_HOLDING)
 
         switchPlan.isNotEmpty() || alternatives.isNotEmpty() -> FundAdvice.None(NoAdviceReason.FOLLOWED)
 
@@ -99,3 +102,10 @@ fun FondDetaljUiState.fundAdvice(): FundAdvice {
         else -> FundAdvice.None(NoAdviceReason.PLAN_NONE)
     }
 }
+
+/**
+ * Äger användaren fonden? Analysen saknas också för ett innehav vars historik är för kort eller som saknar kurs,
+ * så ägandet avgörs av det kvarvarande nettoinvesterade beloppet – annars hade "Bytesförslag ges bara för fonder du
+ * äger." stått direkt under "Ditt innehav".
+ */
+internal val FondDetaljUiState.ownsFund: Boolean get() = content.analysis != null || content.netInvested != null

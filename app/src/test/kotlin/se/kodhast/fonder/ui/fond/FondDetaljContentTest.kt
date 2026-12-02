@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -376,6 +378,29 @@ class FondDetaljContentTest {
     }
 
     @Test
+    fun `Varför läses som Hopfälld och Utfälld (UI-3)`() {
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = whyContent) } }
+        val why = hasText("Varför?")
+        composeRule.onNode(hasStateDescription("Hopfälld") and hasAnyDescendant(why), useUnmergedTree = true).performClick()
+        composeRule.onNode(hasStateDescription("Utfälld") and hasAnyDescendant(why), useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `förklaringen av förslagen står bara när det finns förslag under den`() {
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = feeContent) } }
+        composeRule.onNodeWithText("Varför?").performClick()
+        composeRule.onNodeWithText("Förslagen nedan kommer från din riskprofil", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `behåll aldrig ovanför en säljsignal (ANA-3)`() {
+        val red = keepContent.copy(fund = DetailUiState.Content(content.content.copy(analysis = testAnalysis(status = FundAnalysisCalc.SignalLevel.ROD))))
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = red) } }
+        composeRule.onNodeWithText("Behåll fonden").assertDoesNotExist()
+        composeRule.onNodeWithText("Inget råd för den här fonden just nu").assertExists()
+    }
+
+    @Test
     @Config(qualifiers = "w390dp-h1800dp-xxhdpi")
     fun `skärmdump av Fonddetalj med Varför utfällt`() = composeRule.captureLightAndDark(
         "FondDetalj_why",
@@ -417,6 +442,20 @@ class FondDetaljContentTest {
         composeRule.onNodeWithText("Skatt per ${MoneyFormat.krWhole(10_000.0)} som byts").assertExists()
         composeRule.onNodeWithText("ca ${MoneyFormat.krWhole(-tax.taxPerExampleAmount)}").assertExists()
         composeRule.onNodeWithText("Riskprofilens bytesplan föreslår inget", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `depa med ett billigare alternativ visar rådet och skatten under Varför (ANA-15)`() {
+        val state = depaContent.copy(
+            feeComparison = FeeComparisonUiState.Found(persistentListOf(cheaper)),
+            recordedFeeSwitches = persistentMapOf("SE0000000003" to RecordedFeeSwitch(recordId = 7, followed = false))
+        )
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = state) } }
+        composeRule.onNodeWithText("Byt till Global Index Billig").assertIsDisplayed()
+        composeRule.onNodeWithText("Skatt om du byter allt").assertDoesNotExist()
+        composeRule.onNodeWithText("Varför?").performClick()
+        composeRule.onNodeWithText("Skatt om du byter allt").assertExists()
+        composeRule.onNodeWithText("vinst ${MoneyFormat.krWhole(15_500.0)} × 30 %").assertExists()
     }
 
     @Test

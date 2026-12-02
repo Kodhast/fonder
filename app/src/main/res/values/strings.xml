@@ -287,7 +287,6 @@
     <string name="fond_advice_none_title">Inget råd för den här fonden just nu</string>
     <string name="fond_advice_none_followed">Du har redan följt rådet för den här fonden.</string>
     <!-- Bytesbeslut på fondkortet (ANA-10/ANA-11, issue #85) -->
-    <string name="switch_section_title">Ska du byta?</string>
     <string name="switch_section_explain">Förslagen nedan kommer från din riskprofil (bytesplanen) och från avgiftsjämförelsen. Fäll ut ett förslag för att se motivering och kursjämförelse. Appen genomför aldrig ett byte åt dig.</string>
     <string name="switch_none_plan_body">Riskprofilens bytesplan föreslår inget byte för den här fonden just nu — den ges bara i ISK/KF och när någon risknivå avviker tillräckligt från din målfördelning.</string>
     <!-- Skatt på ett byte i depå/AF (ANA-15, issue #199) -->

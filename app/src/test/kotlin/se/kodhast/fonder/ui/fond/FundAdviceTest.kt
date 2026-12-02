@@ -5,6 +5,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
+import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.testing.testAnalysis
 import se.kodhast.fonder.testing.testFundMetadata
@@ -88,15 +89,31 @@ class FundAdviceTest {
         // En fond man inte äger kan man inte behålla.
         assertEquals(
             FundAdvice.None(NoAdviceReason.NOT_A_HOLDING),
-            state(detail = holding.copy(analysis = null), fee = FeeComparisonUiState.NoCheaperAlternative).fundAdvice()
+            state(detail = holding.copy(analysis = null, netInvested = null), fee = FeeComparisonUiState.NoCheaperAlternative).fundAdvice()
         )
+        // Aldrig "Behåll" ovanför en säljsignal (ANA-3).
+        assertEquals(
+            FundAdvice.None(NoAdviceReason.PLAN_NONE),
+            state(detail = holding.copy(analysis = testAnalysis(status = FundAnalysisCalc.SignalLevel.ROD)), fee = FeeComparisonUiState.NoCheaperAlternative).fundAdvice()
+        )
+        assertEquals(
+            FundAdvice.Keep,
+            state(detail = holding.copy(analysis = testAnalysis(status = FundAnalysisCalc.SignalLevel.GUL)), fee = FeeComparisonUiState.NoCheaperAlternative).fundAdvice()
+        )
+    }
+
+    @Test
+    fun `ett innehav utan analys ar fortfarande ett innehav`() {
+        // Kort historik eller ingen kurs: analysen saknas men fonden ägs – aldrig "ges bara för fonder du äger".
+        assertEquals(FundAdvice.Hidden, state(detail = holding.copy(analysis = null)).fundAdvice())
+        assertEquals(FundAdvice.Plan(plan(0), true, 1, 1), state(detail = holding.copy(analysis = null), planRows = listOf(plan(0))).fundAdvice())
     }
 
     @Test
     fun `utan forslag sags skalet`() {
         assertEquals(FundAdvice.None(NoAdviceReason.FEE_LOADING), state(fee = FeeComparisonUiState.Loading).fundAdvice())
         assertEquals(FundAdvice.None(NoAdviceReason.FEE_UNAVAILABLE), state(fee = FeeComparisonUiState.Unavailable).fundAdvice())
-        assertEquals(FundAdvice.None(NoAdviceReason.NOT_A_HOLDING), state(detail = holding.copy(analysis = null)).fundAdvice())
+        assertEquals(FundAdvice.None(NoAdviceReason.NOT_A_HOLDING), state(detail = holding.copy(analysis = null, netInvested = null)).fundAdvice())
         assertEquals(
             FundAdvice.None(NoAdviceReason.FOLLOWED),
             state(planRows = listOf(plan(0, followed = true)), fee = FeeComparisonUiState.NoCheaperAlternative).fundAdvice()
