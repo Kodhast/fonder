@@ -21,13 +21,13 @@ import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.Transaction
 
 /**
- * En fond i målportföljen som finns i appen (SET-11), med sin [position] till [NewMoneyCalc] – värdet
+ * En fond i målportföljen som finns i appen (SET-12), med sin [position] till [NewMoneyCalc] – värdet
  * ur innehavet och, för en ETF, senaste kursen.
  */
 data class TargetMember(val fund: Fund, val targetWeight: Double, val position: NewMoneyCalc.Position)
 
 /**
- * Målportföljen mot portföljen som den ser ut i cachen (SET-11, HEM-18, ANA-16) – **ett** ställe som
+ * Målportföljen mot portföljen som den ser ut i cachen (SET-12, HEM-18, ANA-16) – **ett** ställe som
  * bygger [NewMoneyCalc.Position]erna, så att Målportfölj, Nya pengar och Beslut aldrig räknar på olika
  * underlag.
  *

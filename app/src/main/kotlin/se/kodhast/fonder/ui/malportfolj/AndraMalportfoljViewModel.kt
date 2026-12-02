@@ -55,7 +55,7 @@ internal const val TARGET_WEIGHTS = "weights"
 /** Hur många siffror ett procentfält tar (100 är störst). */
 private const val PERCENT_MAX_DIGITS = 3
 
-/** Valideringen: andelarna ska bli exakt 100 % tillsammans, med minst en fond (SET-11). En gång för ViewModel:n och testerna. */
+/** Valideringen: andelarna ska bli exakt 100 % tillsammans, med minst en fond (SET-12). En gång för ViewModel:n och testerna. */
 internal val targetPortfolioValidator = Validator<TargetPortfolioForm> { form ->
     if (form.toTargetPortfolio().isValid) emptyMap() else mapOf(TARGET_WEIGHTS to R.string.malportfolj_sum_error)
 }
@@ -102,7 +102,7 @@ sealed interface AndraMalportfoljEvent {
 }
 
 /**
- * **Ändra målportfölj** (SET-11): en rad per fond med andelen i hela procent, Spara bara när summan är
+ * **Ändra målportfölj** (SET-12): en rad per fond med andelen i hela procent, Spara bara när summan är
  * exakt 100 %, och "Ta bort" för hela målet. Första gången förifylls raderna med innehaven, utan andelar.
  * Bara fonder som finns i appen kan läggas till. Formuläret är android-ui:s [EditorState] med
  * [EditorLoader], som Riskprofilen.

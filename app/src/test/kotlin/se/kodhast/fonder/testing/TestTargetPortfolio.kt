@@ -15,7 +15,7 @@ import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
 
 /**
- * En riktig [TargetPortfolioSource] på fakes – målportföljen (SET-11) som Målportfölj, Nya pengar och
+ * En riktig [TargetPortfolioSource] på fakes – målportföljen (SET-12) som Målportfölj, Nya pengar och
  * Beslut läser, delad så att varje test inte bygger den själv (skill testing-strategy → DRY i tester).
  */
 fun testTargetPortfolioSource(

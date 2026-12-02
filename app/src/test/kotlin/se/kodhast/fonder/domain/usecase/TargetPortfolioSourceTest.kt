@@ -20,7 +20,7 @@ import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 
 /**
- * Målportföljen mot portföljen (SET-11, HEM-18, ANA-16): positionerna byggs på ett ställe, en borttagen
+ * Målportföljen mot portföljen (SET-12, HEM-18, ANA-16): positionerna byggs på ett ställe, en borttagen
  * fond och innehav utanför målet räknas inte, en saknad kurs räknas aldrig som noll, och Besluts råd
  * (NAV-9) pekar ut fonden längst under målet. Mockupens påhittade portfölj ([TestTargetPortfolio]).
  */

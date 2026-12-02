@@ -28,7 +28,7 @@ import se.kodhast.ui.common.EditorState
 import se.kodhast.ui.testing.runEditScreenContract
 
 /**
- * Ändra målportfölj (SET-11) på redigeringsramen i JVM med Robolectric: ramens kontrakt (Spara först när
+ * Ändra målportfölj (SET-12) på redigeringsramen i JVM med Robolectric: ramens kontrakt (Spara först när
  * ändrat och 100 %, "Släng ändringar?", sparfel, tillbaka efter sparning), summan och vad som saknas,
  * fondväljaren, Ta bort och skärmdumpar ljust + mörkt. Mockupens påhittade fonder.
  */

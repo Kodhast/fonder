@@ -24,7 +24,7 @@ import se.kodhast.ui.common.DetailUiState
 import se.kodhast.ui.testing.runDetailScreenContract
 
 /**
- * Målportfölj (SET-11, HEM-18) på detaljramen i JVM med Robolectric: ramens kontrakt, Ändra och
+ * Målportfölj (SET-12, HEM-18) på detaljramen i JVM med Robolectric: ramens kontrakt, Ändra och
  * "Räkna på nya pengar", stapelns uppläsning, tomt läge, borttagen fond, innehav utanför målet och
  * skärmdumpar ljust + mörkt. Mockupens påhittade portfölj.
  */

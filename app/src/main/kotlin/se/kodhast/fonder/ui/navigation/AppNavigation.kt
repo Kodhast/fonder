@@ -71,6 +71,8 @@ import se.kodhast.ui.navigation.AppNavHost
 @Composable
 fun AppNavigation(
     modifier: Modifier = Modifier,
+    openBeslut: Boolean = false,
+    onOpenBeslutHandle: () -> Unit = {},
     workerStatusViewModel: WorkerStatusViewModel = hiltViewModel(),
     decisionBadgeViewModel: DecisionBadgeViewModel = hiltViewModel(),
     accountViewModel: AccountViewModel = hiltViewModel()
@@ -90,6 +92,7 @@ fun AppNavigation(
     val backStack = rememberAppBackStack()
     val tabOwner = checkNotNull(LocalViewModelStoreOwner.current) { "AppNavigation kräver en ViewModelStoreOwner" }
     val entries = remember(backStack, tabOwner) { fonderEntries(backStack, scrollSettingsToBackup, fundPick, tabOwner) }
+    OpenBeslutEffect(openBeslut, backStack, onOpenBeslutHandle)
 
     val context = LocalContext.current
     FonderNavHost(
@@ -142,6 +145,21 @@ fun FonderAccountMenu(
         online = online,
         onOpenGallery = if (showGallery) ({ backStack.push(ComponentGalleryKey) }) else null
     )
+}
+
+/**
+ * Ett tryck på notisen om väntande beslut (issue #311): fliken Beslut väljs och begäran kvitteras —
+ * händelsen ligger som fält i tillståndet ([se.kodhast.fonder.ui.MainViewModel.openBeslutRequested]).
+ */
+@Composable
+internal fun OpenBeslutEffect(openBeslut: Boolean, backStack: AppBackStack, onHandle: () -> Unit) {
+    val currentOnHandle by rememberUpdatedState(onHandle)
+    LaunchedEffect(openBeslut, backStack) {
+        if (openBeslut) {
+            backStack.select(BeslutKey)
+            currentOnHandle()
+        }
+    }
 }
 
 /** Kontot som avatarmenyn visar: namn, e-post och profilbilden (NAV-7). */
@@ -329,7 +347,7 @@ fun fonderEntries(
     entry<RiskProfileKey> { key ->
         RiskProfilScreen(onClose = { backStack.popIfTop(key) })
     }
-    // Målportfölj (SET-11, HEM-18) och kalkylatorn för nya pengar (ANA-16).
+    // Målportfölj (SET-12, HEM-18) och kalkylatorn för nya pengar (ANA-16).
     entry<TargetPortfolioKey> { key ->
         MalportfoljScreen(
             onBack = { backStack.popIfTop(key) },

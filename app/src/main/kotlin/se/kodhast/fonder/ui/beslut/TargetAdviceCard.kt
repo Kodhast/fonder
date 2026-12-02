@@ -16,7 +16,7 @@ import se.kodhast.ui.components.SectionCard
 import se.kodhast.ui.theme.AppTheme
 
 /**
- * Besluts kort **Mot målportföljen** (NAV-9, SET-11): vilken fond nästa insättning ska till – den som
+ * Besluts kort **Mot målportföljen** (NAV-9, SET-12): vilken fond nästa insättning ska till – den som
  * ligger längst under målet – att inget behöver säljas, avvikelsen per fond i kronor och vägarna till
  * Nya pengar (ANA-16) och Målportfölj (HEM-18). Ligger ingen under målet säger kortet att portföljen
  * ligger på målet; saknas en kurs säger det vilken.

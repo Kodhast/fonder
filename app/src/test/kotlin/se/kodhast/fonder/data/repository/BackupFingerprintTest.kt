@@ -90,6 +90,11 @@ class BackupFingerprintTest {
     @Test
     fun `en andrad installning i kontraktet ger ett annat fingeravtryck`() {
         assertNotEquals(BackupFingerprint.of(payload), BackupFingerprint.of(payload.copy(themeMode = ThemeMode.LIGHT)))
+        // Notisvalet (issue #311) är användarens val och räknas som de andra inställningarna.
+        assertNotEquals(
+            BackupFingerprint.of(payload),
+            BackupFingerprint.of(payload.copy(notificationsEnabled = !payload.notificationsEnabled))
+        )
     }
 
     @Test

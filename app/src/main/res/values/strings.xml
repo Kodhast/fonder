@@ -432,6 +432,26 @@
     <string name="settings_switch_watch_ttl_body">Hur många dagar ett pågående byte bevakas efter säljdagen. Så länge räknas likviden som pengar på väg i bytesplanen. Sedan stängs bytet som utgånget.</string>
     <string name="settings_switch_watch_ttl_note">Väljer du en kortare tid stängs öppna byten som är äldre än så. Ett stängt byte öppnas inte igen.</string>
     <string name="format_settings_switch_watch_ttl_option">%1$d</string>
+    <!-- Notiser om väntande beslut (issue #311) — inga fondnamn eller belopp, notisen syns på låsskärmen. -->
+    <string name="settings_notifications_title">Notiser</string>
+    <string name="settings_notifications_body">Få en notis när något ska göras. Högst en per dag.</string>
+    <string name="settings_notifications_blocked">Tillåt notiser för Fonder i telefonens inställningar.</string>
+    <string name="notice_channel_name">Beslut</string>
+    <string name="notice_new_proposals_title">Nytt förslag i Fonder</string>
+    <plurals name="format_notice_new_proposals_text">
+        <item quantity="one">%1$d beslut väntar.</item>
+        <item quantity="other">%1$d beslut väntar.</item>
+    </plurals>
+    <string name="notice_sold_waiting_title">Pengar väntar på köp</string>
+    <plurals name="format_notice_sold_waiting_text">
+        <item quantity="one">Du sålde för %1$d dag sedan. Välj köpfond.</item>
+        <item quantity="other">Du sålde för %1$d dagar sedan. Välj köpfond.</item>
+    </plurals>
+    <string name="notice_watch_expiring_title">Bevakningen går snart ut</string>
+    <plurals name="format_notice_watch_expiring_text">
+        <item quantity="one">%1$d dag kvar att välja köpfond.</item>
+        <item quantity="other">%1$d dagar kvar att välja köpfond.</item>
+    </plurals>
     <string name="settings_account_type_body" formatted="false">Styr om Beslut föreslår en bytesplan mot din riskprofil. I depå/AF kostar ett fondbyte 30 % skatt på vinsten, en kostnad ingen signal appen har kan motivera — därför ges inga bytesförslag där.</string>
     <string name="account_type_isk_kf">ISK/KF</string>
     <string name="account_type_depa_af">Depå/AF</string>
@@ -774,7 +794,7 @@
         <item quantity="other">%1$d sålda, väntar på köp</item>
     </plurals>
 
-    <!-- Målportfölj och nya pengar (SET-11, HEM-18, ANA-16, issue #306) -->
+    <!-- Målportfölj och nya pengar (SET-12, HEM-18, ANA-16, issue #306) -->
     <string name="malportfolj_title">Målportfölj</string>
     <string name="malportfolj_change">Ändra</string>
     <string name="malportfolj_card_title">Mål mot nuläge</string>

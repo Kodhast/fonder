@@ -206,7 +206,7 @@ private fun ColumnScope.BeslutBody(
         .filterIsInstance<SwitchRow.Suggested>()
         .filter { it.cheaper == null && !it.suggestion.followed }
         .minOfOrNull { it.suggestion.planIndex }
-    // Med en målportfölj (SET-11) ersätter rådet mot målet riskkortet och bytesförslagen (NAV-9).
+    // Med en målportfölj (SET-12) ersätter rådet mot målet riskkortet och bytesförslagen (NAV-9).
     val advice = state.decisions.targetAdvice
     if (advice != null) {
         TargetAdviceCard(advice, onOpenNewMoney = onOpenNewMoney, onOpenTargetPortfolio = onOpenTargetPortfolio)

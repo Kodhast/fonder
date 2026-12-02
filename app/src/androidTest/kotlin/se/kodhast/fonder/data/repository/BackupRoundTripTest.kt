@@ -36,6 +36,7 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.AccountType
+import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.PrimaryGoal
@@ -236,6 +237,8 @@ class BackupRoundTripTest {
         // Målportföljen per fond (issue #306) — ett val. Den tredje vikten pekar på en fond som inte
         // finns i appen (borttagen) och ska ändå följa med som användaren sparade den.
         preferences.setTargetPortfolio(TARGET)
+        // Notisvalet (issue #311) — ett val, och på, så det skiljer sig från defaulten.
+        preferences.setNotificationsEnabled(true)
     }
 
     @Test
@@ -250,6 +253,9 @@ class BackupRoundTripTest {
         assertTrue(db.suggestionRecordDao().getAll().isEmpty())
         assertTrue(db.switchWatchDao().getAll().isEmpty())
         assertTrue(db.suggestionDismissalDao().getAll().isEmpty())
+        // SET-1 rör inte inställningarna — slå av notiserna för hand, så det är återställningen
+        // som bevisas sätta tillbaka valet och inte bara ett värde som aldrig ändrades.
+        preferences.setNotificationsEnabled(false)
 
         val summary = backup.restore(json).getOrThrow()
 
@@ -360,6 +366,7 @@ class BackupRoundTripTest {
         assertEquals(ThemeMode.DARK, preferences.themeMode.first())
         assertEquals("SE0011527613", preferences.chosenBenchmarkIsin.first())
         assertEquals(60L, preferences.switchWatchTtlDays.first())
+        assertTrue(preferences.notificationsEnabled.first())
         val target = preferences.targetPortfolio.first()
         assertEquals(TARGET, target)
         assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })
@@ -446,6 +453,36 @@ class BackupRoundTripTest {
 
         assertNull(preferences.switchWatchTtlDaysSetting.first())
         assertEquals(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS, preferences.switchWatchTtlDays.first())
+    }
+
+    @Test
+    fun en_fil_utan_notisval_ger_notiser_av() = runTest {
+        // En fil från före issue #311 saknar valet: samma formatversion, och återställningen ersätter
+        // (SET-6) — ett "på" gjort efter att filen skrevs får inte överleva.
+        seed()
+        val utanVal = backup.export().getOrThrow().replace(Regex(",\\s*\"notificationsEnabled\": (true|false)"), "")
+        assertFalse(utanVal.contains("notificationsEnabled"))
+        preferences.setNotificationsEnabled(true)
+
+        backup.restore(utanVal).getOrThrow()
+
+        assertFalse(preferences.notificationsEnabled.first())
+    }
+
+    @Test
+    fun notisloggen_ingar_inte_i_filen_och_rors_inte_av_en_aterstallning() = runTest {
+        // Driftstatus (issue #311): vad den här enheten redan aviserat följer inte med filen, och en
+        // återställning på samma telefon ska inte få samma sak aviserad en gång till.
+        seed()
+        val log = DecisionNoticeLog(lastNoticeEpochDay = 20_400L, notifiedKeys = setOf("syntetisk-nyckel"))
+        preferences.setDecisionNoticeLog(log)
+        val json = backup.export().getOrThrow()
+        assertFalse(json.contains("syntetisk-nyckel"))
+        assertFalse(json.contains("decisionNotice"))
+
+        backup.restore(json).getOrThrow()
+
+        assertEquals(log, preferences.decisionNoticeLog.first())
     }
 
     @Test

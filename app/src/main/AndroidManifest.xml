@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Om nätet når internet: pluppen på avataren (NAV-7). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Notiser om väntande beslut (issue #311): frågas först när reglaget i Inställningar slås på. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Androids inbyggda Auto Backup (Google-kontots molnlagring) ligger kvar som komplement
          till appens egen backup (TP-7: lokal fil och Drive, NFR-1): den täcker en förlorad eller

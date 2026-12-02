@@ -111,7 +111,7 @@ class PendingDecisionsSourceTest {
 
     @Test
     fun `med en malportfolj toms forslagen och radet raknas inte men en oppen bevakning star kvar`() = runTest(dispatcher) {
-        // SET-11, NAV-9 (fråga 1 = a): planen, ett billigare alternativ och ett avstått byte – och ett sålt byte.
+        // SET-12, NAV-9 (fråga 1 = a): planen, ett billigare alternativ och ett avstått byte – och ett sålt byte.
         records.records.value = listOf(record(1, 0), record(2, 1), feeRecord(3))
         dismissals.dismiss("SE_SALJ_2", "SE_KOP_2", SuggestionKind.RISK_PLAN, LocalDate.now())
         watches.start(

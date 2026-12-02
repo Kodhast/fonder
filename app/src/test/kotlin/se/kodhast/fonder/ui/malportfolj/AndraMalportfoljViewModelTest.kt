@@ -29,7 +29,7 @@ import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 
 /**
- * Ändra målportfölj (SET-11): förifyllt med innehaven första gången, Spara bara när summan är 100 %,
+ * Ändra målportfölj (SET-12): förifyllt med innehaven första gången, Spara bara när summan är 100 %,
  * rader med 0 tas bort vid Spara, bara fonder i appen kan läggas till och hela målet kan tas bort.
  */
 @OptIn(ExperimentalCoroutinesApi::class)

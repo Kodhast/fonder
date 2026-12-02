@@ -115,13 +115,13 @@ data object ImportOrdersKey : AppKey
 data object RiskProfileKey : AppKey
 
 /**
- * Målportfölj — mål mot nuläge per fond (SET-11, HEM-18), från Inställningar och Beslut, på android-ui:s
+ * Målportfölj — mål mot nuläge per fond (SET-12, HEM-18), från Inställningar och Beslut, på android-ui:s
  * detaljram med egen topprad.
  */
 @Serializable
 data object TargetPortfolioKey : AppKey
 
-/** Ändra målportfölj — vikterna per fond (SET-11), på android-ui:s `EntityEditScreen` (UI-15). */
+/** Ändra målportfölj — vikterna per fond (SET-12), på android-ui:s `EntityEditScreen` (UI-15). */
 @Serializable
 data object EditTargetPortfolioKey : AppKey
 

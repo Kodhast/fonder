@@ -98,6 +98,7 @@ class LocalBackupRepository @Inject constructor(
         chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
         switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
         targetPortfolio = preferences.targetPortfolio.first()
+        notificationsEnabled = preferences.notificationsEnabled.first()
     )
 
     /**
@@ -122,6 +123,7 @@ class LocalBackupRepository @Inject constructor(
         preferences.chosenBenchmarkIsin.map { },
         preferences.switchWatchTtlDaysSetting.map { },
         preferences.targetPortfolio.map { }
+        preferences.notificationsEnabled.map { }
     )
 
     /**
@@ -191,6 +193,10 @@ class LocalBackupRepository @Inject constructor(
                 ?.takeIf { it.isValid }
                 ?.let { preferences.setTargetPortfolio(it) }
                 ?: preferences.clearTargetPortfolio()
+            // Alltid skrivet, som temat: en fil utan valet läses som "av" (default i
+            // BackupPayload), och ett val gjort efter att filen skrevs överlever inte (SET-6).
+            // Loggen över redan visade notiser är den här enhetens driftstatus och rörs inte.
+            preferences.setNotificationsEnabled(payload.notificationsEnabled)
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()

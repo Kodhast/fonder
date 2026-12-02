@@ -47,7 +47,8 @@ inspelade förslag (`SuggestionRecord`, inkl. `followed`, `switchValueKr`, `batc
 `kind`, `navEpochDay` och de inbäddade köpkandidaterna `candidates`, #239), pågående och avslutade byten (`switchWatches`, ANA-12, #114), avstådda bytesförslag
 (`suggestionDismissals`, HEM-14), riskprofil (SET-3, inkl.
 legacy-fältet `targetRiskLevel`), kontotyp (SET-4), temaval, den egenvalda referensfonden
-(`chosenBenchmarkIsin`, HEM-10), bevakningstiden (`switchWatchTtlDays`, SET-8) och målportföljen per
+(`chosenBenchmarkIsin`, HEM-10), bevakningstiden (`switchWatchTtlDays`, SET-8), notisvalet
+(`notificationsEnabled`, issue #311 – default falskt, alltid skrivet vid återställning) och målportföljen per
 fond (`targetPortfolio`, #306: vikter per `fundId`, null = inget mål; en ogiltig eller saknad i filen
 tar bort ett befintligt mål vid återställning).
 
@@ -57,7 +58,9 @@ De **töms heller inte** av en återställning, så lokal kurshistorik behålls.
 
 Samma gräns gäller cache och driftstatus i DataStore: `lastPriceSyncEpochMillis`,
 `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (körnings-id för senaste tomma
-bytesplansskanning – skanningen räknar fram den igen), den automatiskt valda jämförelseblandningen (`benchmark`), Drive-flaggan
+bytesplansskanning – skanningen räknar fram den igen), loggen över visade beslutsnotiser
+(`decisionNoticeLog`, nycklarna `decision_notice_*`, issue #311 – rensas av SET-1 men inte av en
+återställning), den automatiskt valda jämförelseblandningen (`benchmark`), Drive-flaggan
 "behöver auktorisering" och **senaste säkerhetskopia** (`lastBackup`: datum, mål, fingeravtryck,
 antal transaktioner – nycklarna `last_backup_*`, med reserven `last_drive_backup_epoch_millis`
 från före HEM-12) är **enhetsmetadata**, inte användardata, och ska aldrig in i `BackupPayload`:

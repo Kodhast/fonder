@@ -60,7 +60,7 @@ fun MalportfoljScreen(
 }
 
 /**
- * Tillståndsdriven, testbar del av [MalportfoljScreen] (SET-11, HEM-18) på android-ui:s detaljram:
+ * Tillståndsdriven, testbar del av [MalportfoljScreen] (SET-12, HEM-18) på android-ui:s detaljram:
  * liten topprad med "Målportfölj" och **Ändra**, ramens laddning och läsfel med "Försök igen" (NFR-6).
  * Per fond i målet namnet (och ETF-märket), stapeln nu med målstreck och avvikelsen i kronor; en fond som
  * tagits bort ur appen och innehav utanför målet sägs ut men räknas inte. Utan mål ett tomt läge som

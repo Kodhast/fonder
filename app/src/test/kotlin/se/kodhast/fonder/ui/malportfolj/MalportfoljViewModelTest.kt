@@ -28,7 +28,7 @@ import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.ui.common.DetailUiState
 
-/** Målportfölj (SET-11, HEM-18): mål mot nuläge, tomt läge, borttagen fond, saknad kurs och innehav utanför målet. */
+/** Målportfölj (SET-12, HEM-18): mål mot nuläge, tomt läge, borttagen fond, saknad kurs och innehav utanför målet. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MalportfoljViewModelTest {
 

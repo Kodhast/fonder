@@ -23,8 +23,8 @@ import se.kodhast.fonder.domain.model.Transaction
  * utanför: de är härledd cache som hämtas om från källan (se `FundMetadataEntity`s KDoc), och
  * skulle mångdubbla filen utan att skydda något som inte går att återskapa. Samma gräns som
  * [se.kodhast.fonder.data.datastore.PreferencesRepository.lastPriceSyncEpochMillis],
- * `fundFilterVocabulary` och `switchPlanEmptiedAtEpochMillis` (skanningen räknar fram den igen),
- * som medvetet inte är med.
+ * `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (skanningen räknar fram den igen) och
+ * `decisionNoticeLog` (vad den här enhetens notiser redan sagt), som medvetet inte är med.
  *
  * @param formatVersion filformatets version, [FORMAT_VERSION] när den skrevs. En fil med *högre*
  *   version avvisas av [BackupSerializer.decode] i stället för att läsas in med de fält den här
@@ -95,6 +95,15 @@ data class BackupPayload(
      * fil: en borttagen fond ligger kvar i målet som användaren sparade det.
      */
     val targetPortfolio: TargetPortfolio? = null
+
+    /**
+     * Användarens val att få notiser om väntande beslut (issue #311) — ett **val**, därför med.
+     * Default falskt, så en fil från före notiserna läses som "av" utan att [FORMAT_VERSION]
+     * höjs. Vad som redan aviserats (`PreferencesRepository.decisionNoticeLog`) är driftstatus
+     * och ligger utanför. Systemets behörighet följer aldrig med en fil: på en ny telefon kan
+     * valet vara sant utan att notiser får visas.
+     */
+    val notificationsEnabled: Boolean = false
 ) {
     companion object {
         /**

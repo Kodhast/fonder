@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,6 +22,7 @@ import kotlinx.serialization.json.Json
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
+import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.TargetPortfolio
@@ -60,6 +62,9 @@ class PreferencesRepository @Inject constructor(
     private val accountTypeKey = stringPreferencesKey("account_type")
     private val switchWatchTtlDaysKey = longPreferencesKey("switch_watch_ttl_days")
     private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
+    private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
+    private val decisionNoticeLastEpochDayKey = longPreferencesKey("decision_notice_last_epoch_day")
+    private val decisionNoticeKeysKey = stringSetPreferencesKey("decision_notice_keys")
 
     /** Issue #96:s ensamma ISIN — läses fortfarande, skrivs aldrig mer. Se [benchmark]. */
     private val benchmarkIsinKey = stringPreferencesKey("benchmark_isin")
@@ -263,6 +268,60 @@ class PreferencesRepository @Inject constructor(
     /** Tillbaka till standardtiden — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
     suspend fun clearSwitchWatchTtlDays() {
         dataStore.edit { it.remove(switchWatchTtlDaysKey) }
+    }
+
+    /**
+     * Användarens val att få notiser om väntande beslut (issue #311), av tills användaren slår
+     * på det. Ett **val**, inte driftstatus — ingår därför i backup-kontraktet (NFR-1), se
+     * [se.kodhast.fonder.data.repository.BackupPayload]. Värdet säger bara vad användaren valt:
+     * om systemet faktiskt tillåter notiser (`POST_NOTIFICATIONS`) avgörs av den som visar dem,
+     * så en återställning till en ny telefon kan ge sant här utan att någon notis får visas.
+     */
+    val notificationsEnabled: Flow<Boolean> = preferences.map { prefs -> prefs[notificationsEnabledKey] ?: false }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        dataStore.edit { it[notificationsEnabledKey] = enabled }
+    }
+
+    /**
+     * Vad notiserna om väntande beslut redan sagt (issue #311): dagen för den senaste notisen och
+     * nycklarna för det som aviserats. Tom logg om ingen notis visats.
+     *
+     * **Driftstatus, inte användardata** — samma kategori som [switchPlanEmptiedAtEpochMillis] och
+     * medvetet utanför backup-kontraktet (NFR-1): loggen hör till den här enhetens egna notiser.
+     * Efter en återställning på en ny telefon kan en notis därför komma en gång till. En
+     * återställning på samma telefon lämnar loggen orörd — det som redan sagts här ska inte
+     * sägas igen. "Töm databasen" (SET-1) rensar den ([clearDecisionNoticeLog]).
+     */
+    val decisionNoticeLog: Flow<DecisionNoticeLog> = preferences.map { prefs ->
+        DecisionNoticeLog(
+            lastNoticeEpochDay = prefs[decisionNoticeLastEpochDayKey],
+            notifiedKeys = prefs[decisionNoticeKeysKey] ?: emptySet()
+        )
+    }
+
+    /** Sparar [log] i **en** skrivning, så dagen och nycklarna aldrig hamnar ur takt med varandra. */
+    suspend fun setDecisionNoticeLog(log: DecisionNoticeLog) {
+        dataStore.edit { prefs ->
+            log.lastNoticeEpochDay?.let { prefs[decisionNoticeLastEpochDayKey] = it }
+                ?: prefs.remove(decisionNoticeLastEpochDayKey)
+            if (log.notifiedKeys.isEmpty()) {
+                prefs.remove(decisionNoticeKeysKey)
+            } else {
+                prefs[decisionNoticeKeysKey] = log.notifiedKeys
+            }
+        }
+    }
+
+    /**
+     * Tömmer loggen — "töm databasen" (SET-1): nycklarna pekar på förslag och byten som inte
+     * längre finns, och hade annars tystat samma läge i en portfölj som byggs upp på nytt.
+     */
+    suspend fun clearDecisionNoticeLog() {
+        dataStore.edit { prefs ->
+            prefs.remove(decisionNoticeLastEpochDayKey)
+            prefs.remove(decisionNoticeKeysKey)
+        }
     }
 
     /**

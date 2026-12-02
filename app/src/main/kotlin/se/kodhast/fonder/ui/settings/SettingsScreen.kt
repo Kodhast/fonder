@@ -1,5 +1,7 @@
 package se.kodhast.fonder.ui.settings
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.LocalDate
@@ -40,6 +44,7 @@ import se.kodhast.fonder.domain.usecase.BackupReminderCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.ui.navigation.PickedFundEffect
 import se.kodhast.fonder.ui.theme.Error
+import se.kodhast.fonder.worker.DecisionNotifier
 import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.AppDivider
@@ -52,6 +57,7 @@ import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.SettingsCard
 import se.kodhast.ui.components.SettingsGroup
 import se.kodhast.ui.components.SettingsPage
+import se.kodhast.ui.components.SwitchRow
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 import se.kodhast.ui.theme.Tone
@@ -132,6 +138,32 @@ fun SettingsScreen(
         driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
     }
 
+    // Notiser (issue #311): behörigheten läses vid varje återkomst till skärmen — den kan ha ändrats i
+    // systemets inställningar — och systemets fråga ställs bara när reglaget slås på, aldrig vid appstart.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onEvent(SettingsEvent.NotificationPermissionChecked(DecisionNotifier.canPostNotifications(context)))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        val canPost = DecisionNotifier.canPostNotifications(context)
+        viewModel.onEvent(SettingsEvent.NotificationPermissionChecked(canPost))
+        viewModel.onEvent(if (canPost) SettingsEvent.SetNotificationsEnabled(true) else SettingsEvent.NotificationPermissionDenied)
+    }
+    val onNotificationsToggle: (Boolean) -> Unit = { on ->
+        when {
+            !on -> viewModel.onEvent(SettingsEvent.SetNotificationsEnabled(false))
+
+            DecisionNotifier.canPostNotifications(context) -> {
+                viewModel.onEvent(SettingsEvent.NotificationPermissionChecked(true))
+                viewModel.onEvent(SettingsEvent.SetNotificationsEnabled(true))
+            }
+
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+            // Före API 33 finns ingen fråga att ställa: notiserna är avslagna i systemets inställningar.
+            else -> viewModel.onEvent(SettingsEvent.NotificationPermissionDenied)
+        }
+    }
+
     SettingsContent(
         state = state,
         onThemeSelect = { viewModel.onEvent(SettingsEvent.SetThemeMode(it)) },
@@ -144,6 +176,7 @@ fun SettingsScreen(
         onClearBenchmark = { viewModel.onEvent(SettingsEvent.ClearBenchmark) },
         onAccountTypeSelect = { viewModel.onEvent(SettingsEvent.SetAccountType(it)) },
         onSwitchWatchTtlSelect = { viewModel.onEvent(SettingsEvent.SetSwitchWatchTtl(it)) },
+        onNotificationsToggle = onNotificationsToggle,
         onExportBackup = { exportPicker.launch("fonder-backup-${LocalDate.now()}.json") },
         onRestoreBackup = { restorePicker.launch(BACKUP_MIME_TYPES) },
         onBackupMessageDismiss = { viewModel.onEvent(SettingsEvent.BackupMessageDismissed) },
@@ -177,6 +210,7 @@ fun SettingsContent(
     onClearBenchmark: () -> Unit = {},
     onAccountTypeSelect: (AccountType) -> Unit = {},
     onSwitchWatchTtlSelect: (Long) -> Unit = {},
+    onNotificationsToggle: (Boolean) -> Unit = {},
     onExportBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
     onBackupMessageDismiss: () -> Unit = {},
@@ -267,6 +301,20 @@ fun SettingsContent(
                         }
                     }
                 )
+                AppDivider()
+                // Notiser om väntande beslut (issue #311) — reglaget visar inställningen och behörigheten.
+                SwitchRow(
+                    title = stringResource(R.string.settings_notifications_title),
+                    checked = state.notificationsOn,
+                    onCheckedChange = onNotificationsToggle,
+                    subtitle = stringResource(R.string.settings_notifications_body)
+                )
+                if (state.notificationsBlocked) {
+                    FieldError(
+                        stringResource(R.string.settings_notifications_blocked),
+                        modifier = Modifier.padding(start = Spacing.m, end = Spacing.m, bottom = Spacing.s)
+                    )
+                }
                 AppDivider()
                 // Jämförelsereferensen (HEM-10, issue #102) — appens val är ett förslag, användarens
                 // val vinner. Raden säger alltid vilket av de två som gäller just nu.

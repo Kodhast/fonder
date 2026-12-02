@@ -733,7 +733,7 @@ class BeslutViewModelTest {
         assertEquals(0, scheduler.switchPlanScans)
     }
 
-    // --- Målportföljen (SET-11, NAV-9) ---
+    // --- Målportföljen (SET-12, NAV-9) ---
 
     @Test
     fun `med en malportfolj doljs bytesplanen och radet mot malet visas utan omrakning`() = runTest(dispatcher) {

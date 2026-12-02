@@ -41,7 +41,7 @@ sealed interface MalportfoljEvent {
 }
 
 /**
- * **Målportfölj** (SET-11, HEM-18): varje fonds vikt nu mot målet, ur [TargetPortfolioSource] – samma
+ * **Målportfölj** (SET-12, HEM-18): varje fonds vikt nu mot målet, ur [TargetPortfolioSource] – samma
  * underlag som Nya pengar och Beslut. Läser bara cachen; skärmen hämtar ingenting.
  */
 @HiltViewModel

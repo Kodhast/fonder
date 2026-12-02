@@ -50,7 +50,7 @@ data class OpenSwitchWatch(
  * Det som väntar på ett beslut (NAV-9, HEM-13): bytesplanen (HEM-8) och de billigare alternativen
  * (ANA-9), båda utan avstådda förslag (HEM-14), och de öppna pågående bytena (ANA-12). En källa för
  * fliken Beslut, Översiktens "Att besluta"-rad och flikradens kopparmärke, så de tre aldrig kan visa
- * olika antal. Med en målportfölj (SET-11) ersätts förslagen av [targetAdvice].
+ * olika antal. Med en målportfölj (SET-12) ersätts förslagen av [targetAdvice].
  */
 data class PendingDecisions(
     /**
@@ -90,7 +90,7 @@ data class PendingDecisions(
      */
     val watchTtlDays: Long = SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS,
     /**
-     * Rådet mot målportföljen (SET-11, NAV-9) – null utan mål. Med ett mål satt är [switchPlan],
+     * Rådet mot målportföljen (SET-12, NAV-9) – null utan mål. Med ett mål satt är [switchPlan],
      * [dismissedSuggestions], [cheaperAlternatives] och [dismissedCheaperAlternatives] tomma: appen
      * föreslår inga byten bort från ett mål användaren valt. Öppna bevakningar och sålda byten står kvar.
      * Räknas **inte** i [count] – rådet är en riktning för nästa insättning, inget beslut som väntar.
@@ -143,7 +143,7 @@ class PendingDecisionsSource @Inject constructor(
 ) {
 
     /**
-     * Med en målportfölj (SET-11) töms bytesplanen och de billigare alternativen, även de avstådda, och
+     * Med en målportfölj (SET-12) töms bytesplanen och de billigare alternativen, även de avstådda, och
      * [PendingDecisions.targetAdvice] sätts – räknat ur cachen ([TargetPortfolioSource], aldrig nätet).
      * Tas målet bort kommer förslagen tillbaka, eftersom de fortfarande läses och spelas in.
      */

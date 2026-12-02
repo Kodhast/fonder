@@ -88,11 +88,21 @@ data class SettingsUiState(
     /** Senaste lyckade säkerhetskopia eller återställning, till Drive eller fil — null om ingen gjorts (SET-7, HEM-12). */
     val lastBackup: BackupRecord? = null,
     /** Sant när Drive-scopet saknas — kortet erbjuder då knappen som löser det (SET-7). */
-    val driveBackupNeedsAuth: Boolean = false
+    val driveBackupNeedsAuth: Boolean = false,
+    /**
+     * Reglaget Notiser (issue #311): inställningen **och** behörigheten. En återställd backup på en ny
+     * telefon (inställningen på, ingen behörighet) visar av, utan att något skrivs.
+     */
+    val notificationsOn: Boolean = false,
+    /** Användaren nekade behörigheten — raden säger hur man tillåter notiser i systemet. */
+    val notificationsBlocked: Boolean = false
 )
 
 /** Referensvalets del av tillståndet — se [SettingsViewModel.uiState] för varför den combine:as in separat. */
 private data class BenchmarkState(val chosenName: String? = null, val pickFailed: Boolean = false)
+
+/** Behörigheten att visa notiser som skärmen senast läste, och om användaren just nekat den (issue #311). */
+private data class NotificationPermission(val granted: Boolean = false, val denied: Boolean = false)
 
 /** Backup-delen av tillståndet, hållen för sig så [SettingsViewModel.uiState] kan `combine`:a in den. */
 private data class BackupState(
@@ -142,6 +152,15 @@ sealed interface SettingsEvent {
 
     /** Användaren har kommit tillbaka från Googles ruta för Drive-tillåtelsen. */
     data object DriveAuthorizationResolved : SettingsEvent
+
+    /** Reglaget Notiser (issue #311). Slås det på har skärmen redan sett till att behörigheten finns. */
+    data class SetNotificationsEnabled(val enabled: Boolean) : SettingsEvent
+
+    /** Skärmen läste behörigheten att visa notiser — vid varje återkomst till skärmen och efter systemets fråga. */
+    data class NotificationPermissionChecked(val granted: Boolean) : SettingsEvent
+
+    /** Användaren nekade behörigheten i systemets fråga: reglaget slås av och raden säger hur man tillåter. */
+    data object NotificationPermissionDenied : SettingsEvent
 }
 
 @HiltViewModel
@@ -173,6 +192,7 @@ class SettingsViewModel @Inject constructor(
     }
     private var backupJob: Job? = null
     private val benchmarkPickFailed = MutableStateFlow(false)
+    private val notificationPermission = MutableStateFlow(NotificationPermission())
 
     /**
      * Egen gren, inte en sjätte flöde i combinen nedan: `combine` tar högst fem, och
@@ -212,6 +232,11 @@ class SettingsViewModel @Inject constructor(
                 chosenBenchmarkName = benchmark.chosenName,
                 benchmarkPickFailed = benchmark.pickFailed
             )
+        }.combine(combine(preferences.notificationsEnabled, notificationPermission, ::Pair)) { state, (enabled, permission) ->
+            state.copy(
+                notificationsOn = enabled && permission.granted,
+                notificationsBlocked = permission.denied && !permission.granted
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -233,7 +258,28 @@ class SettingsViewModel @Inject constructor(
             is SettingsEvent.BackupToDrive -> backupToDrive(event.onNeedsAuthorization)
             is SettingsEvent.RestoreFromDrive -> restoreFromDrive(event.onNeedsAuthorization)
             SettingsEvent.DriveAuthorizationResolved -> onDriveAuthorizationResolved()
+            is SettingsEvent.SetNotificationsEnabled -> setNotificationsEnabled(event.enabled)
+            is SettingsEvent.NotificationPermissionChecked -> onNotificationPermissionChecked(event.granted)
+            SettingsEvent.NotificationPermissionDenied -> onNotificationPermissionDenied()
         }
+    }
+
+    /**
+     * Sparar reglaget Notiser (issue #311). Systemets fråga om behörighet ställs av skärmen innan
+     * reglaget slås på — aldrig härifrån och aldrig vid appstart.
+     */
+    private fun setNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setNotificationsEnabled(enabled) }
+    }
+
+    private fun onNotificationPermissionChecked(granted: Boolean) {
+        notificationPermission.update { NotificationPermission(granted = granted, denied = it.denied && !granted) }
+    }
+
+    /** Nekad behörighet: inställningen slås av, så bakgrundskörningen inte försöker, och raden säger varför. */
+    private fun onNotificationPermissionDenied() {
+        notificationPermission.update { NotificationPermission(granted = false, denied = true) }
+        viewModelScope.launch { preferences.setNotificationsEnabled(false) }
     }
 
     private fun setThemeMode(mode: ThemeMode) {
@@ -313,11 +359,14 @@ class SettingsViewModel @Inject constructor(
      * Tömmer hela databasen (fonder, transaktioner, cachade kurser) — irreversibelt, se SET-1.
      * Tom-markören för bytesplanen (HEM-8) nollställs med: den pekar på en körning som inte
      * längre finns, och hade annars dolt den första planen efter en nystart tills nästa tomma körning.
+     * Loggen över visade notiser (issue #311) töms av samma skäl: nycklarna pekar på förslag och
+     * byten som inte längre finns. Notisvalet är en inställning, inte data, och står kvar.
      */
     private fun clearDatabase() {
         viewModelScope.launch {
             transactionRepository.clearAll()
             preferences.clearSwitchPlanEmptiedAt()
+            preferences.clearDecisionNoticeLog()
             databaseCleared.update { true }
         }
     }

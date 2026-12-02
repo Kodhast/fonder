@@ -524,7 +524,7 @@ class BeslutScreenTest {
         BeslutContent(state = full.copy(info = planInfo))
     }
 
-    /** Mockupens råd mot målportföljen (SET-11): 10 580 kr över, 2 090 och 8 490 kr under. */
+    /** Mockupens råd mot målportföljen (SET-12): 10 580 kr över, 2 090 och 8 490 kr under. */
     private val advice = TargetAdvice(
         nextFundName = "Tillväxtmarknader Index",
         nextUnderKr = 8_490.0,

@@ -120,7 +120,7 @@ domain/
                   NewMoneyCalc + NewMoneyAmount (målportföljen: mål mot nuläge och hur nya pengar fördelas utan
                   att sälja, ETF i hela andelar; beloppets tolkning – ren `:core`, HEM-18/ANA-16, #306) ·
                   TargetPortfolioSource (målportföljen mot innehaven ur cachen: positionerna byggs på ett ställe
-                  för Målportfölj, Nya pengar och Besluts kort `TargetAdvice`, SET-11/HEM-18/ANA-16, #306) ·
+                  för Målportfölj, Nya pengar och Besluts kort `TargetAdvice`, SET-12/HEM-18/ANA-16, #306) ·
                   SwitchWatchCalc (utveckling sedan säljdagen för bevakade alternativ, ANA-12, #114) ·
                   SwitchPlanInputs (portföljläget bytesplanen och målnivåns förval räknas på: innehav med
                   värde, metadata, likvid på väg — en läsväg för bakgrundskörningen och förvalet, BYT-3) ·
@@ -158,7 +158,7 @@ ui/
 ├── settings/     SettingsScreen + ViewModel (tema, kursuppdatering, riskprofil-ingång SET-3/#68 …)
 ├── riskprofil/   RiskProfilScreen (EntityEditScreen) + ViewModel (enkät + målfördelning, SET-3, UI-15)
 ├── malportfolj/  MalportfoljScreen (EntityDetailScreen, mål mot nuläge, HEM-18) · AndraMalportfoljScreen
-│                 (EntityEditScreen, vikter per fond, SET-11) · NyaPengarScreen (EntityDetailScreen, kalkylatorn,
+│                 (EntityEditScreen, vikter per fond, SET-12) · NyaPengarScreen (EntityDetailScreen, kalkylatorn,
 │                 ANA-16) + en ViewModel var, alla på TargetPortfolioSource (#306)
 ├── bytesfonster/ SwitchWatchScreen + ViewModel (pågående byte: jämförelse av bevakade alternativ mellan
 │                 sälj och köp, ANA-12/ANA-13, #114)
@@ -178,7 +178,9 @@ ui/
 ├── diagram/      Delade diagram (FundLineChart — en eller flera indexerade serier, ANA-11/#85)
 └── theme/        Fonders värden till android-ui:s AppTheme: palett, former, Space Grotesk-typskala, ReturnColors/StatusColors (#16, #172)
 worker/           FundPriceUpdateWorker (daglig kursuppdatering + inkrementell jämförelseifyllnad, HEM-6/#61 ·
-                  kandidatkurser för pågående byten, HEM-11/#114)
+                  kandidatkurser för pågående byten, HEM-11/#114 · sist efter en lyckad planskanning notisen om väntande
+                  beslut, #311) · DecisionNotifier (kanalen "Beslut", notisen utan namn och belopp, tryck → fliken Beslut;
+                  vilken notis avgör DecisionNoticePlanner i :core)
 ```
 
 **Domän → worker, ett medvetet undantag:** `RecordTransaction` (domän) beror på
