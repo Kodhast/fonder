@@ -94,8 +94,7 @@ data class BackupPayload(
      * [FORMAT_VERSION] höjs. Vikterna pekar på `Fund.fundId` men behöver inte ha en fond i samma
      * fil: en borttagen fond ligger kvar i målet som användaren sparade det.
      */
-    val targetPortfolio: TargetPortfolio? = null
-
+    val targetPortfolio: TargetPortfolio? = null,
     /**
      * Användarens val att få notiser om väntande beslut (issue #311) — ett **val**, därför med.
      * Default falskt, så en fil från före notiserna läses som "av" utan att [FORMAT_VERSION]

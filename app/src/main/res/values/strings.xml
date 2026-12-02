@@ -814,7 +814,7 @@
     <string name="malportfolj_empty_body">Ange hur stor del av sparandet varje fond ska vara. Då visar appen var nästa insättning gör mest nytta.</string>
     <string name="malportfolj_empty_action">Sätt en målportfölj</string>
     <string name="settings_target_portfolio_body">Bestäm hur stor del varje fond ska ha och räkna på nya pengar.</string>
-    <string name="malportfolj_edit_title">Ändra målportfölj</string>
+    <string name="malportfolj_edit_title">Ändra mål</string>
     <string name="malportfolj_edit_intro">Ange hur stor del av sparandet varje fond ska vara.</string>
     <string name="malportfolj_edit_field_label">Andel</string>
     <string name="malportfolj_edit_sum_label">Summa</string>

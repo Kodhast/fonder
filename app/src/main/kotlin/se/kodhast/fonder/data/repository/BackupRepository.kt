@@ -97,7 +97,7 @@ class LocalBackupRepository @Inject constructor(
         themeMode = preferences.themeMode.first(),
         chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
         switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
-        targetPortfolio = preferences.targetPortfolio.first()
+        targetPortfolio = preferences.targetPortfolio.first(),
         notificationsEnabled = preferences.notificationsEnabled.first()
     )
 
@@ -122,7 +122,7 @@ class LocalBackupRepository @Inject constructor(
         preferences.themeMode.map { },
         preferences.chosenBenchmarkIsin.map { },
         preferences.switchWatchTtlDaysSetting.map { },
-        preferences.targetPortfolio.map { }
+        preferences.targetPortfolio.map { },
         preferences.notificationsEnabled.map { }
     )
 
