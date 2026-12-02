@@ -170,8 +170,8 @@
     <string name="transaktionsform_no_funds_title">Inga bevakade fonder</string>
     <string name="transaktionsform_no_funds_body">Bevaka en fond först, så kan du registrera köp och sälj i den.</string>
     <string name="transaktionsform_watch_fund">Bevaka en fond</string>
-    <string name="transaktionsform_title_sale">Registrera säljet</string>
-    <string name="transaktionsform_title_buy">Registrera köpet</string>
+    <string name="transaktionsform_title_sale">Säljet</string>
+    <string name="transaktionsform_title_buy">Köpet</string>
     <string name="transaktionsform_fund_not_found_no_funds">Fonden kunde inte slås upp på ISIN, och du bevakar inga fonder att välja bland. Bevaka fonden först och registrera köpet sedan.</string>
     <string name="import_orders_switch_sale_row_skipped">Säljraden bytet startas av importeras inte. Rätta säljraden eller välj ett annat svar.</string>
     <string name="transaktionsform_save_sale">Spara säljet</string>
@@ -431,7 +431,7 @@
     <string name="settings_switch_watch_ttl_section">Bevakning av byten</string>
     <string name="settings_switch_watch_ttl_body">Hur många dagar ett pågående byte bevakas efter säljdagen. Så länge räknas likviden som pengar på väg i bytesplanen. Sedan stängs bytet som utgånget.</string>
     <string name="settings_switch_watch_ttl_note">Väljer du en kortare tid stängs öppna byten som är äldre än så. Ett stängt byte öppnas inte igen.</string>
-    <string name="format_settings_switch_watch_ttl_option">%1$d dagar</string>
+    <string name="format_settings_switch_watch_ttl_option">%1$d</string>
     <string name="settings_account_type_body" formatted="false">Styr om Beslut föreslår en bytesplan mot din riskprofil. I depå/AF kostar ett fondbyte 30 % skatt på vinsten, en kostnad ingen signal appen har kan motivera — därför ges inga bytesförslag där.</string>
     <string name="account_type_isk_kf">ISK/KF</string>
     <string name="account_type_depa_af">Depå/AF</string>
@@ -687,7 +687,7 @@
     <string name="format_switch_chip_lower">Sänker risken · steg %1$d</string>
     <string name="format_switch_chip_raise">Höjer risken · steg %1$d</string>
     <string name="format_switch_chip_step">Byte · steg %1$d</string>
-    <string name="switch_chip_fee">Sparar avgift · påverkar inte risken</string>
+    <string name="switch_chip_fee">Sparar avgift · samma risk</string>
     <string name="format_switch_state_sold">Sålt · dag %1$d av %2$d · välj köpfond</string>
     <string name="format_switch_state_bought">Köpt %1$s</string>
     <string name="switch_state_bought">Köpt</string>

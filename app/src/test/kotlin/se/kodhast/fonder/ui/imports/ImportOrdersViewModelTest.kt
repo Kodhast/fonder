@@ -156,8 +156,8 @@ class ImportOrdersViewModelTest {
             val row = state.rows.first()
             assertEquals("SE0003653302", row.matchedFund?.fundId)
             assertEquals(1.0, row.matchConfidence)
-            assertEquals("16.9862", row.sharesText)
-            assertEquals("294.36", row.priceText)
+            assertEquals("16,9862", row.sharesText)
+            assertEquals("294,36", row.priceText)
             assertEquals(LocalDate.of(2020, 3, 13), row.date)
             cancelAndIgnoreRemainingEvents()
         }
@@ -294,7 +294,7 @@ class ImportOrdersViewModelTest {
             var state = awaitItemSkipping { it.loading || !it.switchReady }
 
             val transaction = state.rows.first().transaction
-            vm.onEvent(ImportOrdersEvent.SharesTextChange(transaction, "16,9862"))
+            vm.onEvent(ImportOrdersEvent.SharesTextChange(transaction, "17,5"))
             state = awaitItem()
             assertTrue(state.rows.first().readyToImport)
 
@@ -302,7 +302,7 @@ class ImportOrdersViewModelTest {
             state = awaitItem()
             while (!state.imported) state = awaitItem()
 
-            assertEquals(16.9862, addedTransactions.first().shares, 1e-9)
+            assertEquals(17.5, addedTransactions.first().shares, 1e-9)
             cancelAndIgnoreRemainingEvents()
         }
     }

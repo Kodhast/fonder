@@ -6,18 +6,17 @@
     <!-- Om nätet når internet: pluppen på avataren (NAV-7). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Androids inbyggda Auto Backup (Google-kontots molnlagring) som interimistiskt
-         skydd tills Drive-backupen (TP-7, NFR-1) är byggd — annars finns i dag inget sätt
-         att återställa data efter en förlorad/nollställd enhet. fonder.db är litet, långt
-         under 25 MB-kvoten.
+    <!-- Androids inbyggda Auto Backup (Google-kontots molnlagring) ligger kvar som komplement
+         till appens egen backup (TP-7: lokal fil och Drive, NFR-1): den täcker en förlorad eller
+         nollställd enhet utan att användaren gjort något, men appen kan varken utlösa eller
+         verifiera den, så den är inget ersättningsskydd. fonder.db är litet, långt under
+         25 MB-kvoten.
 
-         Regelfilerna pekas ut här, vilket de tidigare inte gjorde: backup_rules.xml fanns
-         men refererades aldrig, så Auto Backup tog med *hela* datakatalogen. Det spelade
-         ingen roll så länge inloggningen var en stub, men gör det i och med TP-6 — sedan
-         dess persisterar firebase-auth en session i appens filer, och den ska varken till
-         molnet eller till en ny enhet. Båda attributen behövs: fullBackupContent gäller
-         API 30 (minSdk), dataExtractionRules API 31+. Listorna är include-listor, så
-         skyddet är att sessionen inte står med — inte att den exkluderas. -->
+         Regelfilerna pekas ut här: backup_rules.xml fanns men refererades tidigare aldrig, så
+         Auto Backup tog med *hela* datakatalogen — inklusive den Firebase-session (TP-6) som
+         varken ska till molnet eller till en ny enhet. Båda attributen behövs:
+         fullBackupContent gäller API 30 (minSdk), dataExtractionRules API 31+. Listorna är
+         include-listor, så skyddet är att sessionen inte står med — inte att den exkluderas. -->
     <application
         android:name=".FonderApp"
         android:allowBackup="true"

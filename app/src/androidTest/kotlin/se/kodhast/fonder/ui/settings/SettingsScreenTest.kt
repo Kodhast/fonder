@@ -442,7 +442,7 @@ class SettingsScreenTest {
             FonderTheme { SettingsContent(state = SettingsUiState(), onSwitchWatchTtlSelect = { selected = it }) }
         }
 
-        composeRule.onNodeWithText("60 dagar").performScrollTo().performClick()
+        composeRule.onNodeWithText("60").performScrollTo().performClick()
 
         assertEquals(60L, selected)
     }
