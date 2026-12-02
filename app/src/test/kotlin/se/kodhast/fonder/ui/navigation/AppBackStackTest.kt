@@ -88,6 +88,7 @@ class AppBackStackTest {
         stack.select(InnehavKey)
         stack.push(FondDetaljKey("SHB0000442"))
         stack.push(TransactionFormKey(fundId = "SHB0000442", suggestionRecordId = 7))
+        stack.push(TransactionFormKey.edit(transactionId = 12))
 
         val restored = restore(stack.save())
 

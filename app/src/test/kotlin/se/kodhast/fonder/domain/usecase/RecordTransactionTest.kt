@@ -39,8 +39,8 @@ class RecordTransactionTest {
 
     private val today: LocalDate = LocalDate.of(2026, 10, 12)
 
-    private val transactions = FakeTransactionRepository()
     private val watches = FakeSwitchWatchRepository()
+    private val transactions = FakeTransactionRepository(switchWatches = watches)
     private val records = FakeSuggestionRecordRepository()
     private val metadata = FakeFundMetadataRepository()
     private val scheduler = FakeFundPriceRefreshScheduler()
@@ -867,5 +867,161 @@ class RecordTransactionTest {
         assertEquals(3, watch.targetLevel)
         assertEquals(7L, watch.sourceRecordId)
         assertNull(watch.sellTransactionId)
+    }
+
+    // --- Ändra en transaktion på plats (TRX-10, issue #312) ---
+
+    /** Ett köp som täcker säljet, så historiken inte är översåld från början. */
+    private suspend fun savedPurchaseInSellFund(day: Long = today.minusDays(30).toEpochDay(), shares: Double = 10.0, dateEstimated: Boolean = false): Transaction {
+        val tx = Transaction(fundId = sellFund.fundId, type = TransactionType.KOP, epochDay = day, shares = shares, pricePerShare = 100.0, dateEstimated = dateEstimated)
+        return tx.copy(id = useCase.record(entry(tx), today).id)
+    }
+
+    @Test
+    fun `update andrar raden med samma id och bytets koppling och likvid foljer med`() = runTest {
+        setUpPlan()
+        savedPurchaseInSellFund()
+        val sale = savedSale()
+        val watchId = useCase.startWatchForSale(sale, today)!!
+        val scansBefore = scheduler.switchPlanScans
+
+        val result = useCase.update(sale.copy(shares = 8.0, pricePerShare = 126.0, fee = 9.0))
+
+        assertEquals(RecordTransaction.UpdateResult.Updated, result)
+        val stored = transactions.transactions.value.single { it.type == TransactionType.SALJ }
+        assertEquals(sale.id, stored.id)
+        assertEquals(8.0, stored.shares, 1e-9)
+        assertEquals(126.0, stored.pricePerShare, 1e-9)
+        assertEquals(9.0, stored.fee, 1e-9)
+        assertEquals(2, transactions.transactions.value.size)
+        val watch = watches.watches.value.single()
+        assertEquals(watchId, watch.id)
+        assertEquals(sale.id, watch.sellTransactionId)
+        assertEquals(8.0 * 126.0 - 9.0, watch.proceedsKr!!, 1e-9)
+        assertEquals("en omräkning per ändring", scansBefore + 1, scheduler.switchPlanScans)
+        assertEquals(0, scheduler.forcedSwitchPlanScans)
+    }
+
+    @Test
+    fun `update av saljet i en stangd bevakning andrar likviden men inte avslutet`() = runTest {
+        // Mats beslut (issue #312, fråga 2): beloppet är en rättelse av vad som hände.
+        setUpPlan()
+        savedPurchaseInSellFund()
+        val sale = savedSale()
+        val watchId = useCase.startWatchForSale(sale, today)!!
+        useCase.record(entry(purchase(), SwitchDecision.ClosesWatch(watchId)), today)
+        val closed = watches.watches.value.single()
+        assertFalse(closed.isOpen)
+
+        assertEquals(RecordTransaction.UpdateResult.Updated, useCase.update(sale.copy(fee = 5.0)))
+
+        val watch = watches.watches.value.single()
+        assertEquals(sale.amount - 5.0, watch.proceedsKr!!, 1e-9)
+        assertEquals(closed.copy(proceedsKr = watch.proceedsKr), watch)
+    }
+
+    @Test
+    fun `datumet pa en transaktion i ett byte ar last men ovriga falt gar att andra`() = runTest {
+        setUpPlan()
+        savedPurchaseInSellFund()
+        val sale = savedSale()
+        val watchId = useCase.startWatchForSale(sale, today)!!
+        val purchaseId = useCase.record(entry(purchase(), SwitchDecision.ClosesWatch(watchId)), today).id
+        val purchase = transactions.transactions.value.single { it.id == purchaseId }
+        val scansBefore = scheduler.switchPlanScans
+
+        assertEquals(RecordTransaction.UpdateResult.DateLocked, useCase.update(sale.copy(epochDay = sale.epochDay - 1)))
+        assertEquals(RecordTransaction.UpdateResult.DateLocked, useCase.update(purchase.copy(epochDay = purchase.epochDay - 1, shares = 21.0)))
+        assertEquals(0, transactions.updates)
+        assertEquals(scansBefore, scheduler.switchPlanScans)
+
+        assertEquals(RecordTransaction.UpdateResult.Updated, useCase.update(purchase.copy(shares = 21.0)))
+        assertEquals(sale.epochDay, transactions.transactions.value.single { it.id == sale.id }.epochDay)
+    }
+
+    @Test
+    fun `datumet pa en transaktion utan byte gar att andra`() = runTest {
+        setUpPlan()
+        savedPurchaseInSellFund()
+        val sale = savedSale()
+
+        assertEquals(RecordTransaction.UpdateResult.Updated, useCase.update(sale.copy(epochDay = sale.epochDay - 2)))
+        assertEquals(sale.epochDay - 2, transactions.transactions.value.single { it.id == sale.id }.epochDay)
+    }
+
+    @Test
+    fun `update av en transaktion som inte finns langre skapar ingen rad`() = runTest {
+        setUpPlan()
+        val sale = savedSale()
+        useCase.delete(sale.id)
+        val scansBefore = scheduler.switchPlanScans
+
+        assertEquals(RecordTransaction.UpdateResult.NotFound, useCase.update(sale.copy(fee = 1.0)))
+        assertTrue(transactions.transactions.value.isEmpty())
+        assertEquals(scansBefore, scheduler.switchPlanScans)
+    }
+
+    @Test
+    fun `en oforandrad transaktion skrivs inte och planen raknas inte om`() = runTest {
+        setUpPlan()
+        val purchase = savedPurchaseInSellFund(dateEstimated = true)
+        val scansBefore = scheduler.switchPlanScans
+
+        assertEquals(RecordTransaction.UpdateResult.Unchanged, useCase.update(purchase))
+        assertEquals(0, transactions.updates)
+        assertEquals(scansBefore, scheduler.switchPlanScans)
+        assertTrue(transactions.transactions.value.single().dateEstimated)
+    }
+
+    @Test
+    fun `ett bekraftat uppskattat datum skrivs utan att dagen andras`() = runTest {
+        // TRX-9: användaren valde samma dag i datumfältet — datumet är känt.
+        setUpPlan()
+        val purchase = savedPurchaseInSellFund(dateEstimated = true)
+
+        assertEquals(RecordTransaction.UpdateResult.Updated, useCase.update(purchase.copy(dateEstimated = false)))
+        val stored = transactions.transactions.value.single()
+        assertFalse(stored.dateEstimated)
+        assertEquals(purchase.epochDay, stored.epochDay)
+    }
+
+    @Test
+    fun `uppskattat datum rensas bara nar datumet andras`() = runTest {
+        // Issue #312, "Kan gå sönder" 4: en rättad avgift gör inte ett uppskattat datum känt.
+        setUpPlan()
+        val purchase = savedPurchaseInSellFund(dateEstimated = true)
+
+        useCase.update(purchase.copy(fee = 9.0))
+        assertTrue(transactions.transactions.value.single().dateEstimated)
+
+        useCase.update(purchase.copy(fee = 9.0, epochDay = purchase.epochDay - 3))
+        val stored = transactions.transactions.value.single()
+        assertFalse(stored.dateEstimated)
+        assertEquals(purchase.epochDay - 3, stored.epochDay)
+    }
+
+    @Test
+    fun `ett minskat kop som gor ett senare salj omojligt nekas utan skrivning`() = runTest {
+        setUpPlan()
+        val purchase = savedPurchaseInSellFund(shares = 10.0)
+        val sale = savedSale(sale(shares = 8.0))
+        val scansBefore = scheduler.switchPlanScans
+
+        val result = useCase.update(purchase.copy(shares = 5.0))
+
+        assertEquals(RecordTransaction.UpdateResult.NegativeHolding(epochDay = sale.epochDay, overshootShares = 3.0), result)
+        assertEquals(10.0, transactions.transactions.value.single { it.id == purchase.id }.shares, 1e-9)
+        assertEquals(0, transactions.updates)
+        assertEquals(scansBefore, scheduler.switchPlanScans)
+    }
+
+    @Test
+    fun `andrad fond eller typ ar ett programmeringsfel`() = runTest {
+        setUpPlan()
+        val purchase = savedPurchaseInSellFund()
+
+        assertTrue(runCatching { useCase.update(purchase.copy(fundId = buyFund.fundId)) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { useCase.update(purchase.copy(type = TransactionType.SALJ)) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(0, transactions.updates)
     }
 }

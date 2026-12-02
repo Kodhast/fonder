@@ -99,6 +99,13 @@ interface SwitchWatchRepository {
     /** Sant om säljtransaktionen redan har en öppen bevakning (BYT-1) — en bevakning per sälj, oavsett startväg. */
     suspend fun hasOpenForTransaction(sellTransactionId: Long): Boolean
 
+    /**
+     * Sant om transaktionen är sälj- eller köptransaktion i någon bevakning, öppen eller stängd
+     * (TRX-10, issue #312) — en sådan transaktions datum går inte att ändra: säljdagen är
+     * kandidaternas nollpunkt och köpdagen bevakningens stängningsdag.
+     */
+    suspend fun isLinkedToTransaction(transactionId: Long): Boolean
+
     /** Startar en bevakning och returnerar dess id. Kandidaterna i [watch] skrivs med. */
     suspend fun start(watch: SwitchWatch): Long
 
@@ -200,6 +207,8 @@ class RoomSwitchWatchRepository @Inject constructor(
     }
 
     override suspend fun hasOpenForTransaction(sellTransactionId: Long): Boolean = dao.hasOpenForTransaction(sellTransactionId)
+
+    override suspend fun isLinkedToTransaction(transactionId: Long): Boolean = dao.isLinkedToTransaction(transactionId)
 
     override suspend fun fillMissingTargetLevel(watchId: Long, targetLevel: Int): Boolean = dao.fillMissingTargetLevel(watchId, targetLevel) == 1
 

@@ -166,8 +166,8 @@
     <string name="format_handelse_sell_loss">%1$s · förlust %2$s</string>
     <string name="format_handelse_uncertain">%1$s · osäkert</string>
     <string name="format_handelse_estimated_date">%1$s · uppskattat datum</string>
-    <string name="handelse_estimated_date_explain">Importen uppskattade datumet ur fondens kurshistorik (en dag då kursen låg nära snittkursen). Det styr avkastningen, köpmarkörerna, ”sedan köp” och facit – rätta det om du vet det riktiga.</string>
-    <string name="handelse_correct_date">Rätta datum</string>
+    <string name="handelse_estimated_date_explain">Importen uppskattade datumet ur fondens kurshistorik (en dag då kursen låg nära snittkursen). Det styr avkastningen, köpmarkörerna, ”sedan köp” och facit – rätta det med Ändra om du vet det riktiga.</string>
+    <string name="handelse_edit">Ändra</string>
     <string name="transaktion_delete_title">Radera transaktion?</string>
     <string name="format_transaktion_delete_confirm">Transaktionen för \"%s\" raderas permanent.</string>
     <string name="transaktionsform_title">Ny transaktion</string>
@@ -195,6 +195,15 @@
     <string name="format_transaktionsform_prefill_note">Förifyllt ur beloppet %1$s och senaste kursen. Ändra till det banken bokförde.</string>
     <string name="transaktionsform_link_failed">Transaktionen sparades, men bevakningen kunde inte kopplas – den var redan kopplad eller avslutad. Gå tillbaka; säljet finns i Händelser utan koppling.</string>
     <string name="transaktionsform_save_blocked">Svara på frågan om bytet innan du sparar.</string>
+    <string name="transaktionsform_title_edit_buy">Ändra köp</string>
+    <string name="transaktionsform_title_edit_sale">Ändra sälj</string>
+    <string name="transaktionsform_save_edit">Spara ändringen</string>
+    <string name="transaktionsform_date_locked">Datumet styr bytet. Radera och registrera om för att byta dag.</string>
+    <string name="transaktionsform_edit_linked_sale">Säljet startade ett byte. Kopplingen ligger kvar när du ändrar, och likviden på Beslut följer med.</string>
+    <string name="transaktionsform_edit_linked_buy">Köpet avslutade ett byte. Kopplingen ligger kvar när du ändrar.</string>
+    <string name="transaktionsform_error_gone">Transaktionen finns inte längre.</string>
+    <string name="format_transaktionsform_error_negative_holding">Då räcker inte andelarna: säljet den %1$s skulle sälja %2$s andelar mer än du har. Rätta antalet eller radera säljet först.</string>
+    <string name="transaktionsform_error_not_saved">Ändringen sparades inte. Se felet under Antal andelar.</string>
     <string name="transaktionsform_fund_not_found">Fonden kunde inte slås upp på ISIN. Välj den i listan om du redan bevakar den.</string>
     <string name="format_transaktionsform_follow_plan">Byte %1$d i bytesplanen: sälj för %2$s och köp %3$s när likviden landat. Gör säljet i banken först och registrera det här.</string>
     <string name="format_transaktionsform_follow_cheaper">Billigare alternativ: sälj för %1$s och köp %2$s när likviden landat. Gör säljet i banken först och registrera det här.</string>

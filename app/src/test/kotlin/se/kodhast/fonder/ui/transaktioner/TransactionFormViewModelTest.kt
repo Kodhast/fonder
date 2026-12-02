@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -88,13 +89,22 @@ class TransactionFormViewModelTest {
     private var addGate: CompletableDeferred<Unit>? = null
     private var addCalls = 0
 
+    /** Ändringarna som skrivits ([TransactionRepository.updateTransaction], TRX-10). */
+    private val updatedTransactions = mutableListOf<Transaction>()
+
+    /** Historiken skrivvägen ser, när den skiljer sig från formulärets — se testet om en avvisad ändring. */
+    private var updateHistory: List<Transaction>? = null
+
     /** Fonden vars kursuppslag är långsamt — se testet om avbrutet uppslag. */
     private var slowFundId: String? = null
 
     private val fakeTransactionRepo = object : TransactionRepository {
         override fun observeFunds(): Flow<List<Fund>> = fundsFailure?.let { failure -> flow { throw failure } } ?: funds
         override fun observeTransactions(): Flow<List<Transaction>> = transactions
-        override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = MutableStateFlow(emptyList())
+
+        // Historiken RecordTransaction.update prövar en ändring mot (TRX-10) — [updateHistory] spelar en
+        // historik som ändrats efter att formuläret prövade den.
+        override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactions.map { all -> (updateHistory ?: all).filter { it.fundId == fundId } }
         override suspend fun upsertFund(fund: Fund) {
             upsertedFunds += fund
             funds.value = funds.value.filterNot { it.fundId == fund.fundId } + fund
@@ -106,7 +116,13 @@ class TransactionFormViewModelTest {
             addedTransactions.add(tx)
             return 1
         }
-        override suspend fun correctDate(id: Long, epochDay: Long) {}
+        override suspend fun getTransaction(id: Long): Transaction? = transactions.value.firstOrNull { it.id == id }
+        override suspend fun updateTransaction(tx: Transaction): Boolean {
+            if (transactions.value.none { it.id == tx.id }) return false
+            updatedTransactions += tx
+            transactions.value = transactions.value.map { if (it.id == tx.id) tx else it }
+            return true
+        }
         override suspend fun setManualFeePercent(fundId: String, percent: Double?) {}
         override suspend fun deleteTransaction(id: Long) {}
         override suspend fun clearAll() {}
@@ -151,7 +167,8 @@ class TransactionFormViewModelTest {
         fakePriceRepo,
         recordTransaction,
         testSwitchChoicesSource(preferences, suggestionRepo, switchWatchRepo, metadataRepo = metadataRepo),
-        FollowedSuggestionLookup(suggestionRepo, metadataRepo)
+        FollowedSuggestionLookup(suggestionRepo, metadataRepo),
+        switchWatchRepo
     )
 
     /** Formuläret är laddat: fonderna, formulärets startvärde och bytesväljarens indata är lästa. */
@@ -883,5 +900,228 @@ class TransactionFormViewModelTest {
             assertFalse(state.canSave)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    // --- Ändra en transaktion (TRX-10, issue #312) ---
+
+    private val editBuy = Transaction(id = 1, fundId = fund.fundId, type = TransactionType.KOP, epochDay = 19_000, shares = 10.0, pricePerShare = 123.456789, fee = 9.0)
+    private val editSale = Transaction(id = 2, fundId = fund.fundId, type = TransactionType.SALJ, epochDay = 19_100, shares = 8.0, pricePerShare = 150.0)
+
+    /** Ändringsläget är laddat: transaktionen är läst och historiken som ändringen prövas mot. */
+    private fun TransactionFormUiState.editLoaded() = editing && !editor.loading && selectedFund != null
+
+    @Test
+    fun `andra laddar transaktionen med last fond och typ och utan bytesvaljare`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editSale.id))
+        vm.uiState.test {
+            val state = awaitUntil { it.editLoaded() }
+            assertEquals(fund, state.selectedFund)
+            assertEquals(TransactionType.SALJ, state.type)
+            assertTrue(state.fundLocked && state.typeLocked)
+            assertFalse(state.prefilled)
+            assertEquals(LocalDate.ofEpochDay(editSale.epochDay), state.date)
+            assertEquals("8", state.sharesText)
+            assertEquals("150,00", state.priceText)
+            assertEquals("", state.feeText)
+            assertEquals(null, state.switchField)
+            assertEquals(null, state.ownedShares)
+            assertFalse(state.linkedToSwitch)
+            assertEquals(R.string.transaktionsform_title_edit_sale, state.titleRes())
+            assertFalse("oförändrat går inte att spara", state.canSave)
+
+            vm.onEvent(TransactionFormEvent.TypeChange(TransactionType.KOP))
+            advanceUntilIdle()
+            assertEquals(TransactionType.SALJ, vm.uiState.value.type)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en andring sparas pa plats och ett orort falt behaller sitt lagrade varde`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editBuy.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.FeeTextChange("12"))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        // Kursen 123,456789 stod i fältet men rördes inte: det lagrade värdet följer med exakt.
+        assertEquals(listOf(editBuy.copy(fee = 12.0)), updatedTransactions)
+        assertTrue("ingen ny transaktion", addedTransactions.isEmpty())
+    }
+
+    @Test
+    fun `en oforandrad andring skriver inget och stanger formularet`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editBuy.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            // Annan text, samma värde: formuläret är ändrat, transaktionen inte.
+            vm.onEvent(TransactionFormEvent.SharesTextChange("10,0"))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(updatedTransactions.isEmpty())
+        assertTrue(addedTransactions.isEmpty())
+    }
+
+    @Test
+    fun `en andring som gor ett senare salj oversalt sags under antalet och slacker Spara`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editBuy.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.SharesTextChange("5"))
+            val state = awaitUntil { it.negativeHolding != null }
+            assertEquals(editSale.epochDay, state.negativeHolding!!.epochDay)
+            assertEquals(3.0, state.negativeHolding!!.overshootShares, 1e-9)
+            assertEquals(R.string.format_transaktionsform_error_negative_holding, state.editor.errorFor(TRANSACTION_SHARES))
+            assertFalse(state.valid)
+            assertFalse(state.canSave)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(updatedTransactions.isEmpty())
+    }
+
+    @Test
+    fun `ett flyttat kop efter saljet sags under antalet fast bara datumet rorts`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editBuy.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.DateChange(LocalDate.ofEpochDay(editSale.epochDay + 1)))
+            val state = awaitUntil { it.negativeHolding != null }
+            assertEquals(8.0, state.negativeHolding!!.overshootShares, 1e-9)
+            assertEquals(R.string.format_transaktionsform_error_negative_holding, state.editor.errorFor(TRANSACTION_SHARES))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en andring som skrivvagen avvisar som oversald star kvar med felet under antalet`() = runTest(dispatcher) {
+        // Ett sälj till har registrerats sedan formuläret prövade historiken.
+        val laterSale = Transaction(id = 3, fundId = fund.fundId, type = TransactionType.SALJ, epochDay = 19_200, shares = 3.0, pricePerShare = 150.0)
+        transactions.value = listOf(editBuy, editSale)
+        updateHistory = listOf(editBuy, editSale, laterSale)
+        val vm = viewModel(TransactionFormKey.edit(editBuy.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.SharesTextChange("9"))
+            vm.onEvent(TransactionFormEvent.Save)
+            val state = awaitUntil { it.failure != null && it.negativeHolding != null }
+            assertEquals(R.string.transaktionsform_error_not_saved, state.failure?.message)
+            assertEquals(laterSale.epochDay, state.negativeHolding!!.epochDay)
+            assertEquals(2.0, state.negativeHolding!!.overshootShares, 1e-9)
+            assertEquals(R.string.format_transaktionsform_error_negative_holding, state.editor.errorFor(TRANSACTION_SHARES))
+            assertFalse(state.saved)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(updatedTransactions.isEmpty())
+    }
+
+    @Test
+    fun `en transaktion som raderats medan formularet var oppet ger finns inte langre och ingen ny rad`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editSale.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            transactions.value = listOf(editBuy)
+            vm.onEvent(TransactionFormEvent.FeeTextChange("5"))
+            vm.onEvent(TransactionFormEvent.Save)
+            val state = awaitUntil { it.failure != null }
+            assertEquals(DataError.NotFound, state.failure?.cause)
+            assertEquals(R.string.transaktionsform_error_gone, state.failure?.message)
+            assertFalse(state.saved)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(updatedTransactions.isEmpty())
+        assertTrue(addedTransactions.isEmpty())
+    }
+
+    @Test
+    fun `en transaktion som inte finns ar ett lasfel utan forsok igen`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy)
+        val vm = viewModel(TransactionFormKey.edit(99))
+        vm.uiState.test {
+            val state = awaitUntil { it.editor.loadError != null }
+            assertEquals(DataError.NotFound, state.editor.loadError?.cause)
+            assertFalse(state.editor.loadError!!.retryable)
+            assertFalse("ingen tom fondlista i stället", state.noFunds)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `datumet pa en transaktion i ett byte ar last men antalet gar att andra`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        openWatch(sellTransactionId = editSale.id)
+        val vm = viewModel(TransactionFormKey.edit(editSale.id))
+        vm.uiState.test {
+            val loaded = awaitUntil { it.editLoaded() }
+            assertTrue(loaded.linkedToSwitch)
+
+            vm.onEvent(TransactionFormEvent.DateChange(LocalDate.ofEpochDay(editSale.epochDay - 3)))
+            vm.onEvent(TransactionFormEvent.SharesTextChange("7"))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(editSale.copy(shares = 7.0)), updatedTransactions)
+        // Likviden i bytet följer med via repositoryt — här rörs bara kopplingen inte.
+        assertEquals(editSale.id, switchWatchRepo.watches.value.single().sellTransactionId)
+    }
+
+    @Test
+    fun `ett byte som kopplas medan formularet ar oppet laser datumet och lagger tillbaka det lagrade`() = runTest(dispatcher) {
+        transactions.value = listOf(editBuy, editSale)
+        val vm = viewModel(TransactionFormKey.edit(editSale.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.DateChange(LocalDate.ofEpochDay(editSale.epochDay - 3)))
+            // Bytet startas från en annan skärm innan Spara.
+            openWatch(sellTransactionId = editSale.id)
+            vm.onEvent(TransactionFormEvent.Save)
+            val state = awaitUntil { it.failure != null && it.linkedToSwitch }
+            assertEquals(R.string.transaktionsform_date_locked, state.failure?.message)
+            assertTrue(state.linkedToSwitch)
+            assertEquals(LocalDate.ofEpochDay(editSale.epochDay), state.editor.value.date)
+            assertFalse(state.saved)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(updatedTransactions.isEmpty())
+    }
+
+    @Test
+    fun `ett uppskattat datum som valts igen samma dag bekraftas och sparas`() = runTest(dispatcher) {
+        val estimated = editBuy.copy(dateEstimated = true)
+        transactions.value = listOf(estimated, editSale)
+        val vm = viewModel(TransactionFormKey.edit(estimated.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.DateChange(LocalDate.ofEpochDay(estimated.epochDay)))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(estimated.copy(dateEstimated = false)), updatedTransactions)
+    }
+
+    @Test
+    fun `ett uppskattat datum ar kvar nar bara avgiften andras`() = runTest(dispatcher) {
+        val estimated = editBuy.copy(dateEstimated = true)
+        transactions.value = listOf(estimated, editSale)
+        val vm = viewModel(TransactionFormKey.edit(estimated.id))
+        vm.uiState.test {
+            awaitUntil { it.editLoaded() }
+            vm.onEvent(TransactionFormEvent.FeeTextChange("5"))
+            vm.onEvent(TransactionFormEvent.Save)
+            awaitUntil { it.saved }
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(estimated.copy(fee = 5.0)), updatedTransactions)
     }
 }

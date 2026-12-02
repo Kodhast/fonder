@@ -169,28 +169,37 @@ class TransaktionerViewModelTest {
         assertTrue(42L in deletedIds)
     }
 
-    // --- Uppskattat datum (TRX-9, IMP-2) ---
+    // --- Ändra transaktion (TRX-10) ---
 
     @Test
-    fun `ett rättat datum sätts, markeringen försvinner och listan följer med`() = runTest(dispatcher) {
-        val estimated = kop(id = 1, day = 100, shares = 2.0, price = 150.0).copy(dateEstimated = true)
-        val other = kop(id = 2, day = 300, shares = 1.0, price = 160.0).copy(dateEstimated = true)
-        transactions.value = listOf(other, estimated)
+    fun `en ändrad avgift på ett sälj räknar om radens och årets realiserade resultat`() = runTest(dispatcher) {
+        transactions.value = listOf(
+            kop(id = 1, day = buyDay, shares = 10.0, price = 100.0),
+            salj(id = 2, day = saleDay, shares = 10.0, price = 150.0, fee = 0.0)
+        )
+        val recordTransaction = RecordTransaction(
+            fakeRepo,
+            fakeSwitchWatchRepo,
+            FakeSuggestionRecordRepository(),
+            fakeMetadataRepo,
+            scheduler,
+            testTargetLevelPreselection(fakeRepo, fakeSwitchWatchRepo)
+        )
         val vm = viewModel()
         vm.uiState.test {
             val before = awaitLoaded()
-            assertTrue(before.rows.all { it.transaction.dateEstimated })
+            assertEquals(500.0, before.rows.first { it.transaction.id == 2L }.sale!!.realizedGain, 1e-9)
+            assertEquals(500.0, before.yearRealized.realizedGain, 1e-9)
 
-            val corrected = LocalDate.of(2025, 3, 14)
-            vm.onEvent(TransaktionerEvent.CorrectDate(1, corrected))
+            // Formulärets skrivväg (BYT-2): avgiften rättas på plats, listan följer med via flödet.
+            val sale = transactions.value.first { it.id == 2L }
+            assertEquals(RecordTransaction.UpdateResult.Updated, recordTransaction.update(sale.copy(fee = 39.0)))
 
             var state = awaitItem()
-            while (state.rows.first { it.transaction.id == 1L }.transaction.dateEstimated) state = awaitItem()
-            val row = state.rows.first { it.transaction.id == 1L }.transaction
-            assertEquals(corrected.toEpochDay(), row.epochDay)
-            assertFalse(row.dateEstimated)
-            // Bara den rättade raden ändras.
-            assertEquals(other, state.rows.first { it.transaction.id == 2L }.transaction)
+            while (state.rows.first { it.transaction.id == 2L }.transaction.fee != 39.0) state = awaitItem()
+            // 1 500 − 39 − 1 000.
+            assertEquals(461.0, state.rows.first { it.transaction.id == 2L }.sale!!.realizedGain, 1e-9)
+            assertEquals(461.0, state.yearRealized.realizedGain, 1e-9)
             cancelAndIgnoreRemainingEvents()
         }
     }
