@@ -6,6 +6,7 @@ import org.junit.Test
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.SuggestionCandidate
 import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionKind
@@ -95,6 +96,17 @@ class BackupFingerprintTest {
             BackupFingerprint.of(payload),
             BackupFingerprint.of(payload.copy(notificationsEnabled = !payload.notificationsEnabled))
         )
+    }
+
+    @Test
+    fun `valet Sök hos ingår i kopian men ger inget nytt fingeravtryck`() {
+        // HEM-12: ett byte av sökkälla i Fondsök (NAV-3) är inget innehav och ska inte ge påminnelsen om ny kopia.
+        val chosen = payload.copy(fundSearchChoice = FundSearchChoice.AllCompanies.encoded)
+        assertEquals(BackupFingerprint.of(payload), BackupFingerprint.of(chosen))
+        assertEquals(BackupFingerprint.of(payload), BackupFingerprint.of(chosen.copy(fundSearchChoice = FundSearchChoice.Company("1101").encoded)))
+        assertEquals(BackupFingerprint.of(payload), BackupFingerprint.of(chosen.copy(fundSearchChoice = null)))
+        // Fältet följer ändå med i filen.
+        assertEquals(FundSearchChoice.AllCompanies.encoded, BackupSerializer.decode(BackupSerializer.encode(chosen)).getOrThrow().fundSearchChoice)
     }
 
     @Test

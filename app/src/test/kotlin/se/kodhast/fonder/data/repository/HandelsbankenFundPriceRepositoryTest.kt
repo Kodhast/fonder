@@ -19,6 +19,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import se.kodhast.fonder.data.network.AvanzaPriceSource
+import se.kodhast.fonder.data.network.AvanzaSource
 import se.kodhast.fonder.data.network.FondlistaFundPageSource
 import se.kodhast.fonder.data.network.FondlistaHtmlSource
 import se.kodhast.fonder.data.network.FxRatePoint
@@ -987,6 +989,42 @@ class HandelsbankenFundPriceRepositoryTest {
         assertEquals(0, client.catalogCalls)
         assertEquals(0, fundPageCalls)
         assertEquals(658.2, repo.latestPrice(etf.fundId)?.nav ?: -1.0, 1e-9)
+    }
+
+    @Test
+    fun `en fond tillagd fran Avanza i Fondsok far kurser via Avanza-kedjan`() = runTest {
+        // Issue #327: Fondsök sparar en fond som bara finns hos Avanza med ISIN som fundId och typen FUND.
+        // Katalogen har ingen fond med det namnet, så kurserna ska komma från AvanzaPriceSource – i kronor
+        // och under appens fundId – även när fonden själv är i annan valuta. Påhittad fond.
+        val avanzaFond = FundEntity(fundId = "LU0000NDR003", name = "Nordisk Dollarränta (USD)", currency = "USD", isin = "LU0000NDR003", instrumentType = InstrumentType.FUND.name)
+        fundDao.stored[avanzaFond.fundId] = avanzaFond
+        val client = CatalogAndHistorySource(catalogHtml = katalogHtml, historyByFundId = emptyMap())
+        val avanzaSource = object : AvanzaSource {
+            val chartCalls = mutableListOf<String>()
+            override suspend fun search(query: String): String = """{"fundSearchViews":[{"isin":"LU0000NDR003","name":"Nordisk Dollarränta (USD)","orderbookId":"5003"}]}"""
+            override suspend fun fetchGuide(orderbookId: String): String = """{"isin":"LU0000NDR003","currency":"USD","risk":2}"""
+            override suspend fun fetchChart(orderbookId: String, from: LocalDate, to: LocalDate): String {
+                chartCalls += orderbookId
+                // 2026-07-23 00:00 svensk tid.
+                return """{"dataSerie":[{"x":1784757600000,"y":371.5}]}"""
+            }
+            override suspend fun fetchFundList(requestBody: String): String = error("används inte")
+            override suspend fun searchInstruments(query: String): String = error("en fond ska inte gå via ETF-sökningen")
+            override suspend fun fetchEtf(orderbookId: String): String = error("används inte")
+            override suspend fun fetchEtfDetails(orderbookId: String): String = error("används inte")
+        }
+        val repo = repository(client = client, fundPageClient = { "" }, isinSources = listOf(AvanzaPriceSource(avanzaSource)))
+
+        assertTrue(repo.refreshSince(avanzaFond.fundId, avanzaFond.isin!!, LocalDate.of(2026, 1, 1)))
+
+        // Helhämtningen och det korta färska fönstret – båda mot fondens orderbook-id hos Avanza.
+        assertEquals(setOf("5003"), avanzaSource.chartCalls.toSet())
+        assertTrue("inget fondlista-id gissas", client.historyCalls.isEmpty())
+        assertNull(fundDao.stored[avanzaFond.fundId]?.fondlistaFundId)
+        val latest = repo.latestPrice(avanzaFond.fundId)
+        assertEquals(371.5, latest?.nav ?: -1.0, 1e-9)
+        assertEquals("SEK", latest?.currency)
+        assertEquals(LocalDate.of(2026, 7, 23).toEpochDay(), latest?.epochDay)
     }
 
     @Test

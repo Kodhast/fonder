@@ -13,6 +13,7 @@
     <string name="error_database">Appens data gick inte att läsa. Lämna skärmen och försök igen.</string>
     <string name="error_network">Kunde inte nå källan. Kontrollera uppkopplingen och försök igen.</string>
     <string name="error_not_found">Det finns inte längre.</string>
+    <string name="error_source_unreadable">Källan svarade med något som inte gick att tolka. Försök igen senare.</string>
     <string name="error_unknown">Något gick fel. Försök igen.</string>
     <!-- Sidhuvudets prickar under en kursuppdatering (NAV-6). Ersätter android-ui:s "Ändringar väntar på
          servern" (samma namn, appens sträng går före bibliotekets): i Fonder betyder prickarna att något hämtas. -->
@@ -421,11 +422,20 @@
     <!-- Träffradens knapp med fondens namn för TalkBack: "Lägg till Globalfond A", "Välj Globalfond A" (UI-3). -->
     <string name="format_fondsok_action">%1$s %2$s</string>
     <string name="fondsok_added">Tillagd</string>
-    <string name="fondsok_company_label">Fondbolag</string>
+    <!-- Valet "Sök hos" (NAV-3, issue #327): Avanza först, sedan katalogens val. -->
+    <string name="fondsok_source_label">Sök hos</string>
+    <string name="fondsok_source_avanza">Avanza</string>
     <string name="fondsok_company_all">Alla fondbolag</string>
-    <!-- Fondsök – börshandlade fonder hos Avanza (POR-11, issue #304) -->
+    <string name="fondsok_company_loading">Hämtar fondbolag …</string>
+    <string name="fondsok_company_unknown">Fondbolag</string>
+    <string name="fondsok_avanza_hint">Skriv minst tre tecken. Sökningen går till Avanza och hittar både vanliga fonder och börshandlade fonder.</string>
+    <string name="fondsok_avanza_failed_title">Kunde inte söka hos Avanza</string>
+    <string name="fondsok_avanza_unreadable_body">Avanza svarade med något som appen inte kunde tolka. Försök igen senare. Redan bevakade fonder påverkas inte.</string>
+    <!-- Fondsök – fonder och börshandlade fonder hos Avanza (NAV-3, POR-11, issue #304, #327) -->
     <string name="fondsok_group_catalog">Fondkatalogen</string>
-    <string name="fondsok_group_etf">Börshandlade fonder hos Avanza</string>
+    <string name="fondsok_group_avanza">Fonder hos Avanza</string>
+    <string name="fondsok_index_fund">Indexfond</string>
+    <string name="fondsok_no_isin">Avanza har inget ISIN för fonden, så den går inte att lägga till.</string>
     <string name="format_fondsok_catalog_no_hits">Inga träffar på ”%1$s”.</string>
     <string name="fondsok_etf_explain">En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.</string>
     <string name="fondsok_etf_traded_in_sek">handlas i kronor</string>

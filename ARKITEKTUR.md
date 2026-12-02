@@ -74,7 +74,8 @@ data/
 ├── datastore/    PreferencesRepository (tema, riskprofil #68 m.m.)
 ├── network/      HandelsbankenFondlistaClient + HandelsbankenHtmlParser (kurskälla, #2/#3) ·
 │                 AvanzaClient + AvanzaJsonParser + AvanzaPriceSource (ISIN-baserad historik, #7-uppföljning) ·
-│                 AvanzaEtfParser (börshandlade fonder ur Avanzas allmänna sök, noteringen i kronor, TP-22/#304) ·
+│                 AvanzaSearchParser (fonder och ETF:er ur Avanzas allmänna sök, TP-22/#327) ·
+│                 AvanzaEtfParser (börshandlade fonder: noteringen i kronor, detaljvy och fondfakta, TP-22/#304) ·
 │                 AvanzaFundListParser + AvanzaFundListRequestBuilder (sökbar fondmetadata, #57) ·
 │                 RiksbankFxClient + RiksbankJsonParser (dagsnoterade växelkurser, #43)
 ├── imports/      HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
@@ -86,13 +87,13 @@ data/
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
 │                 SuggestionRecordRepository (inspelade bytesförslag, Facit) · BackupStatusRepository (senaste säkerhetskopia) ·
-│                 EtfSearchRepository (Fondsöks ETF-träffar och deras risknivå, POR-11/#304)
+│                 InstrumentSearchRepository (Fondsöks fonder och ETF:er hos Avanza med ISIN och risknivå, NAV-3/POR-11/#304/#327)
 └── room/         AppDatabase (v23) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
                   SuggestionDismissalEntity) · daos (inkl. FxRateDao, FundMetadataDao, SwitchWatchDao, SuggestionDismissalDao)
 di/               Hilt-moduler (AppModule, StorageModule – Room-filen och DataStore, NetworkModule, RepositoryModule)
 domain/
 ├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
-│                 EtfSearchHit (Fondsöks ETF-träff, POR-11) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
+│                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
 └── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) · ResultHeadline (Översiktens resultatrad, HEM-1) ·
                   FundAnalysisCalc (nyckeltal + säljsignaler per innehav, #16) ·
                   RealizedGainCalculator (delad anskaffningsmotor, genomsnittsmetoden, realiserat + kvarvarande resultat, #10, #192) ·
@@ -107,7 +108,7 @@ domain/
                   FeeComparisonCalc (billigare alternativ, ANA-9, #59) ·
                   PortfolioFeeCalc (portföljens totala fondavgift + samlade besparingspotential, HEM-5/HEM-6, #60/#61) ·
                   ManualFee (avgiften användaren anger: tolkning, källans först, årskostnad, POR-11) ·
-                  EtfSearchRule (när Fondsök frågar efter ETF:er: ingen katalogträff, minst 3 tecken, fördröjning, POR-11) ·
+                  AvanzaSearchRule (när Fondsök frågar Avanza: valet Avanza eller ingen katalogträff, minst 3 tecken, fördröjning, NAV-3/POR-11) ·
                   PortfolioExposureCalc (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) ·
                   RiskProfileCalc (målrisknivå ur enkätsvar, SET-3, #68) ·
                   PortfolioRiskCalc (innehavens värdeviktade risknivå, HEM-7, #68) ·
@@ -205,7 +206,8 @@ eller innehåll – bredvid skärmens övriga fält (filter, summeringar, körst
 fångas med `catchAsListError(AppErrors)` och blir `ListUiState.Error` i stället för en krasch. Felmappningen
 finns på ett ställe: `DataError.of` översätter Room/SQLite till `Database`, ett I/O-fel från en källa
 till `Network` och resten till `Unknown`; importerna sätter sina egna (`ImportUnreadable`,
-`ImportEmpty`, `ImportNoTransactions`). `AppErrors` gör ett `UiError` av det med texten ur
+`ImportEmpty`, `ImportNoTransactions`) och sökningen hos Avanza `SourceUnreadable` när svaret kom men inte gick att
+tolka. `AppErrors` gör ett `UiError` av det med texten ur
 `DataError.toMessage()`, och skärmen visar det med android-ui:s `LoadErrorState` ("Försök igen" läser om källan:
 ViewModelns `RetrySignal` och `restartOn` efter felfångsten, #174) – Händelser och Fondsök via listramen
 `EntityListScreen` (Händelser i flikläget med Kodhäst-sidhuvudet). Fondsök sätter
@@ -287,7 +289,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundMetadataEntity` | `fund_metadata` | `isin` | nej, cache från Avanza/Handelsbanken |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
-kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond) ingår i backupen; cache och driftstatus (senaste kurssynk,
+kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
 senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
 
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som

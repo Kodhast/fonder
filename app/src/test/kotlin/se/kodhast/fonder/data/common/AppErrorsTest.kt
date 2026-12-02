@@ -13,7 +13,7 @@ class AppErrorsTest {
 
     @Test
     fun `ett DataError blir ett UiError med appens text och bara det som inte finns erbjuder inte Försök igen`() {
-        listOf(DataError.Database, DataError.Network, DataError.ImportUnreadable, DataError.ImportEmpty, DataError.ImportNoTransactions, DataError.Unknown).forEach { error ->
+        listOf(DataError.Database, DataError.Network, DataError.SourceUnreadable, DataError.ImportUnreadable, DataError.ImportEmpty, DataError.ImportNoTransactions, DataError.Unknown).forEach { error ->
             val mapped = AppErrors.map(error)
             assertEquals(error, mapped.cause)
             assertEquals(error.toMessage(), mapped.message)

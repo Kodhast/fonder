@@ -102,7 +102,14 @@ data class BackupPayload(
      * och ligger utanför. Systemets behörighet följer aldrig med en fil: på en ny telefon kan
      * valet vara sant utan att notiser får visas.
      */
-    val notificationsEnabled: Boolean = false
+    val notificationsEnabled: Boolean = false,
+    /**
+     * Valet "Sök hos" i Fondsök (NAV-3, issue #327) i sin strängform
+     * ([se.kodhast.fonder.domain.model.FundSearchChoice.encoded]), null om inget val gjorts — ett
+     * **val**, därför med. Default null, så en fil från före valet läses som förvalet (Avanza) utan
+     * att [FORMAT_VERSION] höjs; en okänd form (en nyare app) blir också förvalet vid återställning.
+     */
+    val fundSearchChoice: String? = null
 ) {
     companion object {
         /**

@@ -6,8 +6,8 @@ import kotlinx.serialization.json.Json
 import se.kodhast.fonder.domain.model.FundMetadata
 
 /**
- * Parsar avanza.se:s svar för börshandlade fonder (ETF:er): den allmänna sökningen
- * `search/filtered-search`, detaljvyn `market-etf/{id}` och fondfakta ur `market-etf/{id}/details`
+ * Parsar avanza.se:s svar för börshandlade fonder (ETF:er): ETF-noteringarna i den allmänna sökningen
+ * `search/filtered-search` ([AvanzaSearchParser]), detaljvyn `market-etf/{id}` och fondfakta ur `market-etf/{id}/details`
  * ([parseFundFacts]). Isolerad från [AvanzaClient] och
  * [AvanzaJsonParser] så ett brott i källans format är lätt att lokalisera (issue #304).
  *
@@ -25,29 +25,11 @@ object AvanzaEtfParser {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Källans typ för en börshandlad fond i söksvaret. Andra typer (FUND, STOCK …) filtreras bort. */
-    internal const val ETF_TYPE = "EXCHANGE_TRADED_FUND"
+    /** Källans typ för en börshandlad fond, i söksvaret och i detaljvyn. */
+    internal const val ETF_TYPE = AvanzaSearchParser.ETF_TYPE
 
     /** Noteringsvalutan som kan följas. */
     internal const val SEK = "SEK"
-
-    /** Titeln är "<namn> (<kortkod>)" – kortkoden kan innehålla mellanslag ("XACT OMXS30"). */
-    private val TITLE_WITH_SHORT_NAME = Regex("""^(.+?)\s*\(([^()]+)\)$""")
-
-    @Serializable
-    private data class SearchResponse(val hits: List<SearchHit> = emptyList())
-
-    @Serializable
-    private data class SearchHit(
-        val type: String? = null,
-        val title: String? = null,
-        val orderBookId: String? = null,
-        val price: HitPrice? = null,
-        val marketPlaceName: String? = null
-    )
-
-    @Serializable
-    private data class HitPrice(val currency: String? = null)
 
     @Serializable
     private data class DetailsResponse(
@@ -97,14 +79,11 @@ object AvanzaEtfParser {
     }
 
     /**
-     * Alla ETF-noteringar i söksvaret, i källans ordning. Träffar av annan typ och träffar som
-     * saknar id, titel eller valuta hoppas över. Trasigt svar → tom lista.
+     * Alla ETF-noteringar i söksvaret, i källans ordning ([AvanzaSearchParser]). Träffar av annan typ och
+     * träffar som saknar id, titel eller valuta hoppas över. Trasigt svar → tom lista.
      */
-    fun parseSearch(responseJson: String): List<EtfListing> = runCatching { json.decodeFromString<SearchResponse>(responseJson) }
-        .getOrNull()
-        ?.hits
-        ?.mapNotNull { it.toListing() }
-        ?: emptyList()
+    fun parseSearch(responseJson: String): List<EtfListing> = AvanzaSearchParser.parse(responseJson).orEmpty()
+        .mapNotNull { (it as? AvanzaSearchParser.EtfHit)?.listing }
 
     /**
      * Väljer noteringen i kronor bland söksvarets ETF-träffar för en sökning på **ISIN** (alla
@@ -201,19 +180,4 @@ object AvanzaEtfParser {
     }
 
     private const val INDEX_WORD = "index"
-
-    private fun SearchHit.toListing(): EtfListing? {
-        if (type != ETF_TYPE) return null
-        val id = orderBookId?.takeIf { it.isNotBlank() } ?: return null
-        val fullTitle = title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val currency = price?.currency?.takeIf { it.isNotBlank() } ?: return null
-        val titleParts = TITLE_WITH_SHORT_NAME.matchEntire(fullTitle)
-        return EtfListing(
-            orderbookId = id,
-            name = titleParts?.groupValues?.get(1) ?: fullTitle,
-            shortName = titleParts?.groupValues?.get(2)?.trim(),
-            currency = currency,
-            marketPlace = marketPlaceName?.takeIf { it.isNotBlank() }
-        )
-    }
 }

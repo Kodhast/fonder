@@ -2,10 +2,14 @@ package se.kodhast.fonder.ui.fondsok
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -19,9 +23,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import se.kodhast.fonder.domain.model.EtfSearchHit
+import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.data.common.DataError
+import se.kodhast.fonder.domain.model.AvanzaSearchHit
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCompany
+import se.kodhast.fonder.domain.model.FundSearchChoice
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.contracts
 import se.kodhast.fonder.ui.theme.FonderTheme
@@ -49,6 +57,7 @@ class FundSearchContentTest {
         list = ListUiState.Content(persistentListOf(globalA, hallbar, tillvaxt, ranta, smabolag)),
         query = "global",
         companies = persistentListOf(FundCompany(id = "SHB", name = "Handelsbanken")),
+        choice = FundSearchChoice.Company("SHB"),
         addedFundIds = persistentSetOf(globalA.fundId),
         riskLevels = persistentMapOf(globalA.fundId to 4, hallbar.fundId to 4, tillvaxt.fundId to 5, ranta.fundId to 2)
     )
@@ -63,7 +72,7 @@ class FundSearchContentTest {
             addLabel = null,
             errorTitle = "Kunde inte hämta fondlistan"
         ) { state, _, onRetry ->
-            FundSearchContent(state = FundSearchUiState(list = state), onRetry = onRetry)
+            FundSearchContent(state = FundSearchUiState(list = state, choice = FundSearchChoice.AllCompanies), onRetry = onRetry)
         }
     }
 
@@ -108,25 +117,25 @@ class FundSearchContentTest {
     }
     // --- Börshandlade fonder hos Avanza (POR-11, issue #304) ---
 
-    private val nt100 = EtfSearchHit("9001", "Nordisk Teknik 100 UCITS ETF", "IE0000NT1001", "NT100", "SEK", "Stockholmsbörsen")
-    private val alpin = EtfSearchHit("9002", "Alpin Världsindex UCITS ETF", null, "ALPW", "EUR", "Xetra")
+    private val nt100 = AvanzaSearchHit("9001", "Nordisk Teknik 100 UCITS ETF", InstrumentType.ETF, "IE0000NT1001", "SEK", "NT100", "Stockholmsbörsen", riskLevel = 5)
+    private val alpin = AvanzaSearchHit("9002", "Alpin Världsindex UCITS ETF", InstrumentType.ETF, null, "EUR", "ALPW", "Xetra")
 
     private val etfState = FundSearchUiState(
         list = ListUiState.Empty,
         query = "NT100",
         companies = persistentListOf(FundCompany(id = "SHB", name = "Handelsbanken")),
-        etfHits = persistentListOf(nt100),
-        etfRiskLevels = persistentMapOf(nt100.orderbookId to 5)
+        choice = FundSearchChoice.Company("SHB"),
+        avanza = AvanzaSearchState(term = "NT100", hits = persistentListOf(nt100))
     )
 
     @Test
     fun `ETF-träffen står i ett eget kort under katalogen och läggs till med namnet`() {
-        val added = mutableListOf<EtfSearchHit>()
-        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState, onAddEtf = { added += it }) } }
+        val added = mutableListOf<AvanzaSearchHit>()
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState, onAddAvanzaHit = { added += it }) } }
 
         composeRule.onNodeWithText("Fondkatalogen").assertIsDisplayed()
         composeRule.onNodeWithText("Inga träffar på ”NT100”.").assertIsDisplayed()
-        composeRule.onNodeWithText("Börshandlade fonder hos Avanza").assertIsDisplayed()
+        composeRule.onNodeWithText("Fonder hos Avanza").assertIsDisplayed()
         composeRule.onNodeWithText("NT100 · Stockholmsbörsen · handlas i kronor").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Risknivå 5 av 7", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithContentDescription("Börshandlad fond", useUnmergedTree = true).assertExists()
@@ -148,7 +157,7 @@ class FundSearchContentTest {
 
     @Test
     fun `ETF i annan valuta säger varför och kan inte läggas till`() {
-        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(query = "Alpin", etfHits = persistentListOf(alpin))) } }
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(query = "Alpin", avanza = AvanzaSearchState(term = "Alpin", hits = persistentListOf(alpin)))) } }
 
         composeRule.onNodeWithText(
             "Handlas bara i euro på Xetra. Appen följer börshandlade fonder som handlas i kronor, så den här går inte att lägga till."
@@ -157,17 +166,22 @@ class FundSearchContentTest {
     }
 
     @Test
-    fun `utan ETF-träffar och i väljarläget ser Fondsök ut som förut`() {
-        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(etfHits = persistentListOf()), onPickFund = {}) } }
+    fun `utan träffar hos Avanza ser Fondsök ut som förut`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(avanza = AvanzaSearchState())) } }
         composeRule.onNodeWithText("Inga fonder hittades").assertIsDisplayed()
         composeRule.onAllNodesWithText("Fondkatalogen").assertCountEquals(0)
     }
 
     @Test
-    fun `väljarläget visar inga ETF-träffar`() {
-        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState, onPickFund = {}) } }
-        composeRule.onAllNodesWithText("Nordisk Teknik 100 UCITS ETF").assertCountEquals(0)
-        composeRule.onNodeWithText("Inga fonder hittades").assertIsDisplayed()
+    fun `väljarläget visar träffarna hos Avanza med Välj och lämnar fonden med ISIN (HEM-10, ANA-13)`() {
+        // Före #327 visade väljarläget inga träffar hos Avanza. En vald fond eller ETF bär sitt ISIN, som
+        // jämförelsefonden och Pågående bytes alternativ sparas med.
+        val picked = mutableListOf<Fund>()
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState, onPickFund = { picked += it }) } }
+
+        composeRule.onNodeWithContentDescription("Välj Nordisk Teknik 100 UCITS ETF").performClick()
+
+        assertEquals(listOf(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)), picked)
     }
 
     @Test
@@ -177,6 +191,155 @@ class FundSearchContentTest {
 
     @Test
     fun `skärmdump av Fondsök med ETF i annan valuta`() = composeRule.captureLightAndDark("FundSearch_etfOtherCurrency") {
-        FundSearchContent(state = etfState.copy(query = "Alpin", etfHits = persistentListOf(alpin)))
+        FundSearchContent(state = etfState.copy(query = "Alpin", avanza = AvanzaSearchState(term = "Alpin", hits = persistentListOf(alpin))))
+    }
+
+    // --- Valet "Sök hos" och fonder hos Avanza (NAV-3, issue #327) ---
+
+    private val globalIndex = AvanzaSearchHit(
+        "5001", "Nordisk Global Index", InstrumentType.FUND, "SE0000NGI001", "SEK",
+        riskLevel = 4, fundType = "Aktiefond", indexFund = true, region = "Global", detailsLoaded = true
+    )
+    private val tillvaxtmarknader = AvanzaSearchHit(
+        "5002", "Nordisk Tillväxtmarknader", InstrumentType.FUND, "SE0000NTM002", "SEK",
+        riskLevel = 5, fundType = "Aktiefond", indexFund = true, region = "Tillväxtmarknader", detailsLoaded = true
+    )
+
+    private val avanzaEmpty = FundSearchUiState(
+        list = ListUiState.Loading,
+        companies = persistentListOf(FundCompany(id = FundCompany.HANDELSBANKEN_ID, name = "Handelsbanken"), FundCompany(id = "AMF", name = "AMF Fonder")),
+        choice = FundSearchChoice.Avanza
+    )
+
+    private val avanzaHits = avanzaEmpty.copy(
+        query = "nordisk",
+        avanza = AvanzaSearchState(term = "nordisk", hits = persistentListOf(globalIndex, tillvaxtmarknader, nt100))
+    )
+
+    @Test
+    fun `med Avanza valt och utan sökord står bara anvisningen, även medan katalogen laddas`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaEmpty) } }
+
+        // Valet läses som en knapp med etikett och värde.
+        composeRule.onNodeWithContentDescription("Sök hos, Avanza").assertIsDisplayed()
+        composeRule.onNodeWithText("Skriv minst tre tecken. Sökningen går till Avanza och hittar både vanliga fonder och börshandlade fonder.").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Inga fonder hittades").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Fonder hos Avanza").assertCountEquals(0)
+    }
+
+    @Test
+    fun `valet Sök hos har Avanza, Handelsbanken, Alla fondbolag och sedan bolagen`() {
+        val chosen = mutableListOf<FundSearchChoice>()
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaEmpty, onChoiceSelect = { chosen += it }) } }
+
+        composeRule.onNodeWithContentDescription("Sök hos, Avanza").performClick()
+        composeRule.onNodeWithText("Handelsbanken").assertIsDisplayed()
+        composeRule.onNodeWithText("Alla fondbolag").assertIsDisplayed()
+        composeRule.onNodeWithText("AMF Fonder").performClick()
+
+        assertEquals(listOf<FundSearchChoice>(FundSearchChoice.Company("AMF")), chosen)
+    }
+
+    @Test
+    fun `träffarna hos Avanza står i kortet Fonder hos Avanza med fondtyp, region och Lägg till`() {
+        val added = mutableListOf<AvanzaSearchHit>()
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaHits, onAddAvanzaHit = { added += it }) } }
+
+        composeRule.onNodeWithText("Fonder hos Avanza").assertIsDisplayed()
+        composeRule.onNodeWithText("Indexfond · Global").assertIsDisplayed()
+        composeRule.onNodeWithText("Indexfond · Tillväxtmarknader").assertIsDisplayed()
+        composeRule.onNodeWithText("NT100 · Stockholmsbörsen · handlas i kronor").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Risknivå 4 av 7", useUnmergedTree = true).assertExists()
+        // Inget katalogkort och ingen anvisning när sökningen gett träffar.
+        composeRule.onAllNodesWithText("Fondkatalogen").assertCountEquals(0)
+
+        composeRule.onNodeWithContentDescription("Lägg till Nordisk Global Index").performClick()
+        assertEquals(listOf(globalIndex), added)
+    }
+
+    @Test
+    fun `en fond som redan finns i appen har bock`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaHits.copy(addedFundIds = persistentSetOf("SE0000NGI001"))) } }
+
+        composeRule.onNodeWithContentDescription("Tillagd").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Lägg till Nordisk Global Index").assertCountEquals(0)
+    }
+
+    @Test
+    fun `en fond utan ISIN hos Avanza säger varför och kan inte läggas till, en fond som slås upp väntar`() {
+        val noIsin = AvanzaSearchHit("5003", "Nordisk Dollarränta (USD)", InstrumentType.FUND, null, "SEK", detailsLoaded = true)
+        val pending = AvanzaSearchHit("5004", "Nordisk Obligation", InstrumentType.FUND, null, "SEK", region = "Sverige")
+        composeRule.setContent {
+            FonderTheme { FundSearchContent(state = avanzaHits.copy(avanza = AvanzaSearchState(term = "nordisk", hits = persistentListOf(noIsin, pending)))) }
+        }
+
+        composeRule.onNodeWithText("Avanza har inget ISIN för fonden, så den går inte att lägga till.").assertIsDisplayed()
+        composeRule.onNodeWithText("Sverige").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Lägg till").assertCountEquals(0)
+    }
+
+    @Test
+    fun `en sökning hos Avanza utan träffar säger det i kortet`() {
+        composeRule.setContent {
+            FonderTheme { FundSearchContent(state = avanzaHits.copy(query = "qqzz", avanza = AvanzaSearchState(term = "qqzz"))) }
+        }
+
+        composeRule.onNodeWithText("Fonder hos Avanza").assertIsDisplayed()
+        composeRule.onNodeWithText("Inga träffar på ”qqzz”.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `ett fel hos Avanza har egen rubrik och Försök igen`() {
+        var retries = 0
+        val error = AppErrors.map(DataError.Network)
+        composeRule.setContent {
+            FonderTheme { FundSearchContent(state = avanzaHits.copy(avanza = AvanzaSearchState(term = "nordisk", error = error)), onRetry = { retries++ }) }
+        }
+
+        composeRule.onNodeWithText("Kunde inte söka hos Avanza").assertIsDisplayed()
+        composeRule.onNodeWithText("Försök igen").performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
+    fun `med Avanza valt och en ETF bland träffarna står förklaringen av ETF-er under (POR-11)`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaHits) } }
+
+        composeRule.onNodeWithText("En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.").assertExists()
+    }
+
+    @Test
+    fun `med Avanza valt utan ETF bland träffarna står ingen förklaring`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = avanzaHits.copy(avanza = AvanzaSearchState(term = "nordisk", hits = persistentListOf(globalIndex)))) } }
+
+        composeRule.onAllNodesWithText("En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.").assertCountEquals(0)
+    }
+
+    @Test
+    fun `ett sparat fondbolag som inte kan slås upp har ett värde och går att byta till Avanza`() {
+        val chosen = mutableListOf<FundSearchChoice>()
+        val saved = FundSearchUiState(list = ListUiState.Loading, choice = FundSearchChoice.Company("AMF"))
+        var state by mutableStateOf(saved)
+        composeRule.setContent { FonderTheme { FundSearchContent(state = state, onChoiceSelect = { chosen += it }) } }
+
+        // Katalogen laddar: bolagets namn är okänt än.
+        composeRule.onNodeWithContentDescription("Sök hos, Hämtar fondbolag …").assertIsDisplayed()
+
+        // Katalogen gick inte att hämta.
+        state = saved.copy(list = ListUiState.Error(AppErrors.map(DataError.Network)))
+        composeRule.onNodeWithContentDescription("Sök hos, Fondbolag").performClick()
+        composeRule.onNodeWithText("Avanza").performClick()
+
+        assertEquals(listOf<FundSearchChoice>(FundSearchChoice.Avanza), chosen)
+    }
+
+    @Test
+    fun `skärmdump av Fondsök med Avanza förvalt utan sökord`() = composeRule.captureLightAndDark("FundSearch_avanzaEmpty") {
+        FundSearchContent(state = avanzaEmpty)
+    }
+
+    @Test
+    fun `skärmdump av Fondsök med träffar hos Avanza`() = composeRule.captureLightAndDark("FundSearch_avanza") {
+        FundSearchContent(state = avanzaHits)
     }
 }

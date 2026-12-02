@@ -38,6 +38,8 @@ import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
+import se.kodhast.fonder.domain.model.FundCompany
+import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
@@ -239,6 +241,8 @@ class BackupRoundTripTest {
         preferences.setTargetPortfolio(TARGET)
         // Notisvalet (issue #311) — ett val, och på, så det skiljer sig från defaulten.
         preferences.setNotificationsEnabled(true)
+        // Valet Sök hos i Fondsök (issue #327) — ett val, och ett fondbolag i stället för förvalet Avanza.
+        preferences.setFundSearchChoice(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID))
     }
 
     @Test
@@ -256,6 +260,7 @@ class BackupRoundTripTest {
         // SET-1 rör inte inställningarna — slå av notiserna för hand, så det är återställningen
         // som bevisas sätta tillbaka valet och inte bara ett värde som aldrig ändrades.
         preferences.setNotificationsEnabled(false)
+        preferences.setFundSearchChoice(FundSearchChoice.AllCompanies)
 
         val summary = backup.restore(json).getOrThrow()
 
@@ -367,6 +372,7 @@ class BackupRoundTripTest {
         assertEquals("SE0011527613", preferences.chosenBenchmarkIsin.first())
         assertEquals(60L, preferences.switchWatchTtlDays.first())
         assertTrue(preferences.notificationsEnabled.first())
+        assertEquals(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID), preferences.fundSearchChoice.first())
         val target = preferences.targetPortfolio.first()
         assertEquals(TARGET, target)
         assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })
@@ -467,6 +473,21 @@ class BackupRoundTripTest {
         backup.restore(utanVal).getOrThrow()
 
         assertFalse(preferences.notificationsEnabled.first())
+    }
+
+    @Test
+    fun en_fil_utan_sok_hos_val_ger_avanza() = runTest {
+        // En fil från före issue #327 saknar valet: samma formatversion, och återställningen ersätter
+        // (SET-6) — ett val gjort efter att filen skrevs får inte överleva, förvalet Avanza gäller.
+        seed()
+        val utanVal = backup.export().getOrThrow().replace(Regex(",\\s*\"fundSearchChoice\": \"[^\"]*\""), "")
+        assertFalse(utanVal.contains("fundSearchChoice"))
+        preferences.setFundSearchChoice(FundSearchChoice.AllCompanies)
+
+        backup.restore(utanVal).getOrThrow()
+
+        assertNull(preferences.fundSearchChoiceSetting.first())
+        assertEquals(FundSearchChoice.Avanza, preferences.fundSearchChoice.first())
     }
 
     @Test

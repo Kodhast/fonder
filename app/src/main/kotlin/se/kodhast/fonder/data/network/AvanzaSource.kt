@@ -11,7 +11,7 @@ interface AvanzaSource {
     /** Fritextsök (accepterar både ISIN och fondnamn) — rått JSON-svar. */
     suspend fun search(query: String): String
 
-    /** Fondens detaljvy (bl.a. valuta) för [orderbookId] — rått JSON-svar. */
+    /** Fondens detaljvy (bl.a. ISIN, valuta och risknivå) för [orderbookId] — rått JSON-svar, tolkas av [AvanzaJsonParser.parseGuide]. */
     suspend fun fetchGuide(orderbookId: String): String
 
     /** Daglig kurshistorik för [orderbookId] inom [from]..[to] — rått JSON-svar. */
@@ -25,9 +25,8 @@ interface AvanzaSource {
     suspend fun fetchFundList(requestBody: String): String
 
     /**
-     * Avanzas allmänna sök (alla instrumenttyper, bl.a. börshandlade fonder som fondsöket i
-     * [search] inte hittar) på ISIN, namn eller kortkod — rått JSON-svar, tolkas av
-     * [AvanzaEtfParser.parseSearch] (issue #304).
+     * Avanzas allmänna sök efter fonder och börshandlade fonder (som fondsöket i [search] inte hittar) på
+     * ISIN, namn eller kortkod — rått JSON-svar, tolkas av [AvanzaSearchParser] (issue #304, #327).
      */
     suspend fun searchInstruments(query: String): String
 

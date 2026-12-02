@@ -101,6 +101,13 @@ interface FundMetadataRepository {
     suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata>
 
     /**
+     * Slår upp ETF:en [isin] i ETF-sökningen och detaljvyn och skriver raden till cachen, som [metadataFor] gör
+     * för en **bevakad** ETF – för en ETF som inte bevakas, t.ex. en vald jämförelsefond (HEM-10), så att
+     * [cachedMetadataFor] känner dess namn. Null – och ingen rad – om den inte går att slå upp.
+     */
+    suspend fun cacheEtfFacts(isin: String): FundMetadata? = null
+
+    /**
      * Risknivå per **normaliserat fondnamn** ([FundNameKey]) ur cachen, aldrig nätverket
      * (UI-10, issue #85). Finns för fondsök, vars träffar kommer ur fondlista-katalogen och
      * saknar ISIN (`HandelsbankenHtmlParser.parseFundCatalog`) — utan ett ISIN att slå upp är
@@ -418,6 +425,8 @@ class AvanzaFundMetadataRepository @Inject constructor(
         dao.upsert(facts.toEntityPreservingDerivedState())
         return dao.getByIsin(isin)?.toDomain()
     }
+
+    override suspend fun cacheEtfFacts(isin: String): FundMetadata? = findEtfByIsin(isin)
 
     override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> {
         val distinct = isins.distinct()

@@ -37,6 +37,17 @@ open class FakeFundMetadataRepository(
 
     override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> = metadataByIsin.filterKeys { it in isins }
 
+    /** ETF-fakta som [cacheEtfFacts] "slår upp" och lägger i cachen ([metadataByIsin]). */
+    var etfFactsByIsin: Map<String, FundMetadata> = emptyMap()
+
+    /** Körs först i [cacheEtfFacts] – ett test kan låta uppslaget vänta eller kasta. */
+    var beforeCacheEtfFacts: suspend () -> Unit = {}
+
+    override suspend fun cacheEtfFacts(isin: String): FundMetadata? {
+        beforeCacheEtfFacts()
+        return etfFactsByIsin[isin]?.also { metadataByIsin = metadataByIsin + (isin to it) }
+    }
+
     /** Risknivåer ur metadatacachen, nyckel normaliserat fondnamn (UI-10). */
     var riskByFundName: Map<String, Int> = emptyMap()
 
