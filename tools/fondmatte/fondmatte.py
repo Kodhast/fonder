@@ -775,6 +775,137 @@ def switch_effect(fixture: dict) -> dict:
     return {"levels": shares, "direction": direction, "weighted_actual": weighted_actual, "weighted_target": weighted_target, "steps": steps, "total_to_move": moved if to_move is not None else None, "reaches_target_after_plan": reaches}
 
 
+# --- Nya pengar mot en målportfölj (issue #306) ----------------------------------------------
+
+
+def round_ore(x: float) -> float:
+    """Till hela ören, halva uppåt – som Kotlins `Math.round(x * 100) / 100.0`."""
+    return math.floor(x * 100 + 0.5) / 100
+
+
+def _target_weights(positions: list[dict]) -> list[float]:
+    """Målvikterna skalade till summan 1 (negativa som 0); alla 0 → lika vikter."""
+    raw = [max(0.0, float(p["target"])) for p in positions]
+    total = sum(raw)
+    return [w / total for w in raw] if total > 0 else [1 / len(raw)] * len(raw)
+
+
+def _missing_price(positions: list[dict], check_share_price: bool) -> list[str]:
+    missing = []
+    for p in positions:
+        value = p.get("value")
+        etf_without_price = check_share_price and p.get("whole_shares", p.get("share_price") is not None) and not ((p.get("share_price") or 0) > 0)
+        if value is None or not math.isfinite(float(value)) or etf_without_price:
+            missing.append(p["fund"])
+    return missing
+
+
+def target_vs_current(positions: list[dict]) -> dict:
+    """Mål mot nuläge per fond: vikt nu (andel av S) och avvikelsen v − w·S i kronor (positiv = över)."""
+    missing = _missing_price(positions, check_share_price=False)
+    if missing:
+        return {"status": "missing_price", "funds": missing}
+    if not positions:
+        return {"status": "ok", "total": 0.0, "rows": []}
+    weights = _target_weights(positions)
+    values = [max(0.0, float(p["value"])) for p in positions]
+    s = sum(values)
+    rows = [
+        {"fund": p["fund"], "value": v, "target": w, "weight": v / s if s > 0 else None, "deviation_kr": v - w * s, "deviation_pp": (v / s - w) * 100 if s > 0 else None}
+        for p, v, w in zip(positions, values, weights)
+    ]
+    return {"status": "ok", "total": s, "rows": rows}
+
+
+def fill_level(gaps: list[float], amount: float) -> float:
+    """Nivån L ≥ 0 där Σ max(0, g − L) = belopp. Löses med aktiv mängd (en annan väg än appens
+    sortering): räkna L över fonderna som fortfarande ligger över nivån, släpp dem som hamnar
+    under, upprepa tills mängden är stabil."""
+    active = [g for g in gaps if g > 0]
+    level = 0.0
+    while active:
+        level = (sum(active) - amount) / len(active)
+        kept = [g for g in active if g > level]
+        if len(kept) == len(active):
+            break
+        active = kept
+    return max(0.0, level)
+
+
+def new_money(positions: list[dict], amount: float) -> dict:
+    """Fördelningen av nya pengar (skill `fondmatematik` → Nya pengar). `positions`: `fund`,
+    `value` (null = innehav utan kurs, 0 = inget innehav), `target`, `share_price` (satt = köps bara
+    i hela andelar till den kursen) och ev. `whole_shares`."""
+    missing = _missing_price(positions, check_share_price=True)
+    if missing:
+        return {"status": "missing_price", "funds": missing}
+    amount = round_ore(amount) if math.isfinite(amount) and amount > 0 else 0.0
+    if not positions:
+        return {"status": "ok", "amount": amount, "level": 0.0, "rows": [], "bought": 0.0, "moved_kr": 0.0, "moved_to": None, "leftover_kr": amount}
+    weights = _target_weights(positions)
+    values = [max(0.0, float(p["value"])) for p in positions]
+    etf = [bool(p.get("whole_shares", p.get("share_price") is not None)) for p in positions]
+    s = sum(values)
+    t = s + amount
+    targets_kr = [w * t for w in weights]
+    gaps = [max(0.0, tk - v) for tk, v in zip(targets_kr, values)]
+
+    if amount > 0:
+        level = fill_level(gaps, amount)
+        raw = [max(0.0, g - level) for g in gaps]
+        buys = [round_ore(b) for b in raw]
+        largest = buys.index(max(buys))  # första vid lika
+        buys[largest] = round_ore(buys[largest] + amount - sum(buys))
+    else:
+        level, raw, buys = 0.0, [0.0] * len(positions), [0.0] * len(positions)
+
+    units: list[int | None] = [None] * len(positions)
+    rest = 0.0
+    for i, p in enumerate(positions):
+        if etf[i]:
+            price = float(p["share_price"])
+            units[i] = math.floor(buys[i] / price + EPSILON)
+            whole = round_ore(units[i] * price)
+            rest += buys[i] - whole
+            buys[i] = whole
+    rest = round_ore(rest)
+    moved_to, moved, leftover = None, 0.0, 0.0
+    if rest > 0:
+        candidates = [i for i in range(len(positions)) if not etf[i]]
+        if candidates:
+            best = max(candidates, key=lambda i: targets_kr[i] - values[i] - buys[i])  # första vid lika
+            buys[best] = round_ore(buys[best] + rest)
+            moved_to, moved = positions[best]["fund"], rest
+        else:
+            leftover = rest
+    bought = round_ore(sum(buys))
+    after_total = s + bought
+    rows = [
+        {
+            "fund": p["fund"],
+            "value": v,
+            "target": w,
+            "gap": g,
+            "raw_buy": r,
+            "buy": b,
+            "units": u,
+            "weight_before": v / s if s > 0 else None,
+            "weight_after": (v + b) / after_total if after_total > 0 else None,
+            "deviation_before_kr": v - w * s,
+        }
+        for p, v, w, g, r, b, u in zip(positions, values, weights, gaps, raw, buys, units)
+    ]
+    return {"status": "ok", "amount": amount, "level": level, "rows": rows, "bought": bought, "moved_kr": moved, "moved_to": moved_to, "leftover_kr": leftover}
+
+
+def new_money_golden(fixture: dict) -> dict:
+    try:
+        cases = fixture["new_money"]
+        return {c["name"]: {"allocation": new_money(c["positions"], float(c["amount"])), "target_vs_current": target_vs_current(c["positions"])} for c in cases}
+    except KeyError as e:
+        raise FixtureError(f"fältet {e} saknas (se README: new_money med name, amount, positions med fund, value, target, share_price)") from None
+
+
 # --- Kommandoraden --------------------------------------------------------------------------
 
 
@@ -809,6 +940,8 @@ def parse_fixture(fixture: dict) -> tuple[list[Transaction], Prices, date]:
 
 
 def golden(fixture: dict) -> dict:
+    if "new_money" in fixture:
+        return finite_or_none({"new_money": new_money_golden(fixture)})
     if "level_values" in fixture:
         return finite_or_none({"conventions": {"min_gap_pp": MIN_GAP_PP, "direction_min_levels": DIRECTION_MIN_LEVELS}, "switch_effect": switch_effect(fixture)})
     if "suggestions" in fixture:

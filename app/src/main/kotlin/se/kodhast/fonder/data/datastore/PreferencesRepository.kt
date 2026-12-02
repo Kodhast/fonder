@@ -23,10 +23,14 @@ import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.RiskProfile
+import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 @Serializable
 enum class ThemeMode { LIGHT, DARK, AUTO }
+
+/** Avkodning av sparade värden som ska tåla ett fält tillagt av en nyare appversion. */
+private val lenientJson = Json { ignoreUnknownKeys = true }
 
 /**
  * Single source of truth för app-inställningar (DataStore Preferences).
@@ -55,6 +59,7 @@ class PreferencesRepository @Inject constructor(
     private val riskProfileKey = stringPreferencesKey("risk_profile")
     private val accountTypeKey = stringPreferencesKey("account_type")
     private val switchWatchTtlDaysKey = longPreferencesKey("switch_watch_ttl_days")
+    private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
 
     /** Issue #96:s ensamma ISIN — läses fortfarande, skrivs aldrig mer. Se [benchmark]. */
     private val benchmarkIsinKey = stringPreferencesKey("benchmark_isin")
@@ -193,6 +198,33 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun setRiskProfile(profile: RiskProfile) {
         dataStore.edit { it[riskProfileKey] = Json.encodeToString(RiskProfile.serializer(), profile) }
+    }
+
+    /**
+     * Användarens målportfölj per fond (issue #306), null om ingen är satt. Genuin användardata,
+     * samma kategori som [riskProfile] — ingår i backup-kontraktet (NFR-1), se
+     * [se.kodhast.fonder.data.repository.BackupPayload].
+     *
+     * Ett sparat värde som inte går att avkoda, eller som avkodas men inte är
+     * [TargetPortfolio.isValid], läses som "ingen målportfölj" — aldrig ett undantag, aldrig en
+     * målportfölj som kalkylatorn räknar fel på. Okända nycklar ignoreras, så ett värde skrivet av
+     * en nyare app med ett tillagt fält fortfarande läses.
+     */
+    val targetPortfolio: Flow<TargetPortfolio?> = preferences.map { prefs ->
+        prefs[targetPortfolioKey]
+            ?.let { runCatching { lenientJson.decodeFromString(TargetPortfolio.serializer(), it) }.getOrNull() }
+            ?.takeIf { it.isValid }
+    }
+
+    /** Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. */
+    suspend fun setTargetPortfolio(portfolio: TargetPortfolio) {
+        require(portfolio.isValid) { "Ogiltig målportfölj" }
+        dataStore.edit { it[targetPortfolioKey] = Json.encodeToString(TargetPortfolio.serializer(), portfolio) }
+    }
+
+    /** Tar bort målportföljen — "ingen målportfölj" lagras som en saknad nyckel, aldrig som en tom lista. */
+    suspend fun clearTargetPortfolio() {
+        dataStore.edit { it.remove(targetPortfolioKey) }
     }
 
     /**

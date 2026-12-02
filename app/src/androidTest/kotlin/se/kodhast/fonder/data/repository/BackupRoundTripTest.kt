@@ -11,6 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +44,8 @@ import se.kodhast.fonder.domain.model.RiskProfileAnswers
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
@@ -228,6 +233,9 @@ class BackupRoundTripTest {
         preferences.setChosenBenchmarkIsin("SE0011527613")
         // Bevakningstiden för pågående byten (SET-8, issue #244) — ett val, inte standardtiden.
         preferences.setSwitchWatchTtlDays(60L)
+        // Målportföljen per fond (issue #306) — ett val. Den tredje vikten pekar på en fond som inte
+        // finns i appen (borttagen) och ska ändå följa med som användaren sparade den.
+        preferences.setTargetPortfolio(TARGET)
     }
 
     @Test
@@ -352,6 +360,27 @@ class BackupRoundTripTest {
         assertEquals(ThemeMode.DARK, preferences.themeMode.first())
         assertEquals("SE0011527613", preferences.chosenBenchmarkIsin.first())
         assertEquals(60L, preferences.switchWatchTtlDays.first())
+        val target = preferences.targetPortfolio.first()
+        assertEquals(TARGET, target)
+        assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })
+        assertEquals(listOf(0.7, 0.15, 0.15), target?.weights?.map { it.weight })
+    }
+
+    @Test
+    fun en_fil_utan_malportfolj_tar_bort_en_befintlig() = runTest {
+        // En fil från före issue #306 saknar nyckeln: samma formatversion, och återställningen
+        // ersätter (SET-6) — ett mål satt efter att filen skrevs får inte överleva.
+        seed()
+        val root = Json.parseToJsonElement(backup.export().getOrThrow()).jsonObject
+        val utanMal = JsonObject(root.filterKeys { it != "targetPortfolio" }).toString()
+        assertFalse(utanMal.contains("targetPortfolio"))
+        assertEquals(TARGET, preferences.targetPortfolio.first())
+
+        backup.restore(utanMal).getOrThrow()
+
+        assertNull(preferences.targetPortfolio.first())
+        // Resten av inställningarna kommer tillbaka som vanligt.
+        assertEquals(AccountType.ISK_KF, preferences.accountType.first())
     }
 
     @Test
@@ -493,5 +522,15 @@ class BackupRoundTripTest {
         // Kurscachen är härledd data som hämtas om — den ingår inte i filen och töms inte av en
         // återställning, så den återställda fonden behåller den historik som redan finns lokalt.
         assertEquals(201.5, db.fundPriceDao().getLatest("SHB0000442")!!.nav, 1e-9)
+    }
+
+    private companion object {
+        val TARGET = TargetPortfolio(
+            listOf(
+                TargetWeight(fundId = "SHB0000442", weight = 0.7),
+                TargetWeight(fundId = "LU0055631609", weight = 0.15),
+                TargetWeight(fundId = "SE0009999999", weight = 0.15)
+            )
+        )
     }
 }

@@ -275,7 +275,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundMetadataEntity` | `fund_metadata` | `isin` | nej, cache från Avanza/Handelsbanken |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
-kontotyp, egenvald referensfond) ingår i backupen; cache och driftstatus (senaste kurssynk,
+kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond) ingår i backupen; cache och driftstatus (senaste kurssynk,
 senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
 
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som

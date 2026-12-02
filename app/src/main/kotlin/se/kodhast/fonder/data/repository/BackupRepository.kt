@@ -96,12 +96,13 @@ class LocalBackupRepository @Inject constructor(
         accountType = preferences.accountType.first(),
         themeMode = preferences.themeMode.first(),
         chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
-        switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first()
+        switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
+        targetPortfolio = preferences.targetPortfolio.first()
     )
 
     /**
      * Room-halvan via [InvalidationTracker] på kontraktets tabeller — bara en signal, ingen
-     * läsning av raderna — och DataStore-halvan via kontraktets fem inställningar. Varje källa
+     * läsning av raderna — och DataStore-halvan via kontraktets sex inställningar. Varje källa
      * ger en första signal, så anroparen bör `debounce`:a.
      */
     override fun observeChanges(): Flow<Unit> = merge(
@@ -119,7 +120,8 @@ class LocalBackupRepository @Inject constructor(
         preferences.accountType.map { },
         preferences.themeMode.map { },
         preferences.chosenBenchmarkIsin.map { },
-        preferences.switchWatchTtlDaysSetting.map { }
+        preferences.switchWatchTtlDaysSetting.map { },
+        preferences.targetPortfolio.map { }
     )
 
     /**
@@ -182,6 +184,13 @@ class LocalBackupRepository @Inject constructor(
                 ?.takeIf { it in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS }
                 ?.let { preferences.setSwitchWatchTtlDays(it) }
                 ?: preferences.clearSwitchWatchTtlDays()
+            // Och för målportföljen (issue #306): en fil utan mål tar bort ett befintligt, och ett mål
+            // som inte går att spara (en fil från en nyare app eller ändrad för hand) blir inget mål
+            // i stället för att fälla återställningen efter att databasen redan skrivits.
+            payload.targetPortfolio
+                ?.takeIf { it.isValid }
+                ?.let { preferences.setTargetPortfolio(it) }
+                ?: preferences.clearTargetPortfolio()
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()

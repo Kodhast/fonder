@@ -8,6 +8,7 @@ import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.Transaction
 
 /**
@@ -86,7 +87,14 @@ data class BackupPayload(
      * gjorts — ett **val**, därför med. Default null, så en fil från före 1.0.0 läses som
      * standardtiden utan att [FORMAT_VERSION] höjs.
      */
-    val switchWatchTtlDays: Long? = null
+    val switchWatchTtlDays: Long? = null,
+    /**
+     * Målportföljen per fond (issue #306), null om ingen är satt — ett **val**, därför med. Default
+     * null, så en fil från före målportföljen läses som "ingen målportfölj" utan att
+     * [FORMAT_VERSION] höjs. Vikterna pekar på `Fund.fundId` men behöver inte ha en fond i samma
+     * fil: en borttagen fond ligger kvar i målet som användaren sparade det.
+     */
+    val targetPortfolio: TargetPortfolio? = null
 ) {
     companion object {
         /**
