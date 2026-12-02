@@ -286,6 +286,7 @@ fun fonderEntries(
             onOpenFacit = { backStack.push(FacitKey) },
             onFollow = { suggestion -> backStack.push(TransactionFormKey.follow(suggestion)) },
             onOpenTargetPortfolio = { backStack.push(TargetPortfolioKey) },
+            onEditTargetPortfolio = { backStack.push(EditTargetPortfolioKey) },
             onOpenNewMoney = { backStack.push(NewMoneyKey) },
             viewModel = hiltViewModel(tabOwner)
         )
@@ -359,7 +360,11 @@ fun fonderEntries(
         AndraMalportfoljScreen(onClose = { backStack.popIfTop(key) })
     }
     entry<NewMoneyKey> { key ->
-        NyaPengarScreen(onBack = { backStack.popIfTop(key) }, onOpenTarget = { backStack.push(TargetPortfolioKey) })
+        NyaPengarScreen(
+            onBack = { backStack.popIfTop(key) },
+            onOpenTarget = { backStack.push(TargetPortfolioKey) },
+            onEditTarget = { backStack.push(EditTargetPortfolioKey) }
+        )
     }
     // Fondsök i valläge (HEM-10, issue #102): samma skärm, men träffraden pekar ut en
     // jämförelsefond i stället för att lägga till den i bevakningen. Valet går tillbaka till

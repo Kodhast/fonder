@@ -54,6 +54,8 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DismissedPlanSource
@@ -824,6 +826,39 @@ class FondDetaljViewModelTest {
             assertEquals(4000.0, suggestion.switchValueKr)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `med en malportfolj visas varken planforslag eller billigare alternativ - bara ett pagaende byte`() = runTest(dispatcher) {
+        // SET-12/ANA-10: samma som Beslut (NAV-9) – med ett mål ges inga bytesråd, men ett sålt byte står kvar.
+        setUpSwitchPlan()
+        suggestCheaperAlternativesReturn = listOf(
+            FeeComparisonCalc.Alternative(
+                candidate = testFundMetadata(isin = "SE0000581434", name = "Fond B", orderbookId = "12345", totalFee = 0.21, managementFee = 0.2, category = "Sverige", fundType = "EQUITY_FUND", companyName = "Bolag", indexFund = true),
+                candidateFeePercent = 0.21,
+                annualSavingsKr = 1560.0
+            )
+        )
+        preferencesRepository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("F1", 1.0))))
+
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItemSkipping { it.loading }
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertTrue(state.switchPlan.isEmpty())
+            assertNull(state.feeComparison)
+
+            // Ett pågående byte ur planen (BYT-1) står kvar, som på Beslut.
+            fakeSwitchWatchRepo.start(
+                SwitchWatch(sellIsin = "SE0004297927", sellFundName = "Fond A", soldAtEpochDay = LocalDate.now().toEpochDay(), sellTransactionId = 3, sourceRecordId = 7)
+            )
+            val withWatch = awaitItemSkipping { it.switchPlan.isEmpty() }
+            assertTrue(withWatch.switchPlan.single().inProgress)
+            assertNull(withWatch.feeComparison)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
     }
 
     @Test

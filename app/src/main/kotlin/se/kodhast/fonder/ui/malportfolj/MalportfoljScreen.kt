@@ -64,7 +64,8 @@ fun MalportfoljScreen(
  * liten topprad med "Målportfölj" och **Ändra**, ramens laddning och läsfel med "Försök igen" (NFR-6).
  * Per fond i målet namnet (och ETF-märket), stapeln nu med målstreck och avvikelsen i kronor; en fond som
  * tagits bort ur appen och innehav utanför målet sägs ut men räknas inte. Utan mål ett tomt läge som
- * öppnar Ändra.
+ * öppnar Ändra; finns ingen av målets fonder kvar ett tomt läge som öppnar Ändra andelar. Utan något
+ * investerat i målets fonder visas bara målet per fond, ingen avvikelse.
  */
 @Composable
 fun MalportfoljContent(
@@ -87,7 +88,9 @@ fun MalportfoljContent(
             if (hasTarget) AppButton(text = stringResource(R.string.malportfolj_change), onClick = onEdit, variant = ButtonVariant.Text, compact = true)
         }
     ) { view ->
-        if (view.hasTarget) {
+        if (view.snapshot.noFundsLeft) {
+            TargetNoFundsLeftState(onEdit = onEdit)
+        } else if (view.hasTarget) {
             TargetBody(view, onNewMoney)
         } else {
             EmptyState(
@@ -107,7 +110,8 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
         when (val status = view.status) {
             is NewMoneyCalc.Status -> snapshot.members.forEachIndexed { index, member ->
                 if (index > 0) AppDivider()
-                TargetFundRow(member, status.rows.firstOrNull { it.fundId == member.fund.fundId })
+                // Inget investerat än (S = 0): ingen avvikelse – "På målet" på varje rad vore fel; stapeln visar målet.
+                TargetFundRow(member, status.rows.firstOrNull { it.fundId == member.fund.fundId }?.takeIf { status.totalValueKr > 0.0 })
             }
 
             is NewMoneyCalc.MissingPrice -> {
@@ -187,6 +191,20 @@ private fun TargetFundRow(member: TargetMember, row: NewMoneyCalc.StatusRow?) {
             )
         }
     }
+}
+
+/**
+ * Målets fonder finns inte längre i appen (SET-12): tomt läge med vägen till Ändra andelar – delat av
+ * Målportfölj och Nya pengar.
+ */
+@Composable
+internal fun TargetNoFundsLeftState(onEdit: () -> Unit) {
+    EmptyState(
+        icon = UiR.drawable.ic_chart,
+        title = stringResource(R.string.target_no_funds_title),
+        message = stringResource(R.string.target_no_funds_body),
+        actions = listOf(EmptyAction(stringResource(R.string.target_no_funds_action), onEdit, UiR.drawable.ic_edit))
+    )
 }
 
 /** "10 580,00 kr över", "2 090,00 kr under" eller "På målet" – Målportfölj och Beslut (HEM-18, NAV-9). */

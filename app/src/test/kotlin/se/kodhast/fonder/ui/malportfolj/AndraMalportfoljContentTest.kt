@@ -28,7 +28,7 @@ import se.kodhast.ui.common.EditorState
 import se.kodhast.ui.testing.runEditScreenContract
 
 /**
- * Ändra målportfölj (SET-12) på redigeringsramen i JVM med Robolectric: ramens kontrakt (Spara först när
+ * Ändra andelar (SET-12) på redigeringsramen i JVM med Robolectric: ramens kontrakt (Spara först när
  * ändrat och 100 %, "Släng ändringar?", sparfel, tillbaka efter sparning), summan och vad som saknas,
  * fondväljaren, Ta bort och skärmdumpar ljust + mörkt. Mockupens påhittade fonder.
  */
@@ -57,7 +57,7 @@ class AndraMalportfoljContentTest {
             editor = editor(),
             makeInvalid = { update(TARGET_WEIGHTS) { tooLittle } },
             makeValid = { update(TARGET_WEIGHTS) { form("NGI" to "80", "NTE" to "10", "TMI" to "10") } },
-            invalidMessage = "5 % saknas. Vikterna ska bli 100 % tillsammans."
+            invalidMessage = "5 % saknas. Andelarna ska bli 100 % tillsammans."
         ) { state, events, onSave, onClose ->
             AndraMalportfoljContent(AndraMalportfoljUiState(state, funds, hasSavedTarget = true), events, onClose, onSave = onSave)
         }
@@ -68,7 +68,7 @@ class AndraMalportfoljContentTest {
         composeRule.setContent { FonderTheme { AndraMalportfoljContent(state(tooLittle), EditorEvents.None, onClose = {}) } }
 
         composeRule.onNodeWithText("95 %", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("5 % saknas. Vikterna ska bli 100 % tillsammans.", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("5 % saknas. Andelarna ska bli 100 % tillsammans.", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("Spara").assertIsNotEnabled()
     }
 
@@ -76,7 +76,7 @@ class AndraMalportfoljContentTest {
     fun `for mycket sags ut`() {
         composeRule.setContent { FonderTheme { AndraMalportfoljContent(state(form("NGI" to "80", "NTE" to "15", "TMI" to "15")), EditorEvents.None, onClose = {}) } }
 
-        composeRule.onNodeWithText("10 % för mycket. Vikterna ska bli 100 % tillsammans.", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("10 % för mycket. Andelarna ska bli 100 % tillsammans.", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -121,7 +121,7 @@ class AndraMalportfoljContentTest {
         }
 
         composeRule.onNodeWithContentDescription("Fler val").assertDoesNotExist()
-        composeRule.onNodeWithText("100 % saknas. Vikterna ska bli 100 % tillsammans.", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("100 % saknas. Andelarna ska bli 100 % tillsammans.", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Config(qualifiers = "w390dp-h900dp-xxhdpi")

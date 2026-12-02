@@ -36,7 +36,7 @@ data class TargetMember(val fund: Fund, val targetWeight: Double, val position: 
  * @param removedFundIds fonder i målet som tagits bort ur appen – visas som "finns inte längre" och
  *   räknas inte (vikterna för de andra skalas då upp av [NewMoneyCalc]).
  * @param outside innehav som inte ingår i målet – visas som "utanför målet" och räknas inte.
- * @param funds alla fonder i appen (innehav och bevakade) – fondväljaren i Ändra målportfölj.
+ * @param funds alla fonder i appen (innehav och bevakade) – fondväljaren i Ändra andelar.
  * @param holdings alla innehav med aktuellt värde – förifyllningen första gången.
  */
 data class TargetPortfolioSnapshot(
@@ -55,6 +55,12 @@ data class TargetPortfolioSnapshot(
 
     /** Fördelningen av [amountKr] nya kronor (ANA-16). */
     fun allocate(amountKr: Double): NewMoneyCalc.AllocationResult = NewMoneyCalc.allocate(positions, amountKr)
+
+    /**
+     * Det finns ett mål men ingen av dess fonder finns kvar i appen – inget går att räkna, och Beslut,
+     * Målportfölj och Nya pengar leder i stället till Ändra andelar (SET-12).
+     */
+    val noFundsLeft: Boolean get() = target != null && members.isEmpty()
 
     /** Fondens namn, null när fonden inte finns i appen. */
     fun nameOf(fundId: String): String? = funds.firstOrNull { it.fundId == fundId }?.name
@@ -122,8 +128,8 @@ enum class TargetSide {
     }
 }
 
-/** En fonds avvikelse från målet i kronor – positivt = över målet (HEM-18). */
-data class TargetDeviation(val fundName: String, val deviationKr: Double) {
+/** En fonds avvikelse från målet i kronor – positivt = över målet (HEM-18) – och dess mål 0..1. */
+data class TargetDeviation(val fundName: String, val deviationKr: Double, val targetWeight: Double) {
     val side: TargetSide get() = TargetSide.of(deviationKr)
 }
 
@@ -133,34 +139,37 @@ data class TargetDeviation(val fundName: String, val deviationKr: Double) {
  * [TargetPortfolioSnapshot] som Målportfölj och Nya pengar.
  *
  * @param nextFundName fonden längst under målet; null när ingen ligger under (portföljen ligger på
- *   målet) eller när en kurs saknas.
+ *   målet), när en kurs saknas, när inget är investerat än och när målets fonder inte finns kvar.
  * @param nextUnderKr hur långt under målet den ligger, i kronor.
  * @param missingPriceFundNames fonder i målet med innehav men utan kurs – då räknas ingen avvikelse.
+ * @param nothingInvested fonderna i målet har inget värde än (S = 0): nästa insättning fördelas enligt
+ *   målet, ingen fond är "längst under" och ingen rad är "på målet".
+ * @param noFundsLeft ingen av målets fonder finns kvar i appen ([TargetPortfolioSnapshot.noFundsLeft]).
  */
 data class TargetAdvice(
     val nextFundName: String? = null,
     val nextUnderKr: Double? = null,
     val deviations: List<TargetDeviation> = emptyList(),
-    val missingPriceFundNames: List<String> = emptyList()
+    val missingPriceFundNames: List<String> = emptyList(),
+    val nothingInvested: Boolean = false,
+    val noFundsLeft: Boolean = false
 ) {
     /** Ingen fond ligger under målet och inget saknas – portföljen ligger på målet. */
-    val onTarget: Boolean get() = nextFundName == null && missingPriceFundNames.isEmpty()
+    val onTarget: Boolean get() = nextFundName == null && missingPriceFundNames.isEmpty() && !nothingInvested && !noFundsLeft
 
     companion object {
 
         fun of(snapshot: TargetPortfolioSnapshot): TargetAdvice {
+            if (snapshot.noFundsLeft) return TargetAdvice(noFundsLeft = true)
             val names = snapshot.members.associate { it.fund.fundId to it.fund.name }
             return when (val status = snapshot.status()) {
                 is NewMoneyCalc.MissingPrice -> TargetAdvice(missingPriceFundNames = status.fundIds.mapNotNull { names[it] })
 
                 is NewMoneyCalc.Status -> {
-                    val deviations = status.rows.map { TargetDeviation(names.getValue(it.fundId), it.deviationKr) }
-                    val next = if (status.totalValueKr > 0.0) {
-                        status.rows.filter { TargetSide.of(it.deviationKr) == TargetSide.UNDER }.minByOrNull { it.deviationKr }
-                    } else {
-                        // Inget investerat än: hela första insättningen följer vikterna, den största först.
-                        status.rows.maxByOrNull { it.targetWeight }
-                    }
+                    val deviations = status.rows.map { TargetDeviation(names.getValue(it.fundId), it.deviationKr, it.targetWeight) }
+                    // Inget investerat än: ingen fond ligger "längst under" – första insättningen fördelas enligt målet.
+                    if (status.totalValueKr <= 0.0) return TargetAdvice(deviations = deviations, nothingInvested = true)
+                    val next = status.rows.filter { TargetSide.of(it.deviationKr) == TargetSide.UNDER }.minByOrNull { it.deviationKr }
                     TargetAdvice(
                         nextFundName = next?.let { names[it.fundId] },
                         nextUnderKr = next?.let { round(abs(it.deviationKr)) },

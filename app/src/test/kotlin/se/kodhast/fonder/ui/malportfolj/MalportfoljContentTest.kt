@@ -108,6 +108,27 @@ class MalportfoljContentTest {
     }
 
     @Test
+    fun `finns ingen av malets fonder kvar leder skarmen till Andra andelar`() {
+        var edits = 0
+        val target = TargetPortfolio(listOf(TargetWeight("BORTA1", 0.6), TargetWeight("BORTA2", 0.4)))
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(view(target = target)), onEdit = { edits++ }) } }
+
+        composeRule.onNodeWithText("Fonderna i målet finns inte längre.").assertIsDisplayed()
+        composeRule.onNodeWithText("Räkna på nya pengar").assertDoesNotExist()
+        composeRule.onNodeWithText("Ändra andelar").performClick()
+        assertEquals(1, edits)
+    }
+
+    @Test
+    fun `utan nagot investerat visas malet men ingen avvikelse`() {
+        val snapshot = TargetPortfolioSnapshot.of(TestTargetPortfolio.target, TestTargetPortfolio.funds, emptyList(), TestTargetPortfolio.prices())
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(TargetPortfolioView(snapshot, snapshot.status()))) } }
+
+        composeRule.onNode(hasContentDescription("Nu: 0,0 %, mål 70,0 %", substring = true), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("På målet", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `saknad kurs sags ut med fondens namn`() {
         composeRule.setContent { FonderTheme { MalportfoljContent(state = state(view(withoutPrice = setOf("TMI")))) } }
 

@@ -74,6 +74,7 @@ fun BeslutScreen(
     onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
     modifier: Modifier = Modifier,
     onOpenTargetPortfolio: () -> Unit = {},
+    onEditTargetPortfolio: () -> Unit = {},
     onOpenNewMoney: () -> Unit = {},
     viewModel: BeslutViewModel = hiltViewModel()
 ) {
@@ -102,6 +103,7 @@ fun BeslutScreen(
         onHideInfo = { viewModel.onEvent(BeslutEvent.HideInfo) },
         onOpenFacit = onOpenFacit,
         onOpenTargetPortfolio = onOpenTargetPortfolio,
+        onEditTargetPortfolio = onEditTargetPortfolio,
         onOpenNewMoney = onOpenNewMoney,
         onRetry = { viewModel.onEvent(BeslutEvent.Retry) },
         modifier = modifier
@@ -134,6 +136,7 @@ fun BeslutContent(
     onHideInfo: () -> Unit = {},
     onOpenFacit: () -> Unit = {},
     onOpenTargetPortfolio: () -> Unit = {},
+    onEditTargetPortfolio: () -> Unit = {},
     onOpenNewMoney: () -> Unit = {},
     onRetry: () -> Unit = {}
 ) {
@@ -169,6 +172,7 @@ fun BeslutContent(
             onShowInfo = onShowInfo,
             onOpenFacit = onOpenFacit,
             onOpenTargetPortfolio = onOpenTargetPortfolio,
+            onEditTargetPortfolio = onEditTargetPortfolio,
             onOpenNewMoney = onOpenNewMoney
         )
     }
@@ -198,6 +202,7 @@ private fun ColumnScope.BeslutBody(
     onShowInfo: (SwitchRow.Suggested) -> Unit,
     onOpenFacit: () -> Unit,
     onOpenTargetPortfolio: () -> Unit,
+    onEditTargetPortfolio: () -> Unit,
     onOpenNewMoney: () -> Unit
 ) {
     val switches = state.switches
@@ -209,7 +214,13 @@ private fun ColumnScope.BeslutBody(
     // Med en målportfölj (SET-12) ersätter rådet mot målet riskkortet och bytesförslagen (NAV-9).
     val advice = state.decisions.targetAdvice
     if (advice != null) {
-        TargetAdviceCard(advice, onOpenNewMoney = onOpenNewMoney, onOpenTargetPortfolio = onOpenTargetPortfolio)
+        TargetAdviceCard(
+            advice,
+            onOpenNewMoney = onOpenNewMoney,
+            onOpenTargetPortfolio = onOpenTargetPortfolio,
+            onEditTargetPortfolio = onEditTargetPortfolio,
+            secondaryAction = state.targetActionSecondary
+        )
         CaptionText(stringResource(R.string.beslut_target_switches_hidden))
     } else {
         RiskHeader(state, onOpenRiskProfile)

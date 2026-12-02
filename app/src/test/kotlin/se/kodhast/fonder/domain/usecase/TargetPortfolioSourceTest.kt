@@ -141,6 +141,36 @@ class TargetPortfolioSourceTest {
     }
 
     @Test
+    fun `finns ingen av malets fonder kvar ar radet att andra malet - inte pa malet`() {
+        // Båda fonderna i målet har raderats ur appen; innehavet SRF ligger utanför målet.
+        val snapshot = snapshot(TargetPortfolio(listOf(TargetWeight("BORTA1", 0.6), TargetWeight("BORTA2", 0.4))))
+
+        assertTrue(snapshot.noFundsLeft)
+        assertEquals(listOf("BORTA1", "BORTA2"), snapshot.removedFundIds)
+        val advice = snapshot.advice()!!
+        assertTrue(advice.noFundsLeft)
+        assertFalse(advice.onTarget)
+        assertNull(advice.nextFundName)
+        assertTrue(advice.deviations.isEmpty())
+        // Med en fond kvar är det inte läget.
+        assertFalse(snapshot(TargetPortfolio(listOf(TargetWeight("NGI", 0.6), TargetWeight("BORTA2", 0.4)))).noFundsLeft)
+        assertFalse(snapshot(null).noFundsLeft)
+    }
+
+    @Test
+    fun `utan innehav fordelas nasta insattning enligt malet - ingen fond langst under och ingen pa malet`() {
+        transactions.transactions.value = emptyList()
+
+        val advice = snapshot().advice()!!
+
+        assertTrue(advice.nothingInvested)
+        assertNull(advice.nextFundName)
+        assertNull(advice.nextUnderKr)
+        assertFalse(advice.onTarget)
+        assertEquals(listOf(0.70, 0.15, 0.15), advice.deviations.map { it.targetWeight })
+    }
+
+    @Test
     fun `utan mal finns inget rad`() {
         assertNull(snapshot(null).advice())
         assertTrue(snapshot(null).positions.isEmpty())

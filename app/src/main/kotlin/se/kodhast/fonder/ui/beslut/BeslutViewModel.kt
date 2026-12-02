@@ -34,6 +34,7 @@ import se.kodhast.fonder.domain.usecase.RiskSummary
 import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchRow
+import se.kodhast.fonder.domain.usecase.SwitchRowState
 import se.kodhast.fonder.domain.usecase.SwitchRows
 import se.kodhast.fonder.ui.components.FundFacts
 import se.kodhast.fonder.worker.BackgroundWork
@@ -82,6 +83,12 @@ data class BeslutUiState(
     val switches: SwitchRows get() = decisions.switches
 
     val loading: Boolean get() = list is ListUiState.Loading
+
+    /**
+     * Målkortets knapp (NAV-9) i sekundär stil: en såld rad väntar på köp, och dess "Välj köpfond" är det
+     * brådskande – en primärknapp per skärm (D-3).
+     */
+    val targetActionSecondary: Boolean get() = switches.active.any { it.state == SwitchRowState.SOLD }
 
     /** Inga byten väntar — listan är tom; rubrikraden, omräkningen, den hopfällda sektionen och Facit-raden står kvar. */
     val isEmpty: Boolean get() = list is ListUiState.Empty

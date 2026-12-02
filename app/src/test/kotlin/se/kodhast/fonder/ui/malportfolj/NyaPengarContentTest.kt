@@ -13,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.testing.TestTargetPortfolio
@@ -106,6 +107,19 @@ class NyaPengarContentTest {
         composeRule.onNodeWithText("Ingen målportfölj än").assertIsDisplayed()
         composeRule.onNodeWithText("Visa målportföljen").performClick()
         assertEquals(1, opened)
+    }
+
+    @Test
+    fun `finns ingen av malets fonder kvar leder det tomma laget till Andra andelar`() {
+        var edits = 0
+        val target = TargetPortfolio(listOf(TargetWeight("BORTA1", 0.5), TargetWeight("BORTA2", 0.5)))
+        composeRule.setContent { FonderTheme { NyaPengarContent(state = state(view(target = target)), onEditTarget = { edits++ }) } }
+
+        composeRule.onNodeWithText("Fonderna i målet finns inte längre.").assertIsDisplayed()
+        composeRule.onNodeWithText("Köp så här").assertDoesNotExist()
+        composeRule.onNodeWithText("ETF:en köps i hela andelar", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Ändra andelar").performClick()
+        assertEquals(1, edits)
     }
 
     @Config(qualifiers = "w390dp-h1100dp-xxhdpi")

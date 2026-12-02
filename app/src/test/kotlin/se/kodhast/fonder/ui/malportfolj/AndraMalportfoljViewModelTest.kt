@@ -29,7 +29,7 @@ import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 
 /**
- * Ändra målportfölj (SET-12): förifyllt med innehaven första gången, Spara bara när summan är 100 %,
+ * Ändra andelar (SET-12): förifyllt med innehaven första gången, Spara bara när summan är 100 %,
  * rader med 0 tas bort vid Spara, bara fonder i appen kan läggas till och hela målet kan tas bort.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -136,6 +136,21 @@ class AndraMalportfoljViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
         assertNull(preferences.targetPortfolio.first())
+    }
+
+    @Test
+    fun `ett sparat mal med en tredjedel var laddas som 100 procent och kan sparas om`() = runTest(dispatcher) {
+        // Ett mål ur en säkerhetskopia behöver inte vara hela procent: 33 + 33 + 33 = 99 hade spärrat Spara.
+        val third = 1.0 / 3.0
+        preferences.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("NGI", third), TargetWeight("NTE", third), TargetWeight("TMI", third))))
+        val vm = viewModel()
+        vm.uiState.test {
+            val state = awaitItemSkipping { it.editor.loading || it.funds.isEmpty() || !it.hasSavedTarget }
+            assertEquals(listOf("34", "33", "33"), state.rows.map { it.percentText })
+            assertEquals(100, state.sumPercent)
+            assertTrue(state.valid)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     @Test

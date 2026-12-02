@@ -285,7 +285,15 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                 return
             }
             if (scanComparisons) {
-                scanComparisons(transactionRepository, fundPriceRepository, fundMetadataRepository, suggestionRecordRepository)
+                scanComparisons(
+                    transactionRepository,
+                    fundPriceRepository,
+                    fundMetadataRepository,
+                    suggestionRecordRepository,
+                    // Med en målportfölj visas inga billigare alternativ (NAV-9, ANA-10) – och ett råd som
+                    // aldrig visats spelas inte in i Facit (SET-5).
+                    recordFees = preferencesRepository.targetPortfolio.first() == null
+                )
             }
             if (scanSwitchPlan) {
                 scanSwitchPlan(
@@ -641,7 +649,12 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             suggestionRecordRepository: SuggestionRecordRepository,
             today: LocalDate = LocalDate.now(),
             /** Körnings-id som grupperar den här skanningens rader — se [SuggestionRecord.batchEpochMillis]. */
-            batchEpochMillis: Long = System.currentTimeMillis()
+            batchEpochMillis: Long = System.currentTimeMillis(),
+            /**
+             * Spela in de visade alternativen i facit — falskt med en målportfölj (SET-12), då inga
+             * billigare alternativ visas. Jämförelsen räknas och sparas ändå.
+             */
+            recordFees: Boolean = true
         ) {
             // En ETF kan aldrig jämföras (källans avgift och taggar saknas, issue #304): den tas inte
             // med, så den varken kostar uppslag eller tar en av körningens MAX_COMPARISONS_PER_RUN platser.
@@ -674,6 +687,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                 sellIsin to alternatives?.map { it.candidate.isin }
             }
 
+            if (!recordFees) return
             recordFeeSwitches(
                 comparable = comparable,
                 shownIsinsFor = { sellIsin ->
@@ -763,7 +777,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          * byte i facit ([SuggestionRecordRepository]) — ren logik utan `CoroutineWorker`-
          * beroende, samma mönster som [refreshAll]/[scanComparisons]. Ingen plan alls utan
          * kontotyp ISK/KF (SET-4) eller utan satt riskprofil (SET-3/#71) — appen gissar aldrig
-         * någotdera.
+         * någotdera — och ingen med en målportfölj (SET-12), då Beslut inte visar planförslag.
          *
          * Sedan issue #143 tas aktiva avståenden (HEM-14) ur kandidatmängden innan den giriga
          * loopen, och sedan issue #144 räknas **likvid som väntar på köp** (BYT-3,
@@ -816,6 +830,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             val today = calendar()
             val batchEpochMillis = clock()
             if (preferencesRepository.accountType.first() != AccountType.ISK_KF) return@withLock
+            // Med en målportfölj (SET-12) visas inga planförslag (NAV-9) – ett förslag som aldrig visats
+            // spelas inte in i Facit (SET-5). Den inspelade planen och tom-markören lämnas orörda.
+            if (preferencesRepository.targetPortfolio.first() != null) return@withLock
             val riskProfile = preferencesRepository.riskProfile.first() ?: return@withLock
             val targetAllocation = riskProfile.effectiveAllocation
             if (targetAllocation.isEmpty()) return@withLock

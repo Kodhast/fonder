@@ -68,4 +68,22 @@ class TargetPortfolioTest {
         assertEquals("""{"weights":[{"fundId":"FOND1","weight":0.7},{"fundId":"FOND2","weight":0.3}]}""", json)
         assertEquals(target, Json.decodeFromString(TargetPortfolio.serializer(), json))
     }
+
+    @Test
+    fun `hela procent ur en tredjedel var blir 100 med resten pa forsta raden`() {
+        val third = 1.0 / 3.0
+        val target = portfolio("FOND1" to third, "FOND2" to third, "FOND3" to third)
+
+        assertTrue(target.isValid)
+        assertEquals(listOf(34, 33, 33), target.wholePercents())
+    }
+
+    @Test
+    fun `hela procent ger resten till storsta resten`() {
+        // 12,5 / 37,5 / 50 → 12 + 37 + 50 = 99; resten 0,5 lika för de två första, den större vikten vinner.
+        assertEquals(listOf(12, 38, 50), portfolio("FOND1" to 0.125, "FOND2" to 0.375, "FOND3" to 0.5).wholePercents())
+        // Flyttalsfelet i 0,29 × 100 (28,999…) ger inte 28.
+        assertEquals(listOf(71, 29), portfolio("FOND1" to 0.71, "FOND2" to 0.29).wholePercents())
+        assertEquals(listOf(70, 15, 15), portfolio("FOND1" to 0.7, "FOND2" to 0.15, "FOND3" to 0.15).wholePercents())
+    }
 }

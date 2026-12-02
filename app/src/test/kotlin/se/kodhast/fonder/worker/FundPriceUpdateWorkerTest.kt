@@ -43,6 +43,8 @@ import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DecisionNoticePlanner
@@ -1230,6 +1232,38 @@ class FundPriceUpdateWorkerTest {
         )
 
         assertEquals(1, suggestionRepo.recorded.size)
+    }
+
+    @Test
+    fun `med en malportfolj spelas varken planforslag eller avgiftsbyten in - jamforelsen och bevakningarna gar som forut`() = runTest {
+        // SET-12/NAV-9: med ett mål visar Beslut och Fonddetalj inga planförslag eller billigare alternativ,
+        // så Facit (SET-5) får inga rader för råd som aldrig visats.
+        setUpHoldingWithCheaperAlternative()
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("HELD", 1.0))))
+        fundByIsin["SE_A"] = Fund(fundId = "SE_A", name = "Kandidat SE_A", isin = "SE_A")
+        switchWatchRepo.start(
+            SwitchWatch(
+                sellIsin = "SE_SOLD",
+                sellFundName = "Såld",
+                soldAtEpochDay = testDay.minusDays(1).toEpochDay(),
+                candidates = listOf(SwitchWatchCandidate(isin = "SE_A", name = "Kandidat A"))
+            )
+        )
+        val suggestionRepo = FakeSuggestionRecordRepository()
+
+        runScans(refreshSucceeded = true, scanComparisons = true, scanSwitchPlan = true, suggestionRepo = suggestionRepo)
+
+        assertTrue(suggestionRepo.recorded.isEmpty())
+        // Jämförelsen räknas och sparas ändå, och den öppna bevakningens kandidat får sin kurs.
+        assertEquals(listOf("SE_HELD"), suggestCheaperAlternativesCalls.map { it.first })
+        assertTrue("SE_A" in refreshSinceCalls.map { it.second })
+        // Utan mål spelas samma plan och samma alternativ in.
+        preferencesRepository.clearTargetPortfolio()
+        runScans(refreshSucceeded = true, scanComparisons = true, scanSwitchPlan = true, suggestionRepo = suggestionRepo)
+        assertEquals(setOf(SuggestionKind.RISK_PLAN, SuggestionKind.FEE), suggestionRepo.recorded.map { it.kind }.toSet())
     }
 
     @Test

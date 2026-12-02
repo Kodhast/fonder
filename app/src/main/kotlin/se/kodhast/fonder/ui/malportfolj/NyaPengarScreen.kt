@@ -43,6 +43,7 @@ const val NEW_MONEY_AMOUNT_TAG = "nya_pengar_amount"
 fun NyaPengarScreen(
     onBack: () -> Unit,
     onOpenTarget: () -> Unit,
+    onEditTarget: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: NyaPengarViewModel = hiltViewModel()
 ) {
@@ -51,6 +52,7 @@ fun NyaPengarScreen(
         state = state,
         onBack = onBack,
         onOpenTarget = onOpenTarget,
+        onEditTarget = onEditTarget,
         onAmountChange = { viewModel.onEvent(NyaPengarEvent.AmountChanged(it)) },
         onRetry = { viewModel.onEvent(NyaPengarEvent.Retry) },
         modifier = modifier
@@ -61,7 +63,8 @@ fun NyaPengarScreen(
  * Tillståndsdriven, testbar del av [NyaPengarScreen] (ANA-16) på android-ui:s detaljram: beloppet, kortet
  * **Köp så här** (fond och belopp, för en ETF "ca" och antalet hela andelar), kortet **Fördelning efter
  * köpen** och att appen aldrig föreslår sälj – och vart en ETF-rest tog vägen. Utan mål ett tomt läge som
- * leder till Målportfölj; saknas en kurs sägs vilken fond det gäller.
+ * leder till Målportfölj; finns ingen av målets fonder kvar ett tomt läge som leder till Ändra andelar;
+ * saknas en kurs sägs vilken fond det gäller.
  */
 @Composable
 fun NyaPengarContent(
@@ -69,6 +72,7 @@ fun NyaPengarContent(
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
     onOpenTarget: () -> Unit = {},
+    onEditTarget: () -> Unit = {},
     onAmountChange: (String) -> Unit = {},
     onRetry: () -> Unit = {}
 ) {
@@ -90,11 +94,15 @@ fun NyaPengarContent(
             )
             return@EntityDetailScreen
         }
+        if (view.noFundsLeft) {
+            TargetNoFundsLeftState(onEdit = onEditTarget)
+            return@EntityDetailScreen
+        }
         AppTextField(
             value = view.amountText,
             onValueChange = onAmountChange,
             label = stringResource(R.string.nya_pengar_amount_label),
-            suffix = "kr",
+            suffix = stringResource(R.string.unit_kr),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             error = when (view.amount) {
                 NewMoneyAmount.Parsed.Invalid -> stringResource(R.string.nya_pengar_amount_invalid)
@@ -137,15 +145,15 @@ private fun ColumnScope.AllocationCards(view: NewMoneyView, allocation: NewMoney
         }
     }
     val recipient = allocation.redistributedToFundId
-    val rest = when {
+    val note = when {
         allocation.redistributedKr > 0.0 && recipient != null ->
-            " " + stringResource(R.string.format_nya_pengar_redistributed, MoneyFormat.kr(allocation.redistributedKr), view.name(recipient))
+            stringResource(R.string.format_nya_pengar_never_sell_redistributed, MoneyFormat.kr(allocation.redistributedKr), view.name(recipient))
 
-        allocation.leftoverKr > 0.0 -> " " + stringResource(R.string.format_nya_pengar_leftover, MoneyFormat.kr(allocation.leftoverKr))
+        allocation.leftoverKr > 0.0 -> stringResource(R.string.format_nya_pengar_never_sell_leftover, MoneyFormat.kr(allocation.leftoverKr))
 
-        else -> ""
+        else -> stringResource(R.string.nya_pengar_never_sell)
     }
-    ItemRowText(title = null, subtitle = stringResource(R.string.nya_pengar_never_sell) + rest)
+    ItemRowText(title = null, subtitle = note)
 }
 
 /**

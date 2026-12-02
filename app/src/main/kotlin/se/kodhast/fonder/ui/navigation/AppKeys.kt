@@ -121,7 +121,7 @@ data object RiskProfileKey : AppKey
 @Serializable
 data object TargetPortfolioKey : AppKey
 
-/** Ändra målportfölj — vikterna per fond (SET-12), på android-ui:s `EntityEditScreen` (UI-15). */
+/** Ändra andelar — vikterna per fond (SET-12), på android-ui:s `EntityEditScreen` (UI-15). */
 @Serializable
 data object EditTargetPortfolioKey : AppKey
 

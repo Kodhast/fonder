@@ -251,7 +251,9 @@ private data class PlanInput(
     /** De avstådda planbytena ur [DismissedPlanSource] — samma källa och samma resolvering som Beslut, så antalen aldrig skiljer sig. */
     val dismissedPlan: List<SwitchPlanResolver.Suggestion> = emptyList(),
     /** Se [se.kodhast.fonder.data.datastore.PreferencesRepository.switchPlanEmptiedAtEpochMillis]. */
-    val emptiedAtEpochMillis: Long? = null
+    val emptiedAtEpochMillis: Long? = null,
+    /** En målportfölj finns (SET-12) – då visas inga planförslag eller billigare alternativ (ANA-10, NAV-9). */
+    val hasTarget: Boolean = false
 )
 
 /**
@@ -457,6 +459,7 @@ class FondDetaljViewModel @AssistedInject constructor(
         PlanInput(accountType, batch, lookup.byIsin, lookup.lookedUp, history, dismissed.dismissals, dismissed.suggestions)
     }
         .combine(preferencesRepository.switchPlanEmptiedAtEpochMillis) { input, emptiedAt -> input.copy(emptiedAtEpochMillis = emptiedAt) }
+        .combine(preferencesRepository.targetPortfolio) { input, target -> input.copy(hasTarget = target != null) }
 
     /** Öppna bevakningar, de pågående raderna (BYT-1) och den nystartades id — hållna ihop så combinen nedan inte växer i onödan. */
     private class SwitchWatchState(val watchedSellIsins: Set<String>, val inProgress: InProgressSwitches.Keys, val startedWatchId: Long?)
@@ -501,9 +504,10 @@ class FondDetaljViewModel @AssistedInject constructor(
             activeDismissals = SuggestionDismissals.activeKeys(plan.dismissals, today)
         )
         state.copy(
-            feeComparison = visibleFeeComparison,
+            feeComparison = visibleFeeComparison.takeUnless { plan.hasTarget },
             riskLevel = state.content.isin?.let { plan.metadataByIsin[it]?.risk },
-            switchPlan = fundPlan.toImmutableList(),
+            // Med en målportfölj bara pågående byten (sålda, väntar på köp) – samma som Beslut (NAV-9).
+            switchPlan = (if (plan.hasTarget) fundPlan.filter { it.inProgress } else fundPlan).toImmutableList(),
             dismissedPlanCount = dismissedPlan.size,
             dismissedFeeCount = dismissedFeeCount,
             comparisons = comparisonsByIsin.toImmutableMap(),

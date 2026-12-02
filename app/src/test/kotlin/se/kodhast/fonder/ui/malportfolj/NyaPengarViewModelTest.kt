@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -20,6 +21,8 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.usecase.NewMoneyAmount
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
 import se.kodhast.fonder.testing.TestTargetPortfolio
@@ -134,6 +137,24 @@ class NyaPengarViewModelTest {
             view = awaitItemSkipping { it.content()?.amountText != "10000" }.content()!!
             assertEquals(NewMoneyCalc.MissingPrice(listOf("NTE")), view.missingPrice)
             assertNull(view.allocation)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `finns ingen av malets fonder kvar raknas inget - ingen ETF-rest och inga kop`() = runTest(dispatcher) {
+        // Målets fonder har raderats ur appen; ett belopp får inte ge ett tomt "Köp så här" med ETF-resttexten.
+        preferences.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("BORTA1", 0.5), TargetWeight("BORTA2", 0.5))))
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItemSkipping { it.content()?.hasTarget != true }
+            vm.onEvent(NyaPengarEvent.AmountChanged("10 000"))
+            val view = awaitItemSkipping { it.content()?.amountText != "10 000" }.content()!!
+
+            assertTrue(view.hasTarget)
+            assertTrue(view.noFundsLeft)
+            assertNull(view.allocation)
+            assertTrue(view.buys.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }

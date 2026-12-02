@@ -63,7 +63,7 @@ fun AndraMalportfoljScreen(
 
 /**
  * Tillståndsdriven, testbar del av [AndraMalportfoljScreen] (SET-12) på android-ui:s `EntityEditScreen`
- * (UI-15): liten topprad med "Ändra målportfölj" och Spara, "Släng ändringar?" vid bakåt, sparfel som
+ * (UI-15): liten topprad med "Ändra andelar" och Spara, "Släng ändringar?" vid bakåt, sparfel som
  * snackbar, läsfel med "Försök igen" och tillbaka efter sparning. En rad per fond med andelen i hela
  * procent, summan och – när den inte är 100 % – hur mycket som saknas eller är för mycket; Spara är
  * släckt tills dess. **Lägg till fond** öppnar ett bottenark med fonderna i appen som inte redan är med.

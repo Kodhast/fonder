@@ -1,6 +1,7 @@
 package se.kodhast.fonder.domain.model
 
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlinx.serialization.Serializable
 
 /**
@@ -44,6 +45,24 @@ data class TargetPortfolio(
             weights.map { it.fundId }.toSet().size == weights.size &&
             weights.all { it.weight > 0.0 && it.weight.isFinite() } &&
             abs(weightSum - 1.0) <= SUM_TOLERANCE
+
+    /**
+     * Vikterna i **hela procent** som tillsammans blir exakt 100 – formuläret i Ändra andelar (SET-12) visar
+     * ett sparat mål så. Största-rest-metoden: varje vikt avrundas nedåt och de procentenheter som fattas
+     * går till raderna med störst rest (vid lika rest den största vikten, sedan den första), så att t.ex.
+     * tre fonder med en tredjedel var blir 34 + 33 + 33 och inte 33 + 33 + 33 = 99. Bara meningsfull för
+     * ett giltigt mål ([isValid]).
+     */
+    fun wholePercents(): List<Int> {
+        val exact = weights.map { it.weight * 100.0 }
+        val floors = exact.map { floor(it).toInt() }.toMutableList()
+        val missing = 100 - floors.sum()
+        exact.indices
+            .sortedWith(compareByDescending<Int> { exact[it] - floors[it] }.thenByDescending { exact[it] }.thenBy { it })
+            .take(missing.coerceIn(0, floors.size))
+            .forEach { floors[it] += 1 }
+        return floors
+    }
 
     companion object {
         /**

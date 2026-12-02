@@ -529,9 +529,9 @@ class BeslutScreenTest {
         nextFundName = "Tillväxtmarknader Index",
         nextUnderKr = 8_490.0,
         deviations = listOf(
-            TargetDeviation("Nordisk Global Index", 10_580.0),
-            TargetDeviation("Nordisk Teknik 100 UCITS ETF", -2_090.0),
-            TargetDeviation("Tillväxtmarknader Index", -8_490.0)
+            TargetDeviation("Nordisk Global Index", 10_580.0, 0.70),
+            TargetDeviation("Nordisk Teknik 100 UCITS ETF", -2_090.0, 0.15),
+            TargetDeviation("Tillväxtmarknader Index", -8_490.0, 0.15)
         )
     )
 
@@ -580,11 +580,48 @@ class BeslutScreenTest {
 
     @Test
     fun `ligger portfoljen pa malet sags det`() {
-        val onTarget = withTarget.withDecisions(withTarget.decisions.copy(targetAdvice = TargetAdvice(deviations = listOf(TargetDeviation("Nordisk Global Index", 0.2)))))
+        val onTarget = withTarget.withDecisions(withTarget.decisions.copy(targetAdvice = TargetAdvice(deviations = listOf(TargetDeviation("Nordisk Global Index", 0.2, 1.0)))))
         composeRule.setContent { FonderTheme { BeslutContent(state = onTarget) } }
 
         composeRule.onNodeWithText("Portföljen ligger på målet.").assertIsDisplayed()
         composeRule.onNodeWithText("På målet", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `finns ingen av malets fonder kvar leder kortet till Andra andelar - inte till nya pengar`() {
+        val noFunds = withTarget.withDecisions(withTarget.decisions.copy(targetAdvice = TargetAdvice(noFundsLeft = true)))
+        var edit = 0
+        composeRule.setContent { FonderTheme { BeslutContent(state = noFunds, onEditTargetPortfolio = { edit++ }) } }
+
+        composeRule.onNodeWithText("Fonderna i målet finns inte längre.").assertIsDisplayed()
+        composeRule.onNodeWithText("Ändra andelarna och välj fonder som finns i appen.").assertIsDisplayed()
+        composeRule.onNodeWithText("Portföljen ligger på målet.").assertDoesNotExist()
+        composeRule.onNodeWithText("Räkna på nya pengar").assertDoesNotExist()
+        composeRule.onNodeWithText("Ändra andelar").performScrollTo().performClick()
+        assertEquals(1, edit)
+    }
+
+    @Test
+    fun `utan nagot investerat fordelas nasta insattning enligt malet och raderna visar bara malet`() {
+        val firstDeposit = TargetAdvice(
+            deviations = listOf(TargetDeviation("Nordisk Global Index", 0.0, 0.70), TargetDeviation("Tillväxtmarknader Index", 0.0, 0.30)),
+            nothingInvested = true
+        )
+        val state = withTarget.withDecisions(withTarget.decisions.copy(targetAdvice = firstDeposit))
+        composeRule.setContent { FonderTheme { BeslutContent(state = state) } }
+
+        composeRule.onNodeWithText("Fördela nästa insättning enligt målet.").assertIsDisplayed()
+        composeRule.onNodeWithText("Portföljen ligger på målet.").assertDoesNotExist()
+        composeRule.onNodeWithText("På målet", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Mål ${MoneyFormat.percent(0.70)}", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `malkortets knapp ar sekundar bara nar en sald rad vantar`() {
+        // D-3: en primärknapp per skärm – den sålda radens "Välj köpfond" är det brådskande.
+        assertEquals(true, withTarget.targetActionSecondary)
+        val noSold = withTarget.withDecisions(PendingDecisions(targetAdvice = advice).withSwitches(emptyList(), today))
+        assertEquals(false, noSold.targetActionSecondary)
     }
 
     @Config(qualifiers = "w390dp-h1400dp-xxhdpi")

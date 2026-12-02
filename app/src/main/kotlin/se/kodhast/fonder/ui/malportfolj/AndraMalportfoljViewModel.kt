@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -33,11 +32,11 @@ import se.kodhast.ui.common.EditorState
 import se.kodhast.ui.common.EditorUiState
 import se.kodhast.ui.common.Validator
 
-/** En fonds rad i Ändra målportfölj: fonden och andelen i hela procent som text (tomt = 0). */
+/** En fonds rad i Ändra andelar: fonden och andelen i hela procent som text (tomt = 0). */
 @Immutable
 data class TargetWeightRow(val fundId: String, val percentText: String = "")
 
-/** Formulärvärdet i Ändra målportfölj – det [EditorState] håller. */
+/** Formulärvärdet i Ändra andelar – det [EditorState] håller. */
 @Immutable
 data class TargetPortfolioForm(val rows: ImmutableList<TargetWeightRow> = persistentListOf()) {
     /** Summan av andelarna i hela procent; ett tomt fält räknas som 0. */
@@ -61,7 +60,7 @@ internal val targetPortfolioValidator = Validator<TargetPortfolioForm> { form ->
 }
 
 /**
- * Det Ändra målportfölj visar: formuläret ([editor], det `EntityEditScreen` läser – laddning, läsfel,
+ * Det Ändra andelar visar: formuläret ([editor], det `EntityEditScreen` läser – laddning, läsfel,
  * sparning, sparfel, ändrat och giltigt), fonderna i appen ([funds], för namnen och fondväljaren) och om
  * ett mål redan är sparat ([hasSavedTarget] – då kan det tas bort).
  */
@@ -83,7 +82,7 @@ data class AndraMalportfoljUiState(
     fun fund(fundId: String): Fund? = funds.firstOrNull { it.fundId == fundId }
 }
 
-/** Användarens handlingar i Ändra målportfölj, till [AndraMalportfoljViewModel.onEvent]. */
+/** Användarens handlingar i Ändra andelar, till [AndraMalportfoljViewModel.onEvent]. */
 sealed interface AndraMalportfoljEvent {
     /** Andelen i procent för en fond. */
     data class PercentChanged(val fundId: String, val percentText: String) : AndraMalportfoljEvent
@@ -102,7 +101,7 @@ sealed interface AndraMalportfoljEvent {
 }
 
 /**
- * **Ändra målportfölj** (SET-12): en rad per fond med andelen i hela procent, Spara bara när summan är
+ * **Ändra andelar** (SET-12): en rad per fond med andelen i hela procent, Spara bara när summan är
  * exakt 100 %, och "Ta bort" för hela målet. Första gången förifylls raderna med innehaven, utan andelar.
  * Bara fonder som finns i appen kan läggas till. Formuläret är android-ui:s [EditorState] med
  * [EditorLoader], som Riskprofilen.
@@ -169,13 +168,15 @@ class AndraMalportfoljViewModel @Inject constructor(
 }
 
 /**
- * Formuläret ur det sparade målet (andelarna i hela procent), eller första gången innehaven utan andelar
+ * Formuläret ur det sparade målet (andelarna i hela procent, [TargetPortfolio.wholePercents]), eller första gången innehaven utan andelar
  * – så att man bara behöver fylla i procenten.
  */
 private fun TargetPortfolioSnapshot.toForm(): TargetPortfolioForm {
     val saved = target
     val rows = if (saved != null) {
-        saved.weights.map { TargetWeightRow(it.fundId, (it.weight * 100).roundToInt().toString()) }
+        // Hela procent som blir exakt 100 även när vikterna inte är det (1/3 var ur en säkerhetskopia) –
+        // annars spärrades Spara utan att användaren ändrat något.
+        saved.weights.zip(saved.wholePercents()) { weight, percent -> TargetWeightRow(weight.fundId, percent.toString()) }
     } else {
         holdings.map { TargetWeightRow(it.fund.fundId) }
     }

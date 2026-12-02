@@ -814,14 +814,14 @@
     <string name="malportfolj_empty_body">Ange hur stor del av sparandet varje fond ska vara. Då visar appen var nästa insättning gör mest nytta.</string>
     <string name="malportfolj_empty_action">Sätt en målportfölj</string>
     <string name="settings_target_portfolio_body">Bestäm hur stor del varje fond ska ha och räkna på nya pengar.</string>
-    <string name="malportfolj_edit_title">Ändra mål</string>
+    <string name="malportfolj_edit_title">Ändra andelar</string>
     <string name="malportfolj_edit_intro">Ange hur stor del av sparandet varje fond ska vara.</string>
     <string name="malportfolj_edit_field_label">Andel</string>
     <string name="malportfolj_edit_sum_label">Summa</string>
     <string name="format_malportfolj_sum_value">%1$d %%</string>
-    <string name="malportfolj_sum_error" formatted="false">Vikterna ska bli 100 % tillsammans.</string>
-    <string name="format_malportfolj_sum_missing">%1$d %% saknas. Vikterna ska bli 100 %% tillsammans.</string>
-    <string name="format_malportfolj_sum_too_much">%1$d %% för mycket. Vikterna ska bli 100 %% tillsammans.</string>
+    <string name="malportfolj_sum_error" formatted="false">Andelarna ska bli 100 % tillsammans.</string>
+    <string name="format_malportfolj_sum_missing">%1$d %% saknas. Andelarna ska bli 100 %% tillsammans.</string>
+    <string name="format_malportfolj_sum_too_much">%1$d %% för mycket. Andelarna ska bli 100 %% tillsammans.</string>
     <string name="malportfolj_edit_zero_note">En fond med 0 % tas bort ur målet när du sparar.</string>
     <string name="malportfolj_add_fund">Lägg till fond</string>
     <string name="malportfolj_pick_title">Lägg till fond</string>
@@ -831,6 +831,7 @@
     <string name="malportfolj_delete_message">Förslag på fondbyten visas igen på Beslut.</string>
     <string name="nya_pengar_title">Nya pengar</string>
     <string name="nya_pengar_amount_label">Belopp att sätta in</string>
+    <string name="unit_kr">kr</string>
     <string name="nya_pengar_amount_invalid">Ange ett belopp större än 0 kr.</string>
     <string name="format_nya_pengar_amount_too_large">Beloppet är för stort. Högst %1$s.</string>
     <string name="nya_pengar_hint">Skriv ett belopp, så räknar appen hur det ska fördelas mot målet. Inget sparas.</string>
@@ -845,8 +846,8 @@
     </plurals>
     <string name="format_nya_pengar_after">%1$s · mål %2$s</string>
     <string name="nya_pengar_never_sell">Appen föreslår aldrig att du säljer.</string>
-    <string name="format_nya_pengar_redistributed">ETF:en köps i hela andelar, så %1$s gick till %2$s i stället.</string>
-    <string name="format_nya_pengar_leftover">ETF:en köps i hela andelar, så %1$s blir över.</string>
+    <string name="format_nya_pengar_never_sell_redistributed">Appen föreslår aldrig att du säljer. ETF:en köps i hela andelar, så %1$s gick till %2$s i stället.</string>
+    <string name="format_nya_pengar_never_sell_leftover">Appen föreslår aldrig att du säljer. ETF:en köps i hela andelar, så %1$s blir över.</string>
     <string name="format_nya_pengar_missing_price">Kurs saknas för %1$s. Utan kurs går det inte att räkna hur pengarna ska fördelas.</string>
     <string name="nya_pengar_empty_body">Sätt en målportfölj först, så räknar appen hur nya pengar ska fördelas.</string>
     <string name="nya_pengar_empty_action">Visa målportföljen</string>
@@ -856,5 +857,10 @@
     <string name="beslut_target_on_target">Portföljen ligger på målet.</string>
     <string name="beslut_target_on_target_body">Sätt nästa insättning enligt vikterna. Du behöver inte sälja något.</string>
     <string name="beslut_target_show">Visa målportföljen</string>
+    <string name="beslut_target_first_deposit">Fördela nästa insättning enligt målet.</string>
+    <string name="beslut_target_first_deposit_body">Fonderna i målet har inget värde än. Du behöver inte sälja något.</string>
+    <string name="target_no_funds_title">Fonderna i målet finns inte längre.</string>
+    <string name="target_no_funds_body">Ändra andelarna och välj fonder som finns i appen.</string>
+    <string name="target_no_funds_action">Ändra andelar</string>
     <string name="beslut_target_switches_hidden">Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den kommer de tillbaka.</string>
 </resources>

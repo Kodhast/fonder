@@ -34,6 +34,7 @@ import se.kodhast.ui.common.restartOn
  * giltigt belopp – fördelningen ur [NewMoneyCalc.allocate]. Fonderna i målet ([funds]) ger namnen och
  * ETF-märket.
  *
+ * @param noFundsLeft ingen av målets fonder finns kvar i appen – inget räknas, skärmen leder till Ändra andelar.
  * @param missingPrice fonder i målet utan kurs – sägs ut även innan ett belopp skrivits.
  * @param allocation fördelningen, null utan giltigt belopp eller när en kurs saknas.
  * @param buys köpen i visningsordning ([buysLargestFirst]).
@@ -42,6 +43,7 @@ import se.kodhast.ui.common.restartOn
 @Immutable
 data class NewMoneyView(
     val hasTarget: Boolean = false,
+    val noFundsLeft: Boolean = false,
     val amountText: String = "",
     val amount: NewMoneyAmount.Parsed = NewMoneyAmount.Parsed.Empty,
     val funds: ImmutableMap<String, Fund> = persistentMapOf(),
@@ -60,6 +62,7 @@ data class NewMoneyView(
             val parsed = NewMoneyAmount.parse(amountText)
             val funds = snapshot.members.associate { it.fund.fundId to it.fund }.toImmutableMap()
             if (snapshot.target == null) return NewMoneyView(hasTarget = false, amountText = amountText, amount = parsed)
+            if (snapshot.noFundsLeft) return NewMoneyView(hasTarget = true, noFundsLeft = true, amountText = amountText, amount = parsed)
             val result = snapshot.allocate((parsed as? NewMoneyAmount.Parsed.Amount)?.kr ?: 0.0)
             val allocation = (result as? NewMoneyCalc.Allocation)?.takeIf { parsed is NewMoneyAmount.Parsed.Amount }
             return NewMoneyView(
