@@ -383,7 +383,7 @@ class TransactionFormViewModel @AssistedInject constructor(
         prefill.value = PrefillState(fundLocked = true, prefillAmountKr = amount.takeIf { shares != null })
         return blank.copy(
             fund = fund,
-            priceText = nav?.toString().orEmpty(),
+            priceText = nav?.let { SwedishNumberFormat.formatPrice(it) }.orEmpty(),
             sharesText = shares?.let { SwedishNumberFormat.format(it, TransactionPrefill.SHARE_DECIMALS) }.orEmpty()
         )
     }
@@ -432,7 +432,7 @@ class TransactionFormViewModel @AssistedInject constructor(
         priceLookupJob = viewModelScope.launch {
             val nav = fundPriceRepository.latestPrice(fund.fundId)?.nav ?: return@launch
             // Förifyllt, inte skrivet: kursfältet räknas inte som rört.
-            editor.update { form -> if (form.fund?.fundId == fund.fundId) form.copy(priceText = nav.toString()) else form }
+            editor.update { form -> if (form.fund?.fundId == fund.fundId) form.copy(priceText = SwedishNumberFormat.formatPrice(nav)) else form }
         }
     }
 

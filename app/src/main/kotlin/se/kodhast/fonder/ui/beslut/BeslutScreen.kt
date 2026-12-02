@@ -285,7 +285,7 @@ private fun CaptionText(text: String) {
 
 /**
  * Chipets text för en rad (BYT-4) — vad rådet gör, inte varifrån det kommer: "Sänker risken · steg 1",
- * "Sparar avgift · påverkar inte risken", "Sålt · dag 2 av 30 · välj köpfond". Tillståndet står
+ * "Sparar avgift · samma risk", "Sålt · dag 2 av 30 · välj köpfond". Tillståndet står
  * alltid i text (UI-3).
  */
 @Composable

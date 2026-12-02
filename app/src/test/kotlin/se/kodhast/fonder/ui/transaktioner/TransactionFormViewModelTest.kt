@@ -190,7 +190,7 @@ class TransactionFormViewModelTest {
 
             vm.onEvent(TransactionFormEvent.FundSelected(fund))
             state = awaitItemSkipping { it.priceText.isEmpty() }
-            assertEquals("175.5", state.priceText)
+            assertEquals("175,50", state.priceText)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -210,7 +210,7 @@ class TransactionFormViewModelTest {
 
             vm.onEvent(TransactionFormEvent.FundSelected(fund))
             state = awaitItemSkipping { it.priceText.isEmpty() }
-            assertEquals("175.5", state.priceText)
+            assertEquals("175,50", state.priceText)
 
             vm.onEvent(TransactionFormEvent.FundSelected(utanKurs))
             state = awaitItemSkipping { it.selectedFund?.fundId != utanKurs.fundId }
@@ -239,11 +239,11 @@ class TransactionFormViewModelTest {
             vm.onEvent(TransactionFormEvent.FundSelected(annanFond))
 
             state = awaitItemSkipping { it.priceText.isEmpty() }
-            assertEquals("99.0", state.priceText)
+            assertEquals("99,00", state.priceText)
 
             // Även efter att det långsamma uppslaget skulle ha hunnit svara.
             advanceTimeBy(5_000)
-            assertEquals("99.0", vm.uiState.value.priceText)
+            assertEquals("99,00", vm.uiState.value.priceText)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -436,7 +436,7 @@ class TransactionFormViewModelTest {
             assertEquals(TransactionType.SALJ, state.type)
             assertTrue(state.prefilled && state.fundLocked && state.typeLocked)
             assertEquals(today, state.date)
-            assertEquals("325.0", state.priceText)
+            assertEquals("325,00", state.priceText)
             assertEquals("38,4615", state.sharesText)
             assertEquals(12_500.0, state.prefillAmountKr!!, 1e-9)
             assertEquals(FollowIntro(planIndex = 0, buyFundName = "Kandidat", amountKr = 12_500.0), state.followIntro)
@@ -672,7 +672,7 @@ class TransactionFormViewModelTest {
             vm.onEvent(TransactionFormEvent.FundSelected(other))
             state = awaitUntil { it.loaded() && it.selectedFund != null && it.priceText.isNotEmpty() }
             assertEquals(held, state.selectedFund)
-            assertEquals("325.0", state.priceText)
+            assertEquals("325,00", state.priceText)
             cancelAndIgnoreRemainingEvents()
         }
     }

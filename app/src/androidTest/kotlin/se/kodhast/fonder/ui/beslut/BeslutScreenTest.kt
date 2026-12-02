@@ -243,7 +243,7 @@ class BeslutScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Sparar avgift · påverkar inte risken").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sparar avgift · samma risk").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Dyr fond → Billig fond").performScrollTo().assertIsDisplayed()
         // 1,40 % − 0,40 % av 500 kr = 5 kr per år (under tusen: se tusentalsavgränsaren ovan).
         composeRule.onNodeWithText("Samma sorts fond, 1,40 % → 0,40 % i avgift. Ca 5 kr/år.").assertExists()

@@ -24,6 +24,7 @@ import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
+import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
 import se.kodhast.fonder.ui.components.ImportCompleteDialog
 import se.kodhast.fonder.ui.transaktioner.labelRes
 import se.kodhast.ui.components.AppButton
@@ -127,7 +128,7 @@ private fun ImportRowCard(
             onIncludedChange = onIncludedChange,
             fundName = row.fundName,
             supportingText = stringResource(R.string.format_import_row_isin, row.isin),
-            detail = stringResource(R.string.format_transaktion_rad, row.shares.toString(), MoneyFormat.kr(row.averageCostPerShare)),
+            detail = stringResource(R.string.format_transaktion_rad, SwedishNumberFormat.formatShares(row.shares), MoneyFormat.kr(row.averageCostPerShare)),
             catalogFunds = catalogFunds,
             matchedFund = rowState.matchedFund,
             matchConfidence = rowState.matchConfidence,
@@ -192,8 +193,8 @@ private fun ImportRowCard(
             Text(
                 stringResource(
                     R.string.format_import_shares_mismatch,
-                    rowState.occasionSharesTotal.toString(),
-                    row.shares.toString()
+                    SwedishNumberFormat.formatShares(rowState.occasionSharesTotal),
+                    SwedishNumberFormat.formatShares(row.shares)
                 ),
                 style = AppTheme.typography.itemSubtitle,
                 color = MaterialTheme.colorScheme.error
