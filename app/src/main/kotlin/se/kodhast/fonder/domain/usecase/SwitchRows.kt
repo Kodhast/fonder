@@ -113,6 +113,13 @@ data class SwitchRows(
 
     val isEmpty: Boolean get() = active.isEmpty()
 
+    /**
+     * Det första bytet som väntar på användaren – Översiktens råd (HEM-13). Listans ordning gäller: Sålt,
+     * planens förslag, billigare alternativ; ett förslag räknas bara när det väntar ([SwitchRow.Suggested.waiting]).
+     * Null när inget väntar. Antalet råd därutöver är [waitingCount] − 1.
+     */
+    val firstWaiting: SwitchRow? get() = active.firstOrNull { it is SwitchRow.Sold || (it is SwitchRow.Suggested && it.waiting) }
+
     companion object {
 
         /**
