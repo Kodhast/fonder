@@ -38,6 +38,7 @@ import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
+import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
@@ -107,7 +108,8 @@ class FondDetaljViewModelTest {
 
     private fun transaction(epochDay: Long) = Transaction(fundId = fund.fundId, type = TransactionType.KOP, epochDay = epochDay, shares = 1.0, pricePerShare = 100.0)
 
-    private val fakeTransactionRepo = object : TransactionRepository {
+    // Skrivvägarna FondDetalj inte använder (ändra, rätta datum, radera, töm) går till den delade fake:n.
+    private val fakeTransactionRepo = object : TransactionRepository by FakeTransactionRepository() {
         override fun observeFunds(): Flow<List<Fund>> = funds
         override fun observeTransactions(): Flow<List<Transaction>> = allTransactions
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactionsForFund
@@ -116,12 +118,9 @@ class FondDetaljViewModelTest {
             funds.value = funds.value.map { if (it.fundId == fund.fundId) fund else it }
         }
         override suspend fun addTransaction(tx: Transaction): Long = 0
-        override suspend fun correctDate(id: Long, epochDay: Long) {}
         override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
             funds.value = funds.value.map { if (it.fundId == fundId) it.copy(manualFeePercent = percent) else it }
         }
-        override suspend fun deleteTransaction(id: Long) {}
-        override suspend fun clearAll() {}
     }
 
     private val fakePriceRepo = object : FundPriceRepository by FakeCachedPriceRepository() {
@@ -620,6 +619,9 @@ class FondDetaljViewModelTest {
             var state = awaitItemSkipping { it.loading }
             assertEquals(today.minusYears(1).toEpochDay(), state.content.firstPurchaseEpochDay)
             assertEquals(1000.0, state.content.netInvested)
+            // Innehavskortets värde och "värde per <datum>" (ANA-10): kursen innehavet värderats med.
+            assertEquals(1000.0, state.content.holdingValue)
+            assertEquals(today.toEpochDay(), state.content.holdingNavEpochDay)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -824,6 +826,8 @@ class FondDetaljViewModelTest {
             assertEquals(5, suggestion.fromLevel)
             assertEquals(4, suggestion.toLevel)
             assertEquals(4000.0, suggestion.switchValueKr)
+            // Rådets "steg 1 av 1" (ANA-10): hela planens längd.
+            assertEquals(1, state.planSize)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -848,6 +852,8 @@ class FondDetaljViewModelTest {
             val state = expectMostRecentItem()
             assertTrue(state.switchPlan.isEmpty())
             assertNull(state.feeComparison)
+            // Rådet säger varför – aldrig "Behåll fonden" eller inget kort (ANA-4).
+            assertEquals(FundAdvice.None(NoAdviceReason.TARGET), state.fundAdvice())
 
             // Ett pågående byte ur planen (BYT-1) står kvar, som på Beslut.
             fakeSwitchWatchRepo.start(
@@ -857,6 +863,7 @@ class FondDetaljViewModelTest {
             assertTrue(withWatch.switchPlan.single().inProgress)
             assertNull(withWatch.feeComparison)
             assertTrue(withWatch.hasTarget)
+            assertEquals(FundAdvice.None(NoAdviceReason.FOLLOWED), withWatch.fundAdvice())
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()
@@ -970,6 +977,8 @@ class FondDetaljViewModelTest {
             var state = awaitItemSkipping { it.loading }
             advanceUntilIdle()
             assertTrue("Planen nämner inte den öppnade fonden", state.switchPlan.isEmpty())
+            // Planens längd räknas på hela planen, också när ingen rad rör fonden – "steg k av n" (ANA-10).
+            assertEquals(1, vm.uiState.value.planSize)
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()

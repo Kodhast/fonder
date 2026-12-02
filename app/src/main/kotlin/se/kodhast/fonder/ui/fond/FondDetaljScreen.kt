@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,10 +31,13 @@ import java.time.format.DateTimeFormatter
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
+import se.kodhast.fonder.domain.usecase.HoldingHeadline
 import se.kodhast.fonder.domain.usecase.ManualFee
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.TaxCalc
+import se.kodhast.fonder.ui.components.AdviceAction
+import se.kodhast.fonder.ui.components.AdviceCard
 import se.kodhast.fonder.ui.components.AnalysisGuidanceCard
 import se.kodhast.fonder.ui.components.AnalysisStatusBanner
 import se.kodhast.fonder.ui.components.ApproxTaxRow
@@ -46,9 +52,11 @@ import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ComparisonChart
 import se.kodhast.fonder.ui.diagram.FundLineChart
 import se.kodhast.fonder.ui.navigation.TransactionFormKey
+import se.kodhast.fonder.ui.theme.Gain
+import se.kodhast.fonder.ui.theme.MonoAmountStyle
+import se.kodhast.fonder.ui.theme.ReturnColors
 import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.AppCard
-import se.kodhast.ui.components.AppDivider
 import se.kodhast.ui.components.AppTextField
 import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.ConfirmDialog
@@ -59,18 +67,19 @@ import se.kodhast.ui.components.GroupLabel
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.R as UiR
-import se.kodhast.ui.components.SectionHeader
+import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
+import se.kodhast.ui.theme.Tone
 
 private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
 /**
- * Fonddetalj — appens beslutsstöd för en enskild fond (ANA-10, issue #85). Kortet leder med
- * **bytesbeslutet**: verdiktrad (säljsignal-status ANA-3, risknivå UI-10 och neutral kontext
- * ANA-6) följd av de bytesförslag som rör fonden — riskprofilens bytesplan (HEM-8) och de
- * billigare, likvärdiga alternativen (ANA-9) — där varje förslag kan fällas ut till ett
- * jämförelsediagram (ANA-11). Under det ligger fondens egen kurshistorik i diagram (issue #7,
- * #7-uppföljning); den radvisa kurstabellen är borttagen (NAV-2).
+ * Fonddetalj — appens beslutsstöd för en enskild fond (ANA-10, issue #85; mockup steg 4 i planen för en
+ * nybörjarvänligare app). Överst **innehavet** (värdet och utvecklingen sedan första köpet, POR-6), sedan
+ * **rådet** i ett kort: ett förslag ur riskprofilens bytesplan (HEM-8) eller ett billigare, likvärdigt
+ * alternativ (ANA-9) med Följ, eller "Behåll fonden"; "Varför?" fäller ut motiveringen, jämförelsediagrammet
+ * (ANA-11) och resten av förslagen. Under det fondens egen kurshistorik i diagram (issue #7); den radvisa
+ * kurstabellen är borttagen (NAV-2).
  *
  * Allt förklarande material — analysens nyckeltal (ANA-1/ANA-7), signalförklaringarna (ANA-5)
  * och ordlistan (ANA-6) — ligger i hopfällda sektioner: det är underlag man slår upp, inte det
@@ -178,7 +187,7 @@ fun FondDetaljContent(
     }
 }
 
-/** Fonddetaljens sektioner i ramens kolumn, i den ordning ANA-10 anger. */
+/** Fonddetaljens sektioner i ramens kolumn, i den ordning ANA-10 anger (mockup steg 4). */
 @Composable
 private fun ColumnScope.FondDetaljSections(
     state: FondDetaljUiState,
@@ -198,24 +207,27 @@ private fun ColumnScope.FondDetaljSections(
     val chartPoints = remember(fund.prices) {
         fund.prices.sortedBy { it.epochDay }.map { it.epochDay to it.nav }
     }
-    FundHeader(state = state)
+    val firstPurchaseEpochDay = fund.firstPurchaseEpochDay
+    val netInvested = fund.netInvested
+    if (firstPurchaseEpochDay != null && netInvested != null) {
+        HoldingCard(state = state, firstPurchaseEpochDay = firstPurchaseEpochDay, boughtFor = netInvested)
+    } else {
+        // En bevakad fond utan innehav: bara märkningarna, inget innehavskort.
+        FundBadges(state = state)
+    }
     state.feeStatus?.let { FeeRow(status = it, onChange = { onFeeEvent(FondDetaljEvent.FeeDialogOpened) }) }
+    AdviceSection(
+        state = state,
+        chartPoints = chartPoints,
+        onSuggestionExpand = onSuggestionExpand,
+        onFollow = onFollow,
+        onFollowFee = onFollowFee,
+        onStartSwitchWatch = onStartSwitchWatch
+    )
+    // Statusbannern (ANA-3) och kontexttexten (ANA-6) står kvar ovanför kurshistoriken.
     if (fund.analysis != null) {
         AnalysisStatusBanner(analysis = fund.analysis)
         AnalysisGuidanceCard(analysis = fund.analysis)
-    }
-    // En börshandlad fond jämförs inte mot billigare alternativ (POR-11) – avsnittet står bara kvar om
-    // riskprofilens bytesplan nämner den.
-    if (!fund.etf || state.switchPlan.isNotEmpty()) {
-        SwitchDecisionSection(
-            state = state,
-            chartPoints = chartPoints,
-            onSuggestionExpand = onSuggestionExpand,
-            onFollow = onFollow,
-            onFollowFee = onFollowFee,
-            onStartSwitchWatch = onStartSwitchWatch
-        )
-        AppDivider()
     }
     FundLineChart(
         points = chartPoints,
@@ -253,6 +265,397 @@ private fun ColumnScope.FondDetaljSections(
         ItemRowText(title = null, subtitle = stringResource(R.string.fond_etf_note), modifier = Modifier.padding(bottom = Spacing.s))
     }
 }
+
+/** Märkningarna: säljsignal-status (ANA-3), risknivå (UI-10) och ETF (POR-11). Fondens namn står i ramens topprad. */
+@Composable
+private fun FundBadges(state: FondDetaljUiState, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        state.content.analysis?.status?.let { status -> StatusDot(status) }
+        RiskBadge(level = state.riskLevel)
+        if (state.content.etf) EtfBadge()
+    }
+}
+
+/**
+ * Innehavskortet överst (POR-6, ANA-10, mockup steg 4): "Ditt innehav" med märkningarna, värdet stort, vinsten
+ * eller förlusten sedan första köpet i kr och % i vinst-/förlustfärgen och en dämpad rad "Köpt för … · första
+ * köp … · värde per …". Talen kommer ur [HoldingHeadline], som också säger vad "Köpt för" är: de kvarvarande
+ * andelarnas anskaffningsvärde enligt genomsnittsmetoden ([FundDetail.netInvested]), inte allt som någonsin
+ * betalats. Utan kurs "Kurs saknas ännu" i stället för värdet – aldrig ett påhittat värde (POR-3).
+ */
+@Composable
+private fun HoldingCard(state: FondDetaljUiState, firstPurchaseEpochDay: Long, boughtFor: Double) {
+    val content = state.content
+    val headline = content.holdingValue?.let { HoldingHeadline.of(it, boughtFor) }
+    val firstPurchase = LocalDate.ofEpochDay(firstPurchaseEpochDay).format(dateFormatter)
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.fond_holding_title),
+                style = AppTheme.typography.itemTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            FundBadges(state = state)
+        }
+        if (headline != null) {
+            Text(MoneyFormat.kr(headline.valueKr), style = MonoAmountStyle.merge(AppTheme.typography.bigNumber))
+            val gainKr = MoneyFormat.krSigned(headline.gainKr)
+            Text(
+                headline.gainFraction?.let { stringResource(R.string.format_fond_holding_gain, gainKr, MoneyFormat.percentSigned(it)) }
+                    ?: stringResource(R.string.format_fond_holding_gain_kr, gainKr),
+                style = MonoAmountStyle.merge(AppTheme.typography.itemTitle),
+                color = ReturnColors.forAmount(headline.gainKr)
+            )
+        } else {
+            Text(stringResource(R.string.portfolj_price_missing), style = AppTheme.typography.itemTitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val boughtForText = MoneyFormat.kr(headline?.boughtForKr ?: boughtFor)
+        val asOf = content.holdingNavEpochDay?.takeIf { headline != null }?.let { LocalDate.ofEpochDay(it).format(dateFormatter) }
+        Text(
+            asOf?.let { stringResource(R.string.format_fond_holding_bought_as_of, boughtForText, firstPurchase, it) }
+                ?: stringResource(R.string.format_fond_holding_bought, boughtForText, firstPurchase),
+            style = MonoAmountStyle.merge(AppTheme.typography.itemSubtitle),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * Rådet (ANA-10, mockup steg 4) — det man öppnar fondkortet för: *ska jag byta, och i så fall till vad?* Ett
+ * kort med **ett** förslag ([fundAdvice]: planens rad före ett billigare alternativ), en mening om varför och
+ * Följ; "Varför?" fäller ut allt bytesavsnittet visade förut ([SwitchDetails]). Utan förslag "Behåll fonden"
+ * eller "Inget råd för den här fonden just nu" med skälet – aldrig en tom yta (ANA-4-principen).
+ *
+ * Följ öppnar säljformuläret förifyllt (BYT-2); appen genomför aldrig ett byte. Ett utfällt "Varför?" hämtar
+ * jämförelsediagrammet för rådets fond (ANA-11) – först då, inte när kortet öppnas.
+ */
+@Composable
+private fun AdviceSection(
+    state: FondDetaljUiState,
+    chartPoints: List<Pair<Long, Double>>,
+    onSuggestionExpand: (String) -> Unit,
+    onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
+    onFollowFee: (Long) -> Unit,
+    onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit
+) {
+    val advice = state.fundAdvice()
+    if (advice == FundAdvice.Hidden) return
+    if (advice == FundAdvice.Keep) {
+        AdviceCard(
+            title = stringResource(R.string.fond_advice_keep_title),
+            body = stringResource(R.string.fond_advice_keep_body),
+            tone = Tone.Gain,
+            icon = UiR.drawable.ic_check
+        )
+        return
+    }
+    var whyExpanded by rememberSaveable { mutableStateOf(false) }
+    val adviceIsin = when (advice) {
+        is FundAdvice.Plan -> advice.suggestion.counterpartIsin(state.content.isin)
+        is FundAdvice.Fee -> advice.alternative.candidate.isin
+        else -> null
+    }
+    // Diagrammet hämtas när "Varför?" fälls ut (synkront i klicket) – och om rådet byts medan det står
+    // utfällt (ANA-11). [fetchedFor] hindrar att samma råd hämtas två gånger.
+    var fetchedFor by remember { mutableStateOf<String?>(null) }
+    val fetchComparison = {
+        if (adviceIsin != null && adviceIsin != fetchedFor) {
+            fetchedFor = adviceIsin
+            onSuggestionExpand(adviceIsin)
+        }
+    }
+    val onWhyToggle = {
+        whyExpanded = !whyExpanded
+        if (whyExpanded) fetchComparison()
+    }
+    LaunchedEffect(adviceIsin) {
+        if (whyExpanded) fetchComparison()
+    }
+    val details: @Composable ColumnScope.() -> Unit = {
+        SwitchDetails(
+            state = state,
+            advice = advice,
+            chartPoints = chartPoints,
+            onSuggestionExpand = onSuggestionExpand,
+            onFollow = onFollow,
+            onFollowFee = onFollowFee,
+            onStartSwitchWatch = onStartSwitchWatch
+        )
+    }
+    val why = stringResource(R.string.fond_advice_why)
+    when (advice) {
+        is FundAdvice.Plan -> {
+            val suggestion = advice.suggestion
+            val counterpart = if (advice.sellingThisFund) suggestion.buyFundName else suggestion.sellFundName
+            AdviceCard(
+                label = if (advice.steps > 1) stringResource(R.string.format_fond_advice_step, advice.step, advice.steps) else stringResource(R.string.fond_advice_label),
+                labelTone = Tone.Primary,
+                title = stringResource(if (advice.sellingThisFund) R.string.format_fond_advice_switch_to else R.string.format_fond_advice_switch_from, counterpart),
+                titleModifier = Modifier.copyableFundName(counterpart),
+                // Säljfonden ligger på den mest överviktade nivån, köpfonden på den mest underviktade (HEM-8).
+                body = if (advice.sellingThisFund) {
+                    stringResource(R.string.format_fond_advice_too_much, suggestion.fromLevel)
+                } else {
+                    stringResource(R.string.format_fond_advice_too_little, suggestion.toLevel)
+                },
+                tone = null,
+                action = AdviceAction(
+                    label = stringResource(R.string.beslut_follow),
+                    onClick = { onFollow(suggestion) },
+                    contentDescription = stringResource(R.string.format_beslut_follow_a11y, suggestion.sellFundName, suggestion.buyFundName)
+                ),
+                actionVariant = ButtonVariant.Outlined,
+                detailsLabel = why,
+                detailsExpanded = whyExpanded,
+                onDetailsToggle = onWhyToggle,
+                details = details
+            )
+        }
+
+        is FundAdvice.Fee -> {
+            val alternative = advice.alternative
+            AdviceCard(
+                label = stringResource(R.string.fond_advice_label),
+                labelTone = Tone.Primary,
+                title = stringResource(R.string.format_fond_advice_switch_to, alternative.candidate.name),
+                titleModifier = Modifier.copyableFundName(alternative.candidate.name),
+                body = alternative.annualSavingsKr.takeIf { it > 0.0 }?.let { stringResource(R.string.format_hem_advice_fee_body, MoneyFormat.krWhole(it)) }
+                    ?: stringResource(R.string.hem_advice_fee_body),
+                tone = null,
+                // Följ bara med en inspelad rad att registrera säljet för (issue #91) – aldrig en knapp som inte kopplar till något.
+                action = advice.recorded?.let { recorded ->
+                    AdviceAction(
+                        label = stringResource(R.string.beslut_follow),
+                        onClick = { onFollowFee(recorded.recordId) },
+                        contentDescription = stringResource(R.string.format_fee_follow_a11y, alternative.candidate.name)
+                    )
+                },
+                actionVariant = ButtonVariant.Outlined,
+                detailsLabel = why,
+                detailsExpanded = whyExpanded,
+                onDetailsToggle = onWhyToggle,
+                details = details
+            )
+        }
+
+        is FundAdvice.None -> {
+            val switchTax = state.switchTax
+            AdviceCard(
+                title = stringResource(R.string.fond_advice_none_title),
+                body = noAdviceBody(advice.reason, state),
+                tone = null,
+                extra = if (advice.reason == NoAdviceReason.DEPA && switchTax != null) ({ DepaSwitchTaxRows(switchTax) }) else null,
+                detailsLabel = why,
+                detailsExpanded = whyExpanded,
+                onDetailsToggle = onWhyToggle,
+                details = details.takeIf { state.hasSwitchDetails(advice.reason) }
+            )
+        }
+
+        FundAdvice.Keep, FundAdvice.Hidden -> Unit
+    }
+}
+
+/** Skälet på kortet "Inget råd för den här fonden just nu" – bytesavsnittets egna texter (ANA-10, ANA-15). */
+@Composable
+private fun noAdviceBody(reason: NoAdviceReason, state: FondDetaljUiState): String = when (reason) {
+    NoAdviceReason.DEPA -> stringResource(if (state.switchTax != null) R.string.switch_depa_tax_intro else R.string.switch_depa_no_plan)
+    NoAdviceReason.NOT_A_HOLDING -> stringResource(R.string.switch_none_not_a_holding)
+    NoAdviceReason.FOLLOWED -> stringResource(R.string.fond_advice_none_followed)
+    NoAdviceReason.FEE_LOADING -> stringResource(R.string.fee_comparison_loading)
+    NoAdviceReason.FEE_UNAVAILABLE -> stringResource(R.string.fee_comparison_unavailable)
+    NoAdviceReason.DISMISSED -> pluralStringResource(R.plurals.format_switch_dismissed, state.dismissedCount, state.dismissedCount)
+    NoAdviceReason.PLAN_NONE -> stringResource(R.string.switch_none_plan_body)
+    NoAdviceReason.TARGET -> stringResource(R.string.beslut_target_switches_hidden)
+}
+
+/**
+ * Bytesavsnittets besked om fonden (ANA-10/ANA-15) som skäl, eller null när inget ska sägas. Samma ordning som
+ * förut: depå/AF före "inte ett innehav" – skatten finns för ett innehav med känt värde även när analysen saknas
+ * för att historiken är för kort, och i depå/AF står aldrig att planen "inte föreslår något". Innan jämförelsen
+ * ens hunnit starta sägs ingenting – då är frågan obesvarad, inte besvarad med "nej" – och ett överhoppat byte
+ * (HEM-14) är inte "planen föreslår inget". Med en målportfölj (SET-12) sägs att förslagen inte visas – samma
+ * besked som Beslut (NAV-9) – även under ett pågående byte, så att dess rad inte läses som hela planen.
+ */
+private fun FondDetaljUiState.switchNote(): NoAdviceReason? = when {
+    depa -> NoAdviceReason.DEPA
+    hasTarget -> NoAdviceReason.TARGET
+    !ownsFund -> NoAdviceReason.NOT_A_HOLDING
+    switchPlan.isEmpty() && feeComparison == null -> null
+    switchPlan.isEmpty() && dismissedPlanCount == 0 -> NoAdviceReason.PLAN_NONE
+    else -> null
+}
+
+/** Har "Inget råd"-kortet något under "Varför?" utöver skälet som redan står på kortet? */
+private fun FondDetaljUiState.hasSwitchDetails(reason: NoAdviceReason): Boolean {
+    val note = switchNote()
+    return switchPlan.isNotEmpty() || feeComparison != null || (note != null && note != reason) ||
+        (dismissedCount > 0 && reason != NoAdviceReason.DISMISSED)
+}
+
+/**
+ * Det som ligger under "Varför?" (ANA-10) – allt bytesavsnittet visade innan rådet fick ett eget kort: rådets
+ * motivering och jämförelsediagram (ANA-11), förklaringen av var förslagen kommer ifrån, planens övriga rader
+ * (HEM-8) och avgiftsjämförelsen (ANA-9) med sina Följ/Bevaka, beskeden om depå, innehav och plan, och hur
+ * många förslag som är överhoppade. Rådet självt och skälet som redan står på kortet upprepas inte.
+ *
+ * Planens rader och de billigare alternativen har var sin grupprubrik: de svarar på olika frågor — flytta
+ * portföljen mot målfördelningen, respektive byt avgift utan att byta exponering — och ska inte se ut som ett råd.
+ */
+@Composable
+private fun SwitchDetails(
+    state: FondDetaljUiState,
+    advice: FundAdvice,
+    chartPoints: List<Pair<Long, Double>>,
+    onSuggestionExpand: (String) -> Unit,
+    onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
+    onFollowFee: (Long) -> Unit,
+    onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit
+) {
+    val content = state.content
+    val reason = (advice as? FundAdvice.None)?.reason
+    Column {
+        when (advice) {
+            is FundAdvice.Plan -> AdviceExplanation(
+                explanation = planExplanation(advice.suggestion),
+                risk = { RiskBadge(level = advice.suggestion.fromLevel, toLevel = advice.suggestion.toLevel) },
+                chartPoints = chartPoints,
+                candidateName = if (advice.sellingThisFund) advice.suggestion.buyFundName else advice.suggestion.sellFundName,
+                comparison = state.comparisons[advice.suggestion.counterpartIsin(content.isin)]
+            )
+
+            is FundAdvice.Fee -> AdviceExplanation(
+                explanation = feeExplanation(advice.alternative),
+                risk = { RiskBadge(level = advice.alternative.candidate.risk) },
+                chartPoints = chartPoints,
+                candidateName = advice.alternative.candidate.name,
+                comparison = state.comparisons[advice.alternative.candidate.isin]
+            )
+
+            else -> Unit
+        }
+        val adviceSuggestion = (advice as? FundAdvice.Plan)?.suggestion
+        val otherPlanRows = state.switchPlan.filter { it != adviceSuggestion }
+        val otherAlternatives = (state.feeComparison as? FeeComparisonUiState.Found)?.alternatives.orEmpty()
+            .filter { it != (advice as? FundAdvice.Fee)?.alternative }
+        // "Förslagen nedan …" bara när det står förslag nedan.
+        if (otherPlanRows.isNotEmpty() || otherAlternatives.isNotEmpty()) SwitchMessage(stringResource(R.string.switch_section_explain))
+
+        if (otherPlanRows.isNotEmpty()) {
+            SwitchGroupLabel(stringResource(R.string.switch_plan_title))
+            otherPlanRows.forEach { suggestion ->
+                SwitchPlanRow(
+                    suggestion = suggestion,
+                    fundIsin = content.isin,
+                    chartPoints = chartPoints,
+                    comparison = state.comparisons[suggestion.counterpartIsin(content.isin)],
+                    onSuggestionExpand = onSuggestionExpand,
+                    onFollow = onFollow,
+                    watched = suggestion.sellIsin in state.watchedSellIsins,
+                    onStartSwitchWatch = onStartSwitchWatch
+                )
+            }
+        }
+
+        FeeComparisonDetails(
+            state = state,
+            adviceAlternative = (advice as? FundAdvice.Fee)?.alternative,
+            reason = reason,
+            chartPoints = chartPoints,
+            onSuggestionExpand = onSuggestionExpand,
+            onFollowFee = onFollowFee
+        )
+
+        // Tomt-tillstånd med **orsak**: "du äger inte fonden", "planen föreslår inget" och "kunde inte
+        // jämföras" är olika svar, och en tom yta hade lästs som att appen inte gjort något (ANA-4-principen).
+        val note = state.switchNote()
+        if (note != null && note != reason) {
+            when (note) {
+                NoAdviceReason.DEPA -> state.switchTax?.let { DepaSwitchTax(it) } ?: SwitchMessage(stringResource(R.string.switch_depa_no_plan))
+                NoAdviceReason.NOT_A_HOLDING -> SwitchMessage(stringResource(R.string.switch_none_not_a_holding))
+                NoAdviceReason.TARGET -> SwitchMessage(stringResource(R.string.beslut_target_switches_hidden))
+                else -> SwitchMessage(stringResource(R.string.switch_none_plan_body))
+            }
+        }
+        // Avstådda förslag döljs här som på Beslut; antalet och vägen till Ångra sägs ut, så ett
+        // dolt förslag inte läses som att appen inte har något att säga om fonden.
+        if (state.dismissedCount > 0 && reason != NoAdviceReason.DISMISSED) {
+            SwitchMessage(pluralStringResource(R.plurals.format_switch_dismissed, state.dismissedCount, state.dismissedCount))
+        }
+    }
+}
+
+/** Avgiftsjämförelsen under "Varför?" (ANA-9): rubrik, vad den jämför, och läget eller de övriga alternativen. */
+@Composable
+private fun FeeComparisonDetails(
+    state: FondDetaljUiState,
+    adviceAlternative: FeeComparisonCalc.Alternative?,
+    reason: NoAdviceReason?,
+    chartPoints: List<Pair<Long, Double>>,
+    onSuggestionExpand: (String) -> Unit,
+    onFollowFee: (Long) -> Unit
+) {
+    val feeComparison = state.feeComparison ?: return
+    Column {
+        SwitchGroupLabel(stringResource(R.string.fee_comparison_title))
+        ItemRowText(
+            title = null,
+            subtitle = stringResource(R.string.fee_comparison_explain),
+            modifier = Modifier.padding(bottom = Spacing.xs)
+        )
+        when (feeComparison) {
+            FeeComparisonUiState.Loading -> if (reason != NoAdviceReason.FEE_LOADING) SwitchMessage(stringResource(R.string.fee_comparison_loading))
+
+            FeeComparisonUiState.Unavailable -> if (reason != NoAdviceReason.FEE_UNAVAILABLE) SwitchMessage(stringResource(R.string.fee_comparison_unavailable))
+
+            FeeComparisonUiState.NoCheaperAlternative -> SwitchMessage(stringResource(R.string.fee_comparison_none_cheaper))
+
+            is FeeComparisonUiState.Found -> feeComparison.alternatives.filter { it != adviceAlternative }.forEach { alternative ->
+                FeeAlternativeRow(
+                    alternative = alternative,
+                    chartPoints = chartPoints,
+                    comparison = state.comparisons[alternative.candidate.isin],
+                    recorded = state.recordedFeeSwitches[alternative.candidate.isin],
+                    onSuggestionExpand = onSuggestionExpand,
+                    onFollowFee = onFollowFee
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Rådets egen motivering under "Varför?": beloppet, avgiftsskillnaden och reservationen för ett planbyte, avgiften
+ * för ett billigare alternativ – samma texter som en rad visar utfälld – med risknivån och jämförelsediagrammet (ANA-11).
+ */
+@Composable
+private fun AdviceExplanation(
+    explanation: String,
+    risk: @Composable () -> Unit,
+    chartPoints: List<Pair<Long, Double>>,
+    candidateName: String,
+    comparison: ComparisonUiState?
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        // Riskförändringen är bytets, inte den betraktande fondens: från säljfondens nivå till köpfondens.
+        risk()
+        ItemRowText(title = null, subtitle = explanation)
+        SuggestionComparison(holdingPoints = chartPoints, candidateName = candidateName, comparison = comparison)
+    }
+}
+
+/** Ett planbytes motivering: belopp, avgiftsskillnad och reservationen om träffsäkerheten (HEM-8). */
+@Composable
+private fun planExplanation(suggestion: SwitchPlanResolver.Suggestion): String = listOfNotNull(
+    suggestion.switchValueKr?.let { stringResource(R.string.format_switch_plan_amount, MoneyFormat.kr(it)) },
+    stringResource(R.string.format_switch_plan_fee_delta, MoneyFormat.percentSigned(suggestion.feeDeltaPercent / 100.0)),
+    stringResource(R.string.switch_plan_disclaimer)
+).joinToString("\n")
+
+/** Ett billigare alternativs motivering: dess avgift och vad jämförelsen inte lovar (ANA-9). */
+@Composable
+private fun feeExplanation(alternative: FeeComparisonCalc.Alternative): String = stringResource(R.string.format_fee_comparison_alternative_explain, MoneyFormat.feePercent(alternative.candidateFeePercent))
 
 /**
  * Avgiftsraden (POR-11, issue #304) för en fond där källan saknar avgift: "Avgift okänd" med "Ange avgift",
@@ -313,148 +716,6 @@ private fun FeeDialog(dialog: FeeDialogState, onEvent: (FondDetaljEvent) -> Unit
 }
 
 /**
- * Märkningarna överst i innehållet: säljsignal-status (ANA-3), risknivå (UI-10) och innehavets
- * utgångsläge (POR-6). Fondens namn står i ramens topprad.
- */
-@Composable
-private fun FundHeader(state: FondDetaljUiState, modifier: Modifier = Modifier) {
-    val content = state.content
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            content.analysis?.status?.let { status -> StatusDot(status) }
-            RiskBadge(level = state.riskLevel)
-            if (content.etf) EtfBadge()
-        }
-        val firstPurchaseEpochDay = content.firstPurchaseEpochDay
-        val netInvested = content.netInvested
-        if (firstPurchaseEpochDay != null && netInvested != null) {
-            ItemRowText(
-                title = null,
-                subtitle = stringResource(
-                    R.string.format_holding_first_purchase,
-                    LocalDate.ofEpochDay(firstPurchaseEpochDay).format(dateFormatter),
-                    MoneyFormat.kr(netInvested)
-                )
-            )
-        }
-    }
-}
-
-/**
- * Kortets bytesavsnitt (ANA-10, issue #85) — det man öppnar fondkortet för: *ska jag byta, och
- * i så fall till vad?* Ligger därför överst, före analysen, och samlar båda källorna appen har
- * till ett bytesförslag för den här fonden:
- *
- * - riskprofilens inspelade bytesplan ([SwitchPlanResolver], HEM-8) — det enda förslaget som
- *   nämner fonden vid namn i **båda** riktningarna (sälj härifrån / köp hit), och
- * - de billigare, likvärdiga alternativen (ANA-9), som byter avgift utan att byta exponering.
- *
- * Varje rad är hopfälld till namn, risknivå och det tal som avgör (belopp respektive
- * årsbesparing); utfälld visar den motiveringen och jämförelsediagrammet (ANA-11). Fortfarande
- * ingen åtgärdsknapp — appen rör aldrig innehavet, den visar bara underlaget (samma princip som
- * HEM-8:s rena läsvy).
- */
-@Composable
-private fun SwitchDecisionSection(
-    state: FondDetaljUiState,
-    chartPoints: List<Pair<Long, Double>>,
-    onSuggestionExpand: (String) -> Unit,
-    onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
-    onFollowFee: (Long) -> Unit,
-    onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val content = state.content
-    Column(modifier = modifier) {
-        SectionHeader(title = stringResource(R.string.switch_section_title))
-        ItemRowText(
-            title = null,
-            subtitle = stringResource(R.string.switch_section_explain),
-            modifier = Modifier.padding(bottom = Spacing.s)
-        )
-
-        if (state.switchPlan.isNotEmpty()) {
-            SwitchGroupLabel(stringResource(R.string.switch_plan_title))
-            state.switchPlan.forEach { suggestion ->
-                SwitchPlanRow(
-                    suggestion = suggestion,
-                    fundIsin = content.isin,
-                    chartPoints = chartPoints,
-                    comparison = state.comparisons[suggestion.counterpartIsin(content.isin)],
-                    onSuggestionExpand = onSuggestionExpand,
-                    onFollow = onFollow,
-                    watched = suggestion.sellIsin in state.watchedSellIsins,
-                    onStartSwitchWatch = onStartSwitchWatch
-                )
-            }
-        }
-
-        // Avgiftsjämförelsen (ANA-9) behåller sin egen rubrik inne i avsnittet: den svarar på en
-        // annan fråga än bytesplanen — byt avgift utan att byta exponering, i stället för att
-        // flytta portföljen mot målfördelningen — och de två råden ska inte se ut som ett.
-        if (state.feeComparison != null) {
-            SwitchGroupLabel(stringResource(R.string.fee_comparison_title))
-            ItemRowText(
-                title = null,
-                subtitle = stringResource(R.string.fee_comparison_explain),
-                modifier = Modifier.padding(bottom = Spacing.xs)
-            )
-        }
-        when (val feeComparison = state.feeComparison) {
-            null -> Unit
-
-            FeeComparisonUiState.Loading -> SwitchMessage(stringResource(R.string.fee_comparison_loading))
-
-            FeeComparisonUiState.Unavailable -> SwitchMessage(stringResource(R.string.fee_comparison_unavailable))
-
-            FeeComparisonUiState.NoCheaperAlternative -> SwitchMessage(stringResource(R.string.fee_comparison_none_cheaper))
-
-            is FeeComparisonUiState.Found -> feeComparison.alternatives.forEach { alternative ->
-                FeeAlternativeRow(
-                    alternative = alternative,
-                    chartPoints = chartPoints,
-                    comparison = state.comparisons[alternative.candidate.isin],
-                    recorded = state.recordedFeeSwitches[alternative.candidate.isin],
-                    onSuggestionExpand = onSuggestionExpand,
-                    onFollowFee = onFollowFee
-                )
-            }
-        }
-
-        // Tomt-tillstånd med **orsak**: "du äger inte fonden", "planen föreslår inget" och
-        // "kunde inte jämföras" (avgiftssidans egna texter ovan) är olika svar, och en tom yta
-        // hade lästs som att appen inte gjort något (ANA-4-principen). Innan jämförelsen ens
-        // hunnit starta sägs ingenting — då är frågan obesvarad, inte besvarad med "nej".
-        when {
-            // Depå/AF (ANA-15, issue #199): ingen plan ges där, och skälet är skatten — så den sägs i
-            // kronor. Före "inte ett innehav": skatten finns bara för ett innehav med känt värde, även
-            // när analysen saknas för att historiken är för kort.
-            state.switchTax != null -> DepaSwitchTax(state.switchTax)
-
-            // Depå utan känt värde: ingen skatt att visa, men aldrig "planen föreslår inget" — planen ges inte alls där.
-            state.depa -> SwitchMessage(stringResource(R.string.switch_depa_no_plan))
-
-            // Med en målportfölj ges inga bytesförslag – samma besked som Beslut (SET-12, NAV-9), aldrig ett tomt avsnitt.
-            state.hasTarget -> SwitchMessage(stringResource(R.string.beslut_target_switches_hidden))
-
-            content.analysis == null -> SwitchMessage(stringResource(R.string.switch_none_not_a_holding))
-
-            state.switchPlan.isEmpty() && state.feeComparison == null -> Unit
-
-            // Ett avstått byte (HEM-14) är inte "planen föreslår inget" — det sägs ut nedan.
-            state.switchPlan.isEmpty() && state.dismissedPlanCount == 0 -> SwitchMessage(stringResource(R.string.switch_none_plan_body))
-
-            else -> Unit
-        }
-        // Avstådda förslag döljs här som på Beslut; antalet och vägen till Ångra sägs ut, så ett
-        // dolt förslag inte läses som att appen inte har något att säga om fonden.
-        if (state.dismissedCount > 0) {
-            SwitchMessage(pluralStringResource(R.plurals.format_switch_dismissed, state.dismissedCount, state.dismissedCount))
-        }
-    }
-}
-
-/**
  * Vad ett byte kostar i skatt i depå/AF (ANA-15, issue #199), i stället för "planen föreslår inget":
  * skatten om hela innehavet byts och per 10 000 kr som byts, dämpade och med "ca".
  */
@@ -462,6 +723,14 @@ private fun SwitchDecisionSection(
 private fun DepaSwitchTax(switchTax: TaxCalc.SwitchTax) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         SwitchMessage(stringResource(R.string.switch_depa_tax_intro))
+        DepaSwitchTaxRows(switchTax)
+    }
+}
+
+/** Skatten om allt byts och per 10 000 kr som byts (ANA-15) – på "Inget råd"-kortet under skälet, annars under "Varför?". */
+@Composable
+private fun DepaSwitchTaxRows(switchTax: TaxCalc.SwitchTax) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         ApproxTaxRow(
             label = stringResource(R.string.switch_depa_tax_all),
             tax = switchTax.taxAll,
@@ -508,11 +777,7 @@ private fun SwitchPlanRow(
     val sellingThisFund = suggestion.sellIsin == fundIsin
     val counterpartName = if (sellingThisFund) suggestion.buyFundName else suggestion.sellFundName
     val counterpartIsin = suggestion.counterpartIsin(fundIsin)
-    val explanation = listOfNotNull(
-        suggestion.switchValueKr?.let { stringResource(R.string.format_switch_plan_amount, MoneyFormat.kr(it)) },
-        stringResource(R.string.format_switch_plan_fee_delta, MoneyFormat.percentSigned(suggestion.feeDeltaPercent / 100.0)),
-        stringResource(R.string.switch_plan_disclaimer)
-    ).joinToString("\n")
+    val explanation = planExplanation(suggestion)
 
     Column {
         ExpandableInfoRow(
@@ -591,10 +856,7 @@ private fun FeeAlternativeRow(
     onSuggestionExpand: (String) -> Unit,
     onFollowFee: (Long) -> Unit
 ) {
-    val explanation = stringResource(
-        R.string.format_fee_comparison_alternative_explain,
-        MoneyFormat.feePercent(alternative.candidateFeePercent)
-    )
+    val explanation = feeExplanation(alternative)
     Column {
         ExpandableInfoRow(
             explanation = explanation,

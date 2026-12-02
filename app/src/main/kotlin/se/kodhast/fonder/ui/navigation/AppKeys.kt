@@ -61,6 +61,8 @@ data object FundSearchKey : AppKey
  * - **Följ** på Beslut och Fonddetalj: säljet för förslaget [suggestionRecordId] — fond och typ
  *   låsta, andelar ur [prefillAmountKr] (eller förslagets eget belopp) och senaste kursen.
  * - **"Köpte den här"** på Pågående byte: köpet som avslutar bevakningen [watchId].
+ * - **Ändra** i Händelsers utfällda rad (TRX-10, issue #312): den sparade transaktionen
+ *   [transactionId] — fond och typ låsta, datum, antal, kurs och avgift går att ändra.
  *
  * Fonden pekas ut med [fundId] när den är känd, annars med [fundIsin] — en kandidat i ett byte är
  * sällan en fond appen redan bevakar och slås då upp på ISIN; fondväljaren är reserven när
@@ -77,10 +79,14 @@ data class TransactionFormKey(
     @SerialName("transactionType") val type: TransactionType? = null,
     val suggestionRecordId: Long? = null,
     val watchId: Long? = null,
-    val prefillAmountKr: Double? = null
+    val prefillAmountKr: Double? = null,
+    val transactionId: Long? = null
 ) : AppKey {
     /** Förifyllt från ett förslag eller en bevakning — formuläret registrerar då en redan gjord affär. */
     val prefilled: Boolean get() = type != null && (fundId != null || fundIsin != null)
+
+    /** Ändrar den sparade transaktionen [transactionId] (TRX-10) i stället för att registrera en ny. */
+    val editing: Boolean get() = transactionId != null
 
     companion object {
         /** **Följ** på ett förslag (Beslut, Fonddetalj, HEM-14/ANA-10): säljet av säljfonden för förslaget. */
@@ -96,6 +102,9 @@ data class TransactionFormKey(
 
         /** **"Köpte den här"** på Pågående byte (ANA-12): köpet av kandidaten [isin] som avslutar bevakningen [watchId]. */
         fun bought(watchId: Long, isin: String) = TransactionFormKey(fundIsin = isin, type = TransactionType.KOP, watchId = watchId)
+
+        /** **Ändra** i Händelsers utfällda rad (TRX-10, issue #312): den sparade transaktionen [transactionId]. */
+        fun edit(transactionId: Long) = TransactionFormKey(transactionId = transactionId)
     }
 }
 

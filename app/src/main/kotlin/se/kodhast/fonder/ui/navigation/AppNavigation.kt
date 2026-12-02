@@ -299,6 +299,7 @@ fun fonderEntries(
     entry<HandelserKey> {
         TransaktionerScreen(
             onOpenSwitchWatch = { watchId -> backStack.push(SwitchWatchKey(watchId)) },
+            onEditTransaction = { id -> backStack.push(TransactionFormKey.edit(id)) },
             onNewTransaction = { backStack.push(TransactionFormKey()) },
             onImportOrders = { backStack.push(ImportOrdersKey) },
             viewModel = hiltViewModel(tabOwner)

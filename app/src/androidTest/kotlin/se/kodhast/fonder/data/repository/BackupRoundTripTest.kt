@@ -506,6 +506,31 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun en_andrad_transaktion_exporteras_och_aterstalls_med_sina_nya_varden() = runTest {
+        // TRX-10, issue #312: en ändring skrivs om på plats – filen ska bära de nya värdena, inte de gamla.
+        seed()
+        val stored = transactions.getTransaction(12)!!
+        assertTrue(transactions.updateTransaction(stored.copy(epochDay = 19_510, shares = 3.5, pricePerShare = 199.75, fee = 19.0)))
+
+        val json = backup.export().getOrThrow()
+        transactions.clearAll()
+        backup.restore(json).getOrThrow()
+
+        val restored = transactions.getTransaction(12)!!
+        assertEquals(19_510L, restored.epochDay)
+        assertEquals(3.5, restored.shares, 1e-9)
+        assertEquals(199.75, restored.pricePerShare, 1e-9)
+        assertEquals(19.0, restored.fee, 1e-9)
+        assertEquals(stored.fundId, restored.fundId)
+        assertEquals(stored.type, restored.type)
+        // Den andra raden följer med oförändrad.
+        assertEquals(178.25, transactions.getTransaction(11)!!.pricePerShare, 1e-9)
+        // Bytet säljet startade har kvar kopplingen och den nya likviden (belopp − avgift).
+        val watch = db.switchWatchDao().getAll().map { it.toDomain() }.single { it.sellTransactionId == 12L }
+        assertEquals(3.5 * 199.75 - 19.0, watch.proceedsKr!!, 1e-9)
+    }
+
+    @Test
     fun restore_ersatter_befintlig_data_i_stallet_for_att_slas_ihop() = runTest {
         seed()
         val json = backup.export().getOrThrow()

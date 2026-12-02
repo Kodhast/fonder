@@ -21,6 +21,9 @@ object SwedishDateFormat {
         return "${date.dayOfMonth} $short"
     }
 
+    /** 2026-11-28 → "28 nov 2026" — ett datum i löptext där året behövs, t.ex. i ett felmeddelande (TRX-10). */
+    fun dayMonthYear(date: LocalDate): String = "${dayMonth(date)} ${date.year}"
+
     /** 2026-11-28 → "November 2026". */
     fun monthYear(date: LocalDate): String = months[date.monthValue - 1].replaceFirstChar { it.uppercaseChar() } + " " + date.year
 }

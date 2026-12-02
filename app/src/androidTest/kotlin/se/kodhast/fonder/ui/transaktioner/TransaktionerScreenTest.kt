@@ -186,4 +186,18 @@ class TransaktionerScreenTest {
 
         assertEquals(1L, deleted)
     }
+
+    @Test
+    fun andra_i_det_utfallda_oppnar_formularet_for_transaktionen() {
+        var edited: Long? = null
+        composeRule.setContent {
+            FonderTheme { TransaktionerContent(state = state(sellRow()), onEditTransaction = { edited = it }) }
+        }
+
+        composeRule.onNodeWithText("Ändra").assertDoesNotExist()
+        composeRule.onNodeWithText("Fond A", substring = true).performClick()
+        composeRule.onNodeWithText("Ändra").performClick()
+
+        assertEquals(1L, edited)
+    }
 }

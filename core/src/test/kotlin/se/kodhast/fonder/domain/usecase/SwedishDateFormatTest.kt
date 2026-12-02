@@ -26,4 +26,10 @@ class SwedishDateFormatTest {
         assertEquals("November 2026", SwedishDateFormat.monthYear(LocalDate.of(2026, 11, 28)))
         assertEquals("Maj 2024", SwedishDateFormat.monthYear(LocalDate.of(2024, 5, 10)))
     }
+
+    @Test
+    fun `dag kort månad och år`() {
+        assertEquals("28 nov 2026", SwedishDateFormat.dayMonthYear(LocalDate.of(2026, 11, 28)))
+        assertEquals("12 juni 2025", SwedishDateFormat.dayMonthYear(LocalDate.of(2025, 6, 12)))
+    }
 }

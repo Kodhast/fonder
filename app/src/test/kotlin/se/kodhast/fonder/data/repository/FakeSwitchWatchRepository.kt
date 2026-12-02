@@ -79,6 +79,8 @@ class FakeSwitchWatchRepository : SwitchWatchRepository {
 
     override suspend fun hasOpenForTransaction(sellTransactionId: Long): Boolean = watches.value.any { it.isOpen && it.sellTransactionId == sellTransactionId }
 
+    override suspend fun isLinkedToTransaction(transactionId: Long): Boolean = watches.value.any { it.sellTransactionId == transactionId || it.buyTransactionId == transactionId }
+
     /** Körs först i [fillMissingTargetLevel] — spelar en annan väg som hinner sätta nivån före skrivningen. */
     var beforeFillMissingTargetLevel: (Long) -> Unit = {}
 

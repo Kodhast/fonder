@@ -118,7 +118,8 @@ class FundPriceUpdateWorkerTest {
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = flowOf(transactions.value.filter { it.fundId == fundId })
         override suspend fun upsertFund(fund: Fund) {}
         override suspend fun addTransaction(tx: Transaction): Long = 0
-        override suspend fun correctDate(id: Long, epochDay: Long) {}
+        override suspend fun getTransaction(id: Long): Transaction? = null
+        override suspend fun updateTransaction(tx: Transaction): Boolean = false
         override suspend fun setManualFeePercent(fundId: String, percent: Double?) {}
         override suspend fun deleteTransaction(id: Long) {}
         override suspend fun clearAll() {}

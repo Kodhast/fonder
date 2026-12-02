@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -274,32 +275,42 @@ class TransaktionerScreenTest {
     }
 
     @Test
-    fun `utfälld rad med uppskattat datum förklarar det och rättar via datumväljaren`() {
-        var corrected: Pair<Long, LocalDate>? = null
+    fun `utfälld rad med uppskattat datum förklarar det och rättas med Ändra`() {
+        var edited: Long? = null
         composeRule.setContent {
-            FonderTheme { TransaktionerContent(state = estimatedState(), onCorrectDate = { id, date -> corrected = id to date }) }
+            FonderTheme { TransaktionerContent(state = estimatedState(), onEditTransaction = { edited = it }) }
         }
         composeRule.onNodeWithText("Importen uppskattade datumet", substring = true).assertDoesNotExist()
 
         composeRule.onNodeWithText("Köp · uppskattat datum", substring = true).performClick()
         composeRule.onNodeWithText("Importen uppskattade datumet", substring = true).assertIsDisplayed()
-        // DateField läses som en knapp med etikett och datum (android-ui sköter a11y).
-        composeRule.onNodeWithContentDescription("Rätta datum, fre 14 mars 2025").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("rätta det med Ändra", substring = true).assertIsDisplayed()
+        // Datumrättningen i raden är borta (TRX-9 → TRX-10): Ändra är enda vägen.
+        composeRule.onNodeWithContentDescription("Rätta datum", substring = true).assertDoesNotExist()
 
-        // Datumväljaren (Material, Robolectrics engelska locale): välj en annan dag och bekräfta.
-        composeRule.onNodeWithText("Monday, March 17, 2025").performClick()
-        composeRule.onNodeWithText("OK").performClick()
-        assertEquals(12L to LocalDate.of(2025, 3, 17), corrected)
+        composeRule.onNodeWithText("Ändra").performClick()
+        assertEquals(12L, edited)
     }
 
     @Test
-    fun `utfällt köp med känt datum har ingen rättning`() {
+    fun `utfällt köp med känt datum har ingen förklaring men Ändra`() {
         composeRule.setContent { FonderTheme { TransaktionerContent(state = estimatedState()) } }
         // Det vanliga köpet i Sverige Småbolag (det andra köpet är det uppskattade).
         composeRule.onNode(hasClickAction() and hasStateDescription("Hopfälld") and hasAnyDescendant(hasText("Sverige Småbolag")) and hasAnyDescendant(hasText("5 jan · Köp")), useUnmergedTree = true).performClick()
         composeRule.onNode(hasClickAction() and hasStateDescription("Utfälld") and hasAnyDescendant(hasText("Sverige Småbolag")) and hasAnyDescendant(hasText("5 jan · Köp")), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("Importen uppskattade datumet", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Rätta datum", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Ändra").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Ändra står före Radera i det utfällda och bara där`() {
+        composeRule.setContent { FonderTheme { TransaktionerContent(state = estimatedState()) } }
+        composeRule.onNodeWithText("Ändra").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Köp · uppskattat datum", substring = true).performClick()
+        val edit = composeRule.onNodeWithText("Ändra").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val delete = composeRule.onNodeWithText("Radera").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Ändra ska stå före Radera", edit.right <= delete.left)
     }
 
     // --- Radera en rad (TRX-2, android-ui #118) ---

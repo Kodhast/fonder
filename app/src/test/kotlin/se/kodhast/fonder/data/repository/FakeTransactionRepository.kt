@@ -12,11 +12,19 @@ import se.kodhast.fonder.domain.model.Transaction
  * Den delade fake:n — nya tester ska använda den i stället för att bära en egen inbäddad. Ett test
  * som redan äger sina flöden skickar in dem; en variant (fel, fördröjning) är en
  * `object : TransactionRepository by fake { … }`.
+ *
+ * Med [switchWatches] speglar [updateTransaction] Room-implementationens synk: likviden i
+ * bevakningen säljet startade följer med (TRX-10). Utan den rörs inga bevakningar.
  */
 class FakeTransactionRepository(
     val funds: MutableStateFlow<List<Fund>> = MutableStateFlow(emptyList()),
-    val transactions: MutableStateFlow<List<Transaction>> = MutableStateFlow(emptyList())
+    val transactions: MutableStateFlow<List<Transaction>> = MutableStateFlow(emptyList()),
+    private val switchWatches: FakeSwitchWatchRepository? = null
 ) : TransactionRepository {
+
+    /** Antal skrivna ändringar ([updateTransaction] som träffade en rad) — en oförändrad transaktion ska inte skrivas. */
+    var updates = 0
+        private set
 
     /** Antal gånger fondlistan begärts — en import ska läsa den en gång, inte per rad. */
     var fundsReads = 0
@@ -47,8 +55,24 @@ class FakeTransactionRepository(
         return id
     }
 
-    override suspend fun correctDate(id: Long, epochDay: Long) {
-        transactions.value = transactions.value.map { if (it.id == id) it.copy(epochDay = epochDay, dateEstimated = false) else it }
+    override suspend fun getTransaction(id: Long): Transaction? = transactions.value.firstOrNull { it.id == id }
+
+    override suspend fun updateTransaction(tx: Transaction): Boolean {
+        val stored = getTransaction(tx.id) ?: return false
+        updates++
+        // Som Room: fond och typ rörs inte, och markeringen rensas när dagen ändras eller datumet bekräftats.
+        val updated = stored.copy(
+            epochDay = tx.epochDay,
+            shares = tx.shares,
+            pricePerShare = tx.pricePerShare,
+            fee = tx.fee,
+            dateEstimated = stored.dateEstimated && tx.dateEstimated && stored.epochDay == tx.epochDay
+        )
+        transactions.value = transactions.value.map { if (it.id == tx.id) updated else it }
+        switchWatches?.let { fake ->
+            fake.watches.value = fake.watches.value.map { if (it.sellTransactionId == tx.id) it.copy(proceedsKr = updated.amount - updated.fee) else it }
+        }
+        return true
     }
 
     override suspend fun deleteTransaction(id: Long) {
