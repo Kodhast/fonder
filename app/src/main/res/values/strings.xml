@@ -269,6 +269,23 @@
     <string name="format_fond_chart_comparison_description">Jämförelsediagram, %1$s, %2$s, indexerade till 100 vid periodens början</string>
     <string name="format_fond_chart_description_percent">Avkastningsdiagram, %1$s, nollställt vid periodens början. %2$d punkter mellan %3$s och %4$s. Kurvor: %5$s</string>
 
+    <!-- Fonddetaljs innehavskort och råd (POR-6, ANA-10, mockup steg 4) -->
+    <string name="fond_holding_title">Ditt innehav</string>
+    <string name="format_fond_holding_gain">%1$s · %2$s sedan första köpet</string>
+    <string name="format_fond_holding_gain_kr">%1$s sedan första köpet</string>
+    <string name="format_fond_holding_bought">Köpt för %1$s · första köp %2$s</string>
+    <string name="format_fond_holding_bought_as_of">Köpt för %1$s · första köp %2$s · värde per %3$s</string>
+    <string name="fond_advice_label">Rådet</string>
+    <string name="format_fond_advice_step">Rådet · steg %1$d av %2$d</string>
+    <string name="format_fond_advice_switch_to">Byt till %1$s</string>
+    <string name="format_fond_advice_switch_from">Byt hit från %1$s</string>
+    <string name="format_fond_advice_too_much">Du har för mycket på risknivå %1$d jämfört med ditt mål.</string>
+    <string name="format_fond_advice_too_little">Du har för lite på risknivå %1$d jämfört med ditt mål.</string>
+    <string name="fond_advice_why">Varför?</string>
+    <string name="fond_advice_keep_title">Behåll fonden</string>
+    <string name="fond_advice_keep_body">Den passar ditt mål och är bland de billigaste av sitt slag.</string>
+    <string name="fond_advice_none_title">Inget råd för den här fonden just nu</string>
+    <string name="fond_advice_none_followed">Du har redan följt rådet för den här fonden.</string>
     <!-- Bytesbeslut på fondkortet (ANA-10/ANA-11, issue #85) -->
     <string name="switch_section_title">Ska du byta?</string>
     <string name="switch_section_explain">Förslagen nedan kommer från din riskprofil (bytesplanen) och från avgiftsjämförelsen. Fäll ut ett förslag för att se motivering och kursjämförelse. Appen genomför aldrig ett byte åt dig.</string>

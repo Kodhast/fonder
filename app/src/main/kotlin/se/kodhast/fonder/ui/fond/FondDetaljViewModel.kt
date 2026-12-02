@@ -105,6 +105,8 @@ data class FundDetail(
     val analysis: FundAnalysisCalc.Analysis? = null,
     /** Innehavets nuvarande värde (netShares × senaste NAV) — null om okänt/inte ett innehav. Underlag för [FondDetaljUiState.feeComparison]. */
     val holdingValue: Double? = null,
+    /** Dagen för kursen [holdingValue] är räknat på – innehavskortets "värde per <datum>" (POR-7); null utan värde. */
+    val holdingNavEpochDay: Long? = null,
     /** Fonden är en börshandlad fond (POR-11, issue #304): "Kurs" i stället för "NAV", inget billigare-alternativ-avsnitt. */
     val etf: Boolean = false,
     /** Avgiften användaren angett (`Fund.manualFeePercent`, procentsiffra), null = ingen. */
@@ -129,6 +131,8 @@ data class FondDetaljUiState(
      * eller när planen inte nämner fonden.
      */
     val switchPlan: ImmutableList<SwitchPlanResolver.Suggestion> = persistentListOf(),
+    /** Hur många byten hela bytesplanen har, inte bara de som rör fonden – rådets "steg k av n" (ANA-10). 0 utan plan. */
+    val planSize: Int = 0,
     /**
      * Kurshistorik för föreslagna fonder, nycklad på kandidatens ISIN (ANA-11) — hämtas först
      * när ett förslag fälls ut ([FondDetaljViewModel.onSuggestionExpanded]) och hålls bara i
@@ -412,7 +416,8 @@ class FondDetaljViewModel @AssistedInject constructor(
                 ?: return@map DetailUiState.Error(AppErrors.notFound())
             val holdings = PortfolioCalc.computeHoldings(snapshot.funds, snapshot.transactions)
             val holding = holdings.firstOrNull { it.fund.fundId == fundId }
-            val holdingValue = holding?.let { PortfolioCalc.withCurrentValue(listOf(it), latestPrices).first().currentValue }
+            val valuedHolding = holding?.let { PortfolioCalc.withCurrentValue(listOf(it), latestPrices).first() }
+            val holdingValue = valuedHolding?.currentValue
             val chartStartEpochDay = chartStart(snapshot.since).toEpochDay()
             val detail = FundDetail(
                 fundName = fund.name,
@@ -431,6 +436,7 @@ class FondDetaljViewModel @AssistedInject constructor(
                 purchaseEpochDays = snapshot.purchaseEpochDays.toImmutableList(),
                 analysis = buildAnalysis(holdings, holding, snapshot.transactions, latestPrices, history),
                 holdingValue = holdingValue,
+                holdingNavEpochDay = valuedHolding?.navEpochDay,
                 etf = fund.instrumentType == InstrumentType.ETF,
                 manualFeePercent = fund.manualFeePercent
             )
@@ -504,6 +510,7 @@ class FondDetaljViewModel @AssistedInject constructor(
             feeComparison = visibleFeeComparison,
             riskLevel = state.content.isin?.let { plan.metadataByIsin[it]?.risk },
             switchPlan = fundPlan.toImmutableList(),
+            planSize = resolvedPlan.size,
             dismissedPlanCount = dismissedPlan.size,
             dismissedFeeCount = dismissedFeeCount,
             comparisons = comparisonsByIsin.toImmutableMap(),

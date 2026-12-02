@@ -28,9 +28,9 @@ import se.kodhast.ui.common.DetailUiState
  * [FondDetaljUiState] direkt i stället för att gå via ett riktigt [FondDetaljViewModel]/Hilt,
  * samma mönster som [se.kodhast.fonder.ui.hem.HemScreenTest]/[se.kodhast.fonder.ui.portfolj.PortfoljScreenTest].
  *
- * Täcker analysen (ANA-1–ANA-7) och, sedan issue #85, kortets nya ordning: bytesavsnittet
- * överst (ANA-10), risknivån i rubriken (UI-10), jämförelsediagrammet vid utfällning (ANA-11)
- * och att den radvisa kurstabellen är borta (NAV-2). Analysens nyckeltal och ordlistan ligger
+ * Täcker analysen (ANA-1–ANA-7) och kortets ordning: innehavet och rådet överst med motiveringen,
+ * resten av bytesavsnittet och jämförelsediagrammet bakom "Varför?" (ANA-10/ANA-11, mockup steg 4),
+ * risknivån bland märkningarna (UI-10) och att den radvisa kurstabellen är borta (NAV-2). Analysens nyckeltal och ordlistan ligger
  * hopfällda, så testerna fäller ut sektionen innan de letar efter en rad i den.
  */
 @RunWith(AndroidJUnit4::class)
@@ -154,7 +154,9 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Första köp 2024-03-15 · Inköpsvärde 500,00 kr", substring = true).assertExists()
+        // Innehavskortet (ANA-10): utan kurs inget värde, men vad innehavet köptes för och när.
+        composeRule.onNodeWithText("Ditt innehav").assertExists()
+        composeRule.onNodeWithText("Köpt för 500,00 kr · första köp 2024-03-15").assertExists()
     }
 
     @Test
@@ -187,7 +189,8 @@ class FondDetaljScreenTest {
     fun visar_ingen_forsta_kop_rad_utan_kvarvarande_innehav() {
         showFund(analysis = null)
 
-        composeRule.onNodeWithText("Första köp", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Ditt innehav").assertDoesNotExist()
+        composeRule.onNodeWithText("Köpt för", substring = true).assertDoesNotExist()
     }
 
     // --- Pedagogiskt lager (issue #22, ANA-5/ANA-6) ---
@@ -326,6 +329,7 @@ class FondDetaljScreenTest {
             }
         }
 
+        openWhy()
         composeRule.onNodeWithText("Billigare alternativ", ignoreCase = true).assertExists()
         composeRule.onNodeWithText("Letar efter billigare alternativ", substring = true).assertExists()
     }
@@ -340,6 +344,7 @@ class FondDetaljScreenTest {
             }
         }
 
+        openWhy()
         composeRule.onNodeWithText("Kunde inte jämföras", substring = true).assertExists()
     }
 
@@ -361,6 +366,7 @@ class FondDetaljScreenTest {
             }
         }
 
+        openWhy()
         composeRule.onNodeWithText("Redan bland de billigaste", substring = true).assertExists()
     }
 
@@ -382,8 +388,9 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Länsförsäkringar Sverige Index").assertExists()
-        composeRule.onNodeWithText("780,00 kr", substring = true).assertExists()
+        // Det enda alternativet är rådet (ANA-10): namnet i rubriken, besparingen i meningen.
+        composeRule.onNodeWithText("Byt till Länsförsäkringar Sverige Index").assertExists()
+        composeRule.onNodeWithText("ca 780 kr billigare per år", substring = true).assertExists()
     }
 
     @Test
@@ -406,7 +413,7 @@ class FondDetaljScreenTest {
 
         // Avgiften (förklaringen) är dold tills raden fälls ut.
         composeRule.onNodeWithText("0,21 %", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithText("Länsförsäkringar Sverige Index").performScrollTo().performClick()
+        openWhy()
         composeRule.onNodeWithText("0,21 %", substring = true).assertExists()
     }
 
@@ -460,12 +467,11 @@ class FondDetaljScreenTest {
     }
 
     @Test
-    fun visar_bytesavsnittet_med_risknniva_i_rubriken() {
+    fun visar_risknivan_bland_markningarna() {
         composeRule.setContent {
             FonderTheme { FondDetaljContent(state = holdingState(analysis = analysis(), riskLevel = 5)) }
         }
 
-        composeRule.onNodeWithText("Ska du byta?").assertExists()
         composeRule.onNodeWithText("Risk 5/7").assertExists()
     }
 
@@ -486,7 +492,10 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("1. Byt till Fond B").assertExists()
+        composeRule.onNodeWithText("Rådet").assertExists()
+        composeRule.onNodeWithText("Byt till Fond B").assertExists()
+        composeRule.onNodeWithText("Du har för mycket på risknivå 5 jämfört med ditt mål.").assertExists()
+        openWhy()
         composeRule.onNodeWithText("Risk 5 → 4 (av 7)").assertExists()
     }
 
@@ -510,12 +519,14 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("1. Byt hit från Fond B").assertExists()
+        composeRule.onNodeWithText("Byt hit från Fond B").assertExists()
+        composeRule.onNodeWithText("Du har för lite på risknivå 5 jämfört med ditt mål.").assertExists()
+        openWhy()
         composeRule.onNodeWithText("Risk 4 → 5 (av 7)").assertExists()
     }
 
     @Test
-    fun bytesforslagets_belopp_ar_dolt_tills_raden_falls_ut() {
+    fun bytesforslagets_belopp_ar_dolt_tills_varfor_falls_ut() {
         composeRule.setContent {
             FonderTheme {
                 FondDetaljContent(state = holdingState(analysis = analysis(), switchPlan = listOf(planSuggestion)))
@@ -523,7 +534,7 @@ class FondDetaljScreenTest {
         }
 
         composeRule.onNodeWithText("Belopp: 400,00 kr", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithText("1. Byt till Fond B").performScrollTo().performClick()
+        openWhy()
         composeRule.onNodeWithText("Belopp: 400,00 kr", substring = true).assertExists()
     }
 
@@ -541,7 +552,7 @@ class FondDetaljScreenTest {
         }
 
         assertTrue(expanded.isEmpty())
-        composeRule.onNodeWithText("1. Byt till Fond B").performScrollTo().performClick()
+        openWhy()
         assertEquals(listOf("SE0000581434"), expanded)
     }
 
@@ -560,7 +571,7 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("1. Byt till Fond B").performScrollTo().performClick()
+        openWhy()
         composeRule.onNodeWithText("Din fond").assertExists()
         composeRule.onNodeWithText("startar på 100", substring = true).assertExists()
     }
@@ -579,12 +590,12 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("1. Byt till Fond B").performScrollTo().performClick()
+        openWhy()
         composeRule.onNodeWithText("Kunde inte hämta kurshistorik", substring = true).assertExists()
     }
 
     @Test
-    fun sager_varfor_inget_byte_foreslas_for_ett_innehav() {
+    fun behall_fonden_nar_inget_ar_billigare_och_planen_inte_namner_den() {
         composeRule.setContent {
             FonderTheme {
                 FondDetaljContent(
@@ -593,6 +604,22 @@ class FondDetaljScreenTest {
             }
         }
 
+        composeRule.onNodeWithText("Behåll fonden").assertExists()
+        composeRule.onNodeWithText("Den passar ditt mål och är bland de billigaste av sitt slag.").assertExists()
+    }
+
+    @Test
+    fun sager_varfor_inget_byte_foreslas_for_ett_innehav() {
+        composeRule.setContent {
+            FonderTheme {
+                FondDetaljContent(
+                    state = holdingState(analysis = analysis(), feeComparison = FeeComparisonUiState.Unavailable)
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Inget råd för den här fonden just nu").assertExists()
+        openWhy()
         composeRule.onNodeWithText("Riskprofilens bytesplan föreslår inget byte", substring = true).assertExists()
     }
 
@@ -685,7 +712,7 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Länsförsäkringar Sverige Index").performScrollTo().assertExists()
+        composeRule.onNodeWithText("Byt till Länsförsäkringar Sverige Index").performScrollTo().assertExists()
         composeRule.onNodeWithText("Följ").assertDoesNotExist()
     }
 
@@ -725,7 +752,15 @@ class FondDetaljScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Länsförsäkringar Sverige Index").performScrollTo().assertExists()
+        // Redan följt: inget råd att följa igen; alternativet står kvar under Varför?.
+        composeRule.onNodeWithText("Du har redan följt rådet för den här fonden.").assertExists()
         composeRule.onNodeWithText("Följ").assertDoesNotExist()
+        openWhy()
+        composeRule.onNodeWithText("Länsförsäkringar Sverige Index").performScrollTo().assertExists()
+    }
+
+    /** Fäller ut rådets "Varför?" (ANA-10), där motiveringen och resten av bytesavsnittet ligger. */
+    private fun openWhy() {
+        composeRule.onNodeWithText("Varför?").performScrollTo().performClick()
     }
 }

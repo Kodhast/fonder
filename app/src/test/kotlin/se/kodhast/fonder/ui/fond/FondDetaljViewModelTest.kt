@@ -618,6 +618,9 @@ class FondDetaljViewModelTest {
             var state = awaitItemSkipping { it.loading }
             assertEquals(today.minusYears(1).toEpochDay(), state.content.firstPurchaseEpochDay)
             assertEquals(1000.0, state.content.netInvested)
+            // Innehavskortets värde och "värde per <datum>" (ANA-10): kursen innehavet värderats med.
+            assertEquals(1000.0, state.content.holdingValue)
+            assertEquals(today.toEpochDay(), state.content.holdingNavEpochDay)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -822,6 +825,8 @@ class FondDetaljViewModelTest {
             assertEquals(5, suggestion.fromLevel)
             assertEquals(4, suggestion.toLevel)
             assertEquals(4000.0, suggestion.switchValueKr)
+            // Rådets "steg 1 av 1" (ANA-10): hela planens längd.
+            assertEquals(1, state.planSize)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -912,6 +917,8 @@ class FondDetaljViewModelTest {
             var state = awaitItemSkipping { it.loading }
             advanceUntilIdle()
             assertTrue("Planen nämner inte den öppnade fonden", state.switchPlan.isEmpty())
+            // Planens längd räknas på hela planen, också när ingen rad rör fonden – "steg k av n" (ANA-10).
+            assertEquals(1, vm.uiState.value.planSize)
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()
