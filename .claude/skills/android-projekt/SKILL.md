@@ -38,7 +38,8 @@ security rules – `android:firebase-security-rules-auditor` gäller inte här.
   (TP-7, SET-6/7, skill `data-safety-backup`).
 - Bakgrund: WorkManager bara för kursuppdateringen (TP-5) – `FundPriceUpdateWorker`
   (`@HiltWorker`) och `FundPriceRefreshScheduler` (unik periodisk backstop); manifestet stänger av
-  standardinitieraren. Inga larm och inga notiser.
+  standardinitieraren. Inga larm. En notis om väntande beslut (#311): `DecisionNotifier` (kanalen "Beslut"),
+  postad sist i workerns planskanning när Inställningars reglage och `POST_NOTIFICATIONS` båda tillåter.
 - Bilder: Coil 3 är deklarerad i katalogen men oanvänd i koden.
 - Nav-argument tas redan med assisted injection (`@HiltViewModel(assistedFactory = …)`), som
   pluginen säger – `FondDetaljViewModel`, `TransactionFormViewModel`, `SwitchWatchViewModel`.
@@ -209,8 +210,11 @@ Drive-backupen (TP-7 steg 2, SET-7). Ingen spärr före appen, ingen användarro
 Bara `MainActivity` (launcher) är exporterad; `InitializationProvider` är `exported="false"`.
 Filer väljs och skrivs via SAF (`OpenDocument`, `CreateDocument`) i Inställningar och
 importskärmarna, och Drive-auktoriseringen startas som Googles egen `PendingIntent` via
-`StartIntentSenderForResult`. Appen har inga notiser, ingen `FileProvider` och tar inte emot
-delningar; tillkommer något sådant granskas det med pluginskillen och skill `data-privacy-security`.
+`StartIntentSenderForResult`. Notisen om väntande beslut (#311, `DecisionNotifier`) öppnar
+`MainActivity` med en explicit `FLAG_IMMUTABLE`-`PendingIntent`; aktiviteten läser bara den egna
+booleska extran (`DecisionNotifier.opensBeslut`) i `onCreate` och `onNewIntent`, och notisen bär inga
+fondnamn eller belopp. Appen har ingen `FileProvider` och tar inte emot delningar; tillkommer något
+sådant granskas det med pluginskillen och skill `data-privacy-security`.
 
 ## Mockup (android:mockup)
 

@@ -395,6 +395,83 @@ class SettingsViewModelTest {
         assertNull(preferencesRepository.switchWatchTtlDaysSetting.first())
     }
 
+    // --- Notiser om väntande beslut (issue #311) ---
+
+    @Test
+    fun `reglaget Notiser ar av som forval`() = runTest(dispatcher) {
+        val vm = viewModel()
+
+        vm.uiState.test {
+            val state = awaitItem()
+            assertFalse(state.notificationsOn)
+            assertFalse(state.notificationsBlocked)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `reglaget pa med behorighet sparas och visas pa - av sparas och visas av`() = runTest(dispatcher) {
+        val preferences = PreferencesRepository(dataStore)
+        val vm = viewModel(preferences)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onEvent(SettingsEvent.NotificationPermissionChecked(granted = true))
+            vm.onEvent(SettingsEvent.SetNotificationsEnabled(true))
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().notificationsOn)
+            assertTrue(preferences.notificationsEnabled.first())
+
+            vm.onEvent(SettingsEvent.SetNotificationsEnabled(false))
+            advanceUntilIdle()
+            assertFalse(expectMostRecentItem().notificationsOn)
+            assertFalse(preferences.notificationsEnabled.first())
+        }
+    }
+
+    @Test
+    fun `nekad behorighet slar av installningen och raden sager hur man tillater`() = runTest(dispatcher) {
+        val preferences = PreferencesRepository(dataStore)
+        preferences.setNotificationsEnabled(true)
+        val vm = viewModel(preferences)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onEvent(SettingsEvent.NotificationPermissionChecked(granted = false))
+            vm.onEvent(SettingsEvent.NotificationPermissionDenied)
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertFalse(state.notificationsOn)
+            assertTrue(state.notificationsBlocked)
+            assertFalse(preferences.notificationsEnabled.first())
+
+            // Tillåts notiserna sedan i systemet försvinner texten vid nästa återkomst till skärmen.
+            vm.onEvent(SettingsEvent.NotificationPermissionChecked(granted = true))
+            advanceUntilIdle()
+            assertFalse(expectMostRecentItem().notificationsBlocked)
+        }
+    }
+
+    @Test
+    fun `aterstalld installning utan behorighet visas av utan att nagot skrivs`() = runTest(dispatcher) {
+        // En backup från en annan telefon återställd hit: inställningen är på, behörigheten saknas.
+        val preferences = PreferencesRepository(dataStore)
+        preferences.setNotificationsEnabled(true)
+        val vm = viewModel(preferences)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onEvent(SettingsEvent.NotificationPermissionChecked(granted = false))
+            advanceUntilIdle()
+            // Läget är detsamma som startvärdet, så StateFlow ger ingen ny emission — läs värdet.
+            val state = vm.uiState.value
+            assertFalse(state.notificationsOn)
+            assertFalse("ingen nekad fråga — ingen text om systemets inställningar", state.notificationsBlocked)
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertTrue(preferences.notificationsEnabled.first())
+    }
+
     // --- Omräkning av bytesplanen vid kontotypsbyte (HEM-8, issue #88) ---
 
     @Test
