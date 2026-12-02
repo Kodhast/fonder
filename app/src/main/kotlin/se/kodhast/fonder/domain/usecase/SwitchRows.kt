@@ -91,7 +91,7 @@ sealed interface SwitchRow {
 /**
  * Listan "Byten" på Beslut (BYT-4, NAV-9): [active] — det som väntar — och [closed] — den hopfällda
  * sektionen "Avslutade och avstådda". Antalen härifrån är de enda: Besluts rubrik, Översiktens
- * "Att besluta" (HEM-13) och flikmärket läser samma värden, så de kan aldrig skilja sig.
+ * Översiktens råd (HEM-13) och flikmärket läser samma värden, så de kan aldrig skilja sig.
  */
 data class SwitchRows(
     val active: List<SwitchRow> = emptyList(),
@@ -112,6 +112,13 @@ data class SwitchRows(
     val waitingCount: Int get() = proposedCount + feeCount + soldCount
 
     val isEmpty: Boolean get() = active.isEmpty()
+
+    /**
+     * Det första bytet som väntar på användaren – Översiktens råd (HEM-13). Listans ordning gäller: Sålt,
+     * planens förslag, billigare alternativ; ett förslag räknas bara när det väntar ([SwitchRow.Suggested.waiting]).
+     * Null när inget väntar. Antalet råd därutöver är [waitingCount] − 1.
+     */
+    val firstWaiting: SwitchRow? get() = active.firstOrNull { it is SwitchRow.Sold || (it is SwitchRow.Suggested && it.waiting) }
 
     companion object {
 

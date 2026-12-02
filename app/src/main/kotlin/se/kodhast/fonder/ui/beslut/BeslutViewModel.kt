@@ -79,7 +79,7 @@ data class BeslutUiState(
     /** Sätts när en bevakning just startats, så skärmen kan navigera dit. Kvitteras med [BeslutViewModel.onSwitchWatchOpened]. */
     val startedSwitchWatchId: Long? = null
 ) {
-    /** Listan "Byten" (BYT-4) — samma [SwitchRows] som "Att besluta" (HEM-13) och flikmärket räknar på. */
+    /** Listan "Byten" (BYT-4) — samma [SwitchRows] som Översiktens råd (HEM-13) och flikmärket räknar på. */
     val switches: SwitchRows get() = decisions.switches
 
     val loading: Boolean get() = list is ListUiState.Loading
@@ -167,7 +167,7 @@ sealed interface BeslutEvent {
  * källa som Facit-skärmen, så facit räknas på ett ställe.
  *
  * Förslagen och bevakningarna kommer ur [PendingDecisionsSource], samma källa som Översiktens
- * "Att besluta"-rad och flikradens märke läser — antalet räknas därför på ett ställe. Läser bara
+ * Översiktens råd och flikradens märke läser — antalet räknas därför på ett ställe. Läser bara
  * cachen; ingenting hämtas när fliken öppnas.
  */
 @HiltViewModel
@@ -245,7 +245,7 @@ class BeslutViewModel @Inject constructor(
     /**
      * Avstår från ett förslag (HEM-14) — ett byte i planen eller ett billigare alternativ (ANA-9),
      * efter förslagets egen sort: fondparet döljs på Beslut och i Fonddetalj och räknas inte i märket
-     * eller i "Att besluta" så länge avståendet gäller. Förslaget självt rörs inte — det är
+     * eller i Översiktens råd så länge avståendet gäller. Förslaget självt rörs inte — det är
      * fortfarande ett givet råd i facit (SET-5).
      *
      * Ett avstått **planbyte** räknar om planen (HEM-8): paret tas ur kandidatmängden, så nästa

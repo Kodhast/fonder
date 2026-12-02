@@ -21,13 +21,17 @@ import se.kodhast.fonder.domain.usecase.PortfolioTotalCalc
 import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ComparisonChart
 import se.kodhast.fonder.ui.diagram.FundLineChart
+import se.kodhast.fonder.ui.theme.Copper
+import se.kodhast.fonder.ui.theme.Gain
 import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.Foldout
+import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.navigation.gallery.ComponentGallery as LibraryGallery
 import se.kodhast.ui.navigation.gallery.GallerySection
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
+import se.kodhast.ui.theme.Tone
 
 /**
  * Komponentgalleriet (debug, Inställningar → "Komponenter"): android-ui:s `ComponentGallery` med bibliotekets
@@ -86,6 +90,30 @@ private fun CardsAndBadges() = Column(verticalArrangement = Arrangement.spacedBy
         gainLossFraction = 0.1455,
         total = PortfolioTotalCalc.Result(netDepositsKr = 365_000.0, totalGainKr = 47_380.5, totalGainFraction = 0.1298, moneyWeightedAnnualReturn = 0.071, partial = false, ageDays = 812),
         navEpochDay = 20_742
+    )
+    TotalCard(
+        totalValue = 412_860.0,
+        totalInvested = 374_646.0,
+        gainLoss = 38_214.0,
+        gainLossFraction = 0.102,
+        total = PortfolioTotalCalc.Result(netDepositsKr = 380_000.0, totalGainKr = 32_860.0, totalGainFraction = 0.0865, moneyWeightedAnnualReturn = 0.058, partial = false, ageDays = 790),
+        navEpochDay = 20_742,
+        resultHeadline = true
+    )
+    Label("AdviceCard")
+    AdviceCard(
+        label = "Gör nu",
+        title = "Välj vilken fond du köper för 18 400 kr",
+        body = "Du sålde Tillväxtmarknad Bred för 2 dagar sedan. Pengarna ligger och väntar.",
+        tone = Tone.Copper,
+        action = AdviceAction("Välj köpfond", {}),
+        more = AdviceAction("2 råd till i Beslut", {})
+    )
+    AdviceCard(
+        title = "Gör ingenting",
+        body = "Dina fonder ligger rätt mot ditt mål. Appen säger till när något behöver göras.",
+        tone = Tone.Gain,
+        icon = UiR.drawable.ic_check
     )
     Label("RiskBadge · EtfBadge · ProfitTakeBadge · StatusDot")
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {

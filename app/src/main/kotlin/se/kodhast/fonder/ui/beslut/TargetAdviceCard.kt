@@ -1,6 +1,5 @@
 package se.kodhast.fonder.ui.beslut
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -39,20 +38,11 @@ fun TargetAdviceCard(
     secondaryAction: Boolean = false
 ) {
     SectionCard(title = stringResource(R.string.beslut_target_title), modifier = modifier.fillMaxWidth()) {
-        val next = advice.nextFundName
-        when {
-            advice.noFundsLeft -> AdviceText(R.string.target_no_funds_title, R.string.target_no_funds_body)
-
-            advice.missingPriceFundNames.isNotEmpty() -> Text(
-                stringResource(R.string.format_target_missing_price, advice.missingPriceFundNames.joinToString()),
-                style = AppTheme.typography.body
-            )
-
-            advice.nothingInvested -> AdviceText(R.string.beslut_target_first_deposit, R.string.beslut_target_first_deposit_body)
-
-            next != null -> AdviceText(stringResource(R.string.format_beslut_target_next, next), stringResource(R.string.beslut_target_next_body))
-
-            else -> AdviceText(R.string.beslut_target_on_target, R.string.beslut_target_on_target_body)
+        if (advice.missingPriceFundNames.isNotEmpty()) {
+            Text(targetAdviceText(advice).body, style = AppTheme.typography.body)
+        } else {
+            val text = targetAdviceText(advice)
+            AdviceText(text.title, text.body)
         }
         advice.deviations.forEach { deviation ->
             PeriodRow(
@@ -82,8 +72,31 @@ fun TargetAdviceCard(
     }
 }
 
+/** Rådets rubrik och mening – samma ord på Beslut (NAV-9) och i Översiktens råd (HEM-13). */
+data class TargetAdviceText(val title: String, val body: String)
+
+/** Vad [advice] säger: vilket läge som gäller avgörs här och bara här, så Beslut och Översikt aldrig säger olika. */
 @Composable
-private fun ColumnScope.AdviceText(@StringRes title: Int, @StringRes body: Int) = AdviceText(stringResource(title), stringResource(body))
+fun targetAdviceText(advice: TargetAdvice): TargetAdviceText {
+    val next = advice.nextFundName
+    return when {
+        advice.noFundsLeft -> TargetAdviceText(stringResource(R.string.target_no_funds_title), stringResource(R.string.target_no_funds_body))
+
+        advice.missingPriceFundNames.isNotEmpty() -> TargetAdviceText(
+            stringResource(R.string.beslut_target_title),
+            stringResource(R.string.format_target_missing_price, advice.missingPriceFundNames.joinToString())
+        )
+
+        advice.nothingInvested -> TargetAdviceText(
+            stringResource(R.string.beslut_target_first_deposit),
+            stringResource(R.string.beslut_target_first_deposit_body)
+        )
+
+        next != null -> TargetAdviceText(stringResource(R.string.format_beslut_target_next, next), stringResource(R.string.beslut_target_next_body))
+
+        else -> TargetAdviceText(stringResource(R.string.beslut_target_on_target), stringResource(R.string.beslut_target_on_target_body))
+    }
+}
 
 /** Rådet i en mening och förklaringen under (NAV-9). */
 @Composable

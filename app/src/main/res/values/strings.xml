@@ -105,12 +105,22 @@
     <string name="portfolj_empty_body">Lägg till din första fondtransaktion för att se värde och utveckling.</string>
     <string name="portfolj_total_value">Totalt värde</string>
     <string name="portfolj_price_missing">Kurs saknas ännu</string>
-    <string name="total_result">Totalresultat</string>
-    <string name="total_money_weighted_return">Årsavkastning (pengaviktad)</string>
+    <!-- Totalkortet (HEM-1/POR-3): vardagliga namn, facktermen dämpad under (Mats beslut 2026-12-02). -->
+    <string name="total_result">Totalt sedan start</string>
+    <string name="total_money_weighted_return">Per år i snitt</string>
+    <string name="total_money_weighted_term">pengaviktad</string>
     <string name="total_shown_after_a_year">Visas efter ett år</string>
-    <string name="total_unrealized">Varav orealiserat</string>
+    <string name="total_unrealized">Om du sålde i dag</string>
+    <string name="total_unrealized_term">orealiserat</string>
     <string name="total_what_counts">Vad räknas in?</string>
-    <string name="total_explain">Totalresultatet är dagens värde plus allt du sålt för, minus allt du köpt för – avgifter inräknade. Vinster och förluster på sålda andelar räknas alltså med, även i fonder du inte längre äger. Procenten är mot insatt netto. Årsavkastningen är den ränta dina pengar faktiskt gett, med hänsyn till när de sattes in och togs ut (pengaviktad); den visas först när portföljen är ett år gammal. Varav orealiserat är resultatet på bara de andelar du äger just nu.</string>
+    <string name="total_explain">Totalt sedan start är dagens värde plus allt du sålt för, minus allt du köpt för – avgifter inräknade. Vinster och förluster på sålda andelar räknas alltså med, även i fonder du inte längre äger. Procenten är mot det du satt in. Per år i snitt är den ränta dina pengar faktiskt gett, med hänsyn till när de sattes in och togs ut (pengaviktad); den visas först när portföljen är ett år gammal. Om du sålde i dag är resultatet på bara de andelar du äger just nu (orealiserat).</string>
+    <!-- Översiktens resultatkort (HEM-1, mockup steg 3) -->
+    <string name="total_headline_gain">Du har tjänat</string>
+    <string name="total_headline_loss">Du har tappat</string>
+    <string name="format_total_headline_value_deposited">Dina fonder är värda %1$s. Du har satt in %2$s.</string>
+    <string name="format_total_headline_value">Dina fonder är värda %1$s.</string>
+    <string name="total_more">Mer om resultatet</string>
+    <string name="total_what_counts_short">Avgifter och sålda fonder är inräknade. Skatten är inte dragen.</string>
     <string name="format_holding_first_purchase">Första köp %1$s · Inköpsvärde %2$s</string>
     <!-- NAV-datum bredvid värde (POR-7, issue #27) — en normal endagsförskjutning mot en extern källa (t.ex. banken) blir begriplig i stället för att se ut som ett fel. -->
     <string name="format_value_as_of">Värde per %1$s</string>
@@ -776,23 +786,28 @@
         <item>nov</item>
         <item>dec</item>
     </string-array>
-    <string name="hem_decisions_action">Visa beslut</string>
-    <plurals name="format_hem_decisions_waiting">
-        <item quantity="one">%1$d beslut väntar</item>
-        <item quantity="other">%1$d beslut väntar</item>
+    <!-- Översiktens råd (HEM-13, mockup steg 3): det första som väntar på Beslut. -->
+    <string name="hem_advice_label">Gör nu</string>
+    <string name="format_hem_advice_sold_title">Välj vilken fond du köper för %1$s</string>
+    <string name="hem_advice_sold_title">Välj vilken fond du köper</string>
+    <plurals name="format_hem_advice_sold_body">
+        <item quantity="one">Du sålde %2$s för %1$d dag sedan. Pengarna ligger och väntar.</item>
+        <item quantity="other">Du sålde %2$s för %1$d dagar sedan. Pengarna ligger och väntar.</item>
     </plurals>
-    <plurals name="format_hem_decisions_suggestions">
-        <item quantity="one">%1$d föreslaget</item>
-        <item quantity="other">%1$d föreslagna</item>
+    <string name="format_hem_advice_sold_body_today">Du sålde %1$s i dag. Pengarna ligger och väntar.</string>
+    <string name="format_hem_advice_switch_title">Byt %1$s till %2$s</string>
+    <string name="format_hem_advice_plan_body">Flytta %1$s. Då kommer du närmare ditt mål.</string>
+    <string name="hem_advice_plan_body">Då kommer du närmare ditt mål.</string>
+    <string name="format_hem_advice_fee_body">Samma slags fond, ca %1$s billigare per år.</string>
+    <string name="hem_advice_fee_body">Samma slags fond, lägre avgift.</string>
+    <string name="hem_advice_show">Visa rådet</string>
+    <plurals name="format_hem_advice_more">
+        <item quantity="one">%1$d råd till i Beslut</item>
+        <item quantity="other">%1$d råd till i Beslut</item>
     </plurals>
-    <plurals name="format_hem_decisions_cheaper">
-        <item quantity="one">%1$d billigare alternativ</item>
-        <item quantity="other">%1$d billigare alternativ</item>
-    </plurals>
-    <plurals name="format_hem_decisions_sold">
-        <item quantity="one">%1$d sålt, väntar på köp</item>
-        <item quantity="other">%1$d sålda, väntar på köp</item>
-    </plurals>
+    <string name="hem_advice_calm_title">Gör ingenting</string>
+    <string name="hem_advice_calm_in_line">Dina fonder ligger rätt mot ditt mål. Appen säger till när något behöver göras.</string>
+    <string name="hem_advice_calm_none">Inget råd väntar just nu. Appen säger till när något behöver göras.</string>
 
     <!-- Målportfölj och nya pengar (SET-12, HEM-18, ANA-16, issue #306) -->
     <string name="malportfolj_title">Målportfölj</string>

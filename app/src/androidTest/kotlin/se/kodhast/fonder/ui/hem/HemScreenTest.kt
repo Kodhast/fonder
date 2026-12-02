@@ -160,10 +160,13 @@ class HemScreenTest {
             FonderTheme { HemContent(state = state) }
         }
 
-        composeRule.onNodeWithText("500,00 kr", substring = true).assertExists()
-        composeRule.onNodeWithText("Totalresultat").assertExists()
+        // Resultatkortet (HEM-1, mockup steg 3): resultatet i ord, värdet och det insatta, raderna utfällbara.
+        composeRule.onNodeWithText("Du har tjänat").assertExists()
+        composeRule.onNodeWithText("Dina fonder är värda 500,00 kr. Du har satt in 400,00 kr.").assertExists()
+        composeRule.onNodeWithText("Mer om resultatet").performClick()
+        composeRule.onNodeWithText("Totalt sedan start").assertExists()
         composeRule.onNodeWithText("+25,0 % · 100,00 kr", substring = true).assertExists() // HEM-1, issue #191
-        composeRule.onNodeWithText("Varav orealiserat").assertExists()
+        composeRule.onNodeWithText("Om du sålde i dag").assertExists()
         composeRule.onNodeWithText("+20,0 % · 100,00 kr", substring = true).assertExists()
         composeRule.onNodeWithText("+5,0 % · 50,00 kr", substring = true).assertExists()
         composeRule.onNodeWithText("Otillräcklig data").assertExists()
@@ -196,6 +199,8 @@ class HemScreenTest {
 
         // Tre perioder – totalkortets årsavkastning säger "Visas efter ett år", inte "Otillräcklig data" (HEM-1).
         composeRule.onAllNodesWithText("Otillräcklig data").assertCountEquals(3)
+        // Årsraden ligger under "Mer om resultatet" (HEM-1, mockup steg 3).
+        composeRule.onNodeWithText("Mer om resultatet").performClick()
         composeRule.onNodeWithText("Visas efter ett år").assertExists()
     }
 
@@ -630,7 +635,7 @@ class HemScreenTest {
     @Test
     fun riskkortet_visar_ingen_bytesplan_den_ligger_pa_beslut() {
         // Sedan 0.61.0 visas bytesplanen på Beslut (NAV-9); riskkortet visar bara fördelningen,
-        // och Översikten säger bara hur många förslag som väntar (HEM-13).
+        // och Översikten visar ett råd med en länk till Beslut (HEM-13).
         val state = HemUiState(
             portfolio = DetailUiState.Content(
                 HemPortfolio(
@@ -646,7 +651,7 @@ class HemScreenTest {
             FonderTheme { HemContent(state = state) }
         }
 
-        composeRule.onNodeWithText("1 föreslaget").assertExists()
+        composeRule.onNodeWithText("Byt Dyr fond till Billig fond").assertExists()
 
         composeRule.onNodeWithText("Bytesplan").assertDoesNotExist()
         composeRule.onNodeWithText("Sälj Dyr fond", substring = true).assertDoesNotExist()
@@ -838,11 +843,12 @@ class HemScreenTest {
         composeRule.onNodeWithContentDescription("Avkastningsdiagram", substring = true)
             .assertExists()
     }
-    // --- Att besluta (HEM-13) — förslagen och de pågående bytena själva ligger på Beslut ---
+    // --- Rådet (HEM-13, mockup steg 3) — ett råd, resten ligger på Beslut ---
 
     @Test
-    fun att_besluta_visar_antalet_och_leder_till_beslut() {
+    fun radet_visar_det_forsta_som_vantar_och_lanken_leder_till_beslut() {
         var opened = 0
+        var watchOpened = -1L
         val state = HemUiState(
             portfolio = DetailUiState.Content(
                 HemPortfolio(
@@ -862,21 +868,21 @@ class HemScreenTest {
             ).withSwitches(emptyList(), LocalDate.now())
         )
 
-        composeRule.setContent { FonderTheme { HemContent(state = state, onOpenBeslut = { opened++ }) } }
+        composeRule.setContent { FonderTheme { HemContent(state = state, onOpenBeslut = { opened++ }, onOpenSwitchWatch = { watchOpened = it }) } }
 
-        composeRule.onNodeWithText("4 beslut väntar").assertIsDisplayed()
-        // Varje slag för sig (HEM-13) ur listan Byten (BYT-4): föreslagna, sålda och billigare alternativ (ANA-9).
-        composeRule.onNodeWithText("2 föreslagna · 1 sålt, väntar på köp · 1 billigare alternativ").assertIsDisplayed()
-        // Själva bytet visas inte här — det har flyttat till Beslut (NAV-9).
-        composeRule.onNodeWithText("Fond A", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithText("4 beslut väntar").performClick()
-
+        // Sålt först (BYT-4): det sålda bytet är rådet, de tre andra finns i Beslut.
+        composeRule.onNodeWithText("Välj vilken fond du köper").assertIsDisplayed()
+        composeRule.onNodeWithText("Du sålde Fond A för 2 dagar sedan. Pengarna ligger och väntar.").assertIsDisplayed()
+        composeRule.onNodeWithText("Byt Dyr fond till Billig fond").assertDoesNotExist()
+        composeRule.onNodeWithText("Välj köpfond").performClick()
+        assertEquals(7L, watchOpened)
+        composeRule.onNodeWithText("3 råd till i Beslut").performClick()
         assertEquals(1, opened)
     }
 
     @Test
-    fun att_besluta_uteblir_nar_inget_vantar() {
-        // Ett kvitterat förslag är redan beslutat — raden ska då inte stå kvar med en nolla.
+    fun gor_ingenting_nar_inget_vantar() {
+        // Ett kvitterat förslag är redan beslutat — det blir inget råd.
         val state = HemUiState(
             portfolio = DetailUiState.Content(
                 HemPortfolio(
@@ -888,10 +894,12 @@ class HemScreenTest {
 
         composeRule.setContent { FonderTheme { HemContent(state = state) } }
 
-        composeRule.onNodeWithText("beslut väntar", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Gör ingenting").assertIsDisplayed()
+        composeRule.onNodeWithText("Visa rådet").assertDoesNotExist()
+        composeRule.onNodeWithText("råd till i Beslut", substring = true).assertDoesNotExist()
     }
 
-    /** Ett förslag i bytesplanen (HEM-8) — underlaget för Att besluta-testerna ovan. */
+    /** Ett förslag i bytesplanen (HEM-8) — underlaget för rådstesterna ovan. */
     private val planSuggestion = SwitchPlanResolver.Suggestion(
         recordId = 1, planIndex = 0, sellIsin = "SE0004297927", buyIsin = "SE0000581434",
         sellFundName = "Dyr fond", buyFundName = "Billig fond",

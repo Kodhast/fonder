@@ -93,7 +93,7 @@ di/               Hilt-moduler (AppModule, StorageModule – Room-filen och Data
 domain/
 ├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
 │                 EtfSearchHit (Fondsöks ETF-träff, POR-11) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
-└── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) ·
+└── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) · ResultHeadline (Översiktens resultatrad, HEM-1) ·
                   FundAnalysisCalc (nyckeltal + säljsignaler per innehav, #16) ·
                   RealizedGainCalculator (delad anskaffningsmotor, genomsnittsmetoden, realiserat + kvarvarande resultat, #10, #192) ·
                   MoneyFormat · SwedishNumberFormat · FundCompanyMatcher (kärnnamn för bolagsledtråd) · FundNameMatcher ·
@@ -140,7 +140,7 @@ domain/
                   SuggestionDismissals (vilka förslag ett avstående döljer och hur länge, HEM-14) ·
                   FacitSummary (facit ur cachen, en källa för Facit och Beslut-flikens resultat, SET-5/NAV-9)
 ui/
-├── hem/          HemScreen + ViewModel (Översikt: värde, "Att besluta" HEM-13, avkastning mot index,
+├── hem/          HemScreen + ViewModel (Översikt: resultatet, ett råd HEM-13, avkastning mot index,
 │                 dag/vecka/månadsresultat, analys-summeringskort #16, fondavgiftskort HEM-5/HEM-6,
 │                 riskkort mot riskprofilens målfördelning HEM-7)
 ├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, vägen till Facit, NAV-9/HEM-14) ·

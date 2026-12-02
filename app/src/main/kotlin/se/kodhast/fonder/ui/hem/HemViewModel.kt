@@ -144,7 +144,7 @@ data class HemUiState(
     val portfolio: DetailUiState<HemPortfolio> = DetailUiState.Loading,
     /**
      * Det som väntar på ett beslut (HEM-13) — samma källa som fliken Beslut och flikradens märke
-     * läser ([PendingDecisionsSource]), så "Att besluta" aldrig kan visa ett annat antal.
+     * läser ([PendingDecisionsSource]), så Översiktens råd aldrig kan visa ett annat antal.
      */
     val decisions: PendingDecisions = PendingDecisions(),
     /** Kurserna hämtas just nu ([BackgroundWork.PRICE_REFRESH]) — dra-för-att-uppdaterans indikator (UI-11). */

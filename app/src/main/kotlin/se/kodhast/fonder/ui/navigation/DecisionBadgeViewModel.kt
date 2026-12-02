@@ -13,7 +13,7 @@ import se.kodhast.fonder.domain.usecase.PendingDecisionsSource
 
 /**
  * Driver kopparmärket på fliken Beslut (NAV-9) — [PendingDecisions.count] ur samma källa som
- * fliken själv och Översiktens "Att besluta" (HEM-13), så de tre aldrig visar olika antal.
+ * fliken själv och Översiktens råd (HEM-13), så de tre aldrig visar olika antal.
  */
 @HiltViewModel
 class DecisionBadgeViewModel @Inject constructor(
