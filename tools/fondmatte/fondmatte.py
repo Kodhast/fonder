@@ -906,6 +906,107 @@ def new_money_golden(fixture: dict) -> dict:
         raise FixtureError(f"fältet {e} saknas (se README: new_money med name, amount, positions med fund, value, target, share_price)") from None
 
 
+# --- Genomlysning (issue #307) --------------------------------------------------------------
+
+LOOK_THROUGH_TOP = 5  # PortfolioLookThroughCalc.TOP_COUNT: länder och branscher visas som topp 5 + Övriga
+LOOK_THROUGH_STALE_DAYS = 100  # PortfolioLookThroughCalc.STALE_AFTER_DAYS: äldre uppgift märks
+LOOK_THROUGH_KINDS = ("holdings", "countries", "sectors")
+
+
+def _usable_value(value) -> float | None:
+    """Fondens värde om det räknas: ändligt och större än 0, annars None (fonden tas inte med)."""
+    if value is None:
+        return None
+    v = float(value)
+    return v if math.isfinite(v) and v > 0 else None
+
+
+def look_through_weights(entries: list | None) -> dict[str, tuple[str, float]] | None:
+    """En fonds poster som {nyckel: (namn, vikt)}: samma nyckel två gånger slås ihop (första namnet),
+    vikter som inte är ändliga eller ≤ 0 stryks, och summerar resten till mer än 1 skalas de ner till
+    summan 1. Saknas listan, eller blir den tom, finns ingen uppgift (None)."""
+    if entries is None:
+        return None
+    merged: dict[str, list] = {}
+    for key, name, weight in entries:
+        w = float(weight)
+        if not math.isfinite(w) or w <= 0:
+            continue
+        if key in merged:
+            merged[key][1] += w
+        else:
+            merged[key] = [name, w]
+    if not merged:
+        return None
+    total = math.fsum(w for _, w in merged.values())
+    scale = 1 / total if total > 1 else 1.0
+    return {k: (n, w * scale) for k, (n, w) in merged.items()}
+
+
+def look_through_kind(funds: list[dict], kind: str) -> dict:
+    """Andelar per post för en sort, räknat på fonderna MED uppgift: andel = Σ (värde_f / värde med
+    uppgift) × vikt_f. Fonder utan uppgift redovisas i `missing` med andel av hela portföljen."""
+    counted = [(f, v) for f in funds if (v := _usable_value(f["value"])) is not None]
+    total = math.fsum(v for _, v in counted)
+    with_data = [(f, v, w) for f, v in counted if (w := look_through_weights(f.get(kind))) is not None]
+    covered = math.fsum(v for _, v, _ in with_data)
+    names: dict[str, str] = {}
+    values: dict[str, list[float]] = {}
+    for _, v, weights in with_data:
+        for key, (name, w) in weights.items():
+            names.setdefault(key, name)
+            values.setdefault(key, []).append(v * w)
+    rows = [{"key": k, "name": names[k], "value_kr": math.fsum(parts), "fraction": math.fsum(parts) / covered} for k, parts in values.items()]
+    rows.sort(key=lambda r: (-r["fraction"], r["key"]))
+    top = rows[:LOOK_THROUGH_TOP]
+    return {
+        "entries": rows,
+        "top_keys": [r["key"] for r in top],
+        "other_fraction": max(0.0, 1 - math.fsum(r["fraction"] for r in top)) if rows else 0.0,
+        "known_fraction": math.fsum(r["fraction"] for r in rows),
+        "covered_value_kr": covered,
+        "covered_fraction": covered / total if total > 0 else 0.0,
+        "missing": [{"id": f["id"], "name": f["name"], "fraction": v / total} for f, v in counted if look_through_weights(f.get(kind)) is None],
+    }
+
+
+def look_through(funds: list[dict], today: date) -> dict:
+    """Genomlysning av portföljen (skill `fondmatematik` → Genomlysning). `funds`: `id`, `name`,
+    `value` (kr), `holdings`/`countries`/`sectors` som [[nyckel, namn, vikt 0–1], …] eller null,
+    `portfolio_date` (ISO eller null)."""
+    counted = [f for f in funds if _usable_value(f["value"]) is not None]
+    with_holdings = [(f, w) for f in counted if (w := look_through_weights(f.get("holdings"))) is not None]
+    overlaps = []
+    for i, (a, wa) in enumerate(with_holdings):
+        for b, wb in with_holdings[i + 1 :]:
+            common = sorted(set(wa) & set(wb))
+            overlap = math.fsum(min(wa[k][1], wb[k][1]) for k in common)
+            if overlap > 0:
+                overlaps.append({"a": a["id"], "b": b["id"], "overlap": overlap, "common": len(common)})
+    overlaps.sort(key=lambda o: -o["overlap"])  # stabil: indataordningen vid lika
+    dates = [
+        date.fromisoformat(f["portfolio_date"])
+        for f in counted
+        if f.get("portfolio_date") and any(look_through_weights(f.get(k)) is not None for k in LOOK_THROUGH_KINDS)
+    ]
+    oldest = min(dates) if dates else None
+    return {
+        "total_value_kr": math.fsum(_usable_value(f["value"]) for f in counted),
+        **{kind: look_through_kind(funds, kind) for kind in LOOK_THROUGH_KINDS},
+        "overlaps": overlaps,
+        "coverage": {f["id"]: math.fsum(w for _, w in weights.values()) for f, weights in with_holdings},
+        "oldest_portfolio_date": oldest.isoformat() if oldest else None,
+        "stale": (today - oldest).days > LOOK_THROUGH_STALE_DAYS if oldest else False,
+    }
+
+
+def look_through_golden(fixture: dict) -> dict:
+    try:
+        return {c["name"]: look_through(c["funds"], date.fromisoformat(c["today"])) for c in fixture["look_through"]}
+    except KeyError as e:
+        raise FixtureError(f"fältet {e} saknas (se README: look_through med name, today, funds med id, name, value, holdings, countries, sectors, portfolio_date)") from None
+
+
 # --- Kommandoraden --------------------------------------------------------------------------
 
 
@@ -940,6 +1041,8 @@ def parse_fixture(fixture: dict) -> tuple[list[Transaction], Prices, date]:
 
 
 def golden(fixture: dict) -> dict:
+    if "look_through" in fixture:
+        return finite_or_none({"conventions": {"top_count": LOOK_THROUGH_TOP, "stale_after_days": LOOK_THROUGH_STALE_DAYS}, "look_through": look_through_golden(fixture)})
     if "new_money" in fixture:
         return finite_or_none({"new_money": new_money_golden(fixture)})
     if "level_values" in fixture:

@@ -11,9 +11,11 @@ allvarligaste formen av regel 1-brott. Se även skill `data-safety-backup` (rund
 
 ## Nuläge
 
-- `data/room/AppDatabase.kt` — `version = 23`, `exportSchema = true`. Migreringarna
-  `MIGRATION_1_2 … MIGRATION_22_23` ligger i `companion object` och samlas i `MIGRATIONS`.
-  Senaste: `MIGRATION_22_23` lägger `funds.instrumentType` (`NOT NULL DEFAULT 'FUND'`, även i entiteten
+- `data/room/AppDatabase.kt` — `version = 24`, `exportSchema = true`. Migreringarna
+  `MIGRATION_1_2 … MIGRATION_23_24` ligger i `companion object` och samlas i `MIGRATIONS`.
+  Senaste: `MIGRATION_23_24` skapar `fund_exposures` (fondernas innehav, länder och branscher ur Avanza,
+  nyckel `fundIsin`+`kind`+`key`) och `fund_exposure_fetches` (hämtdagen per fond, även för en fond utan
+  uppgift) — två nya cachetabeller utanför backupen, inga befintliga rader rörs (#307). Före den: `MIGRATION_22_23` lägger `funds.instrumentType` (`NOT NULL DEFAULT 'FUND'`, även i entiteten
   via `@ColumnInfo(defaultValue = "FUND")`) och `funds.manualFeePercent` (nullbar utan default – avgiften
   angiven av användaren i procent; gamla rader har ingen, #304). Före den: `MIGRATION_21_22` skapar `suggestion_candidates` (bytesplansförslagens sparade
   köpkandidater, FK till `suggestion_records` med `ON DELETE CASCADE` och index på `recordId`,
@@ -25,7 +27,7 @@ allvarligaste formen av regel 1-brott. Se även skill `data-safety-backup` (rund
   (`fund_metadata.availableAtHandelsbanken = 0` → `NULL`, #153). Före den: `MIGRATION_17_18` lägger `switch_watches.indexOnly` (`NOT NULL DEFAULT 0`, filtret "bara
   indexfonder", ANA-13, #150) — defaulten står också i entiteten (`@ColumnInfo(defaultValue = "0")`),
   så Rooms validering prövar den.
-- Migreringstester: `Migration12Test … Migration2223Test` (ett per steg) i
+- Migreringstester: `Migration12Test … Migration2324Test` (ett per steg) i
   `androidTest/…/data/room/`, plus DAO-tester och `BackupRoundTripTest`. De körs bara i
   jobbet `instrumented-tests` i `android.yml`, alltså bara i PR som rör `app/src/main`,
   `app/src/androidTest` eller byggfilerna (skill `ci-budget`).
@@ -64,7 +66,7 @@ dem vore ny dubbelkod. Raderna med data skrivs fortfarande för hand.
 5. **Skriv `Migration1516Test`**: bygg en v15-databas med data, kör migreringen, verifiera
    att den gamla datan finns kvar **och** att den nya kolumnen fick rätt defaultvärde.
 6. **Uppdatera backup-kedjan** om fältet är användardata — skill `data-safety-backup`.
-   Är det härledd cache (som `fund_prices`, `fx_rates`, `fund_metadata`) ska det uttryckligen
+   Är det härledd cache (som `fund_prices`, `fx_rates`, `fund_metadata`, `fund_exposures`) ska det uttryckligen
    **inte** in i kontraktet; motivet skrivs i PR-beskrivningen och i KDoc på `BackupPayload`.
 7. **Uppdatera KRAVLISTA** — skill `requirements-kravlista`.
 

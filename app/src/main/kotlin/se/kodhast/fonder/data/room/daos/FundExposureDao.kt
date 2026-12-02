@@ -1,0 +1,49 @@
+package se.kodhast.fonder.data.room.daos
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+import se.kodhast.fonder.data.room.entities.FundExposureEntity
+import se.kodhast.fonder.data.room.entities.FundExposureFetchEntity
+import se.kodhast.fonder.data.room.entities.FundExposureFetchWithRows
+
+/** Cachen för fondernas innehav, länder och branscher (`fund_exposures`, issue #307). */
+@Dao
+interface FundExposureDao {
+
+    /** Varje hämtad fond med sina poster – fonder som aldrig hämtats saknas. */
+    @Transaction
+    @Query("SELECT * FROM fund_exposure_fetches")
+    fun observeAll(): Flow<List<FundExposureFetchWithRows>>
+
+    @Transaction
+    @Query("SELECT * FROM fund_exposure_fetches WHERE fundIsin IN (:isins)")
+    suspend fun getByIsins(isins: List<String>): List<FundExposureFetchWithRows>
+
+    /** Bara hämtdagarna – det färskhetsprövningen behöver, utan att läsa posterna. */
+    @Query("SELECT * FROM fund_exposure_fetches WHERE fundIsin IN (:isins)")
+    suspend fun getFetches(isins: List<String>): List<FundExposureFetchEntity>
+
+    /**
+     * Ersätter fondens poster med [rows] och stämplar hämtdagen, i en transaktion – en läsare ser aldrig
+     * en halv fond. Tom [rows] sparar fonden som "hämtad, ingen uppgift".
+     */
+    @Transaction
+    suspend fun replaceForFund(fundIsin: String, rows: List<FundExposureEntity>, fetchedAtEpochDay: Long) {
+        deleteRowsForFund(fundIsin)
+        insertRows(rows)
+        upsertFetch(FundExposureFetchEntity(fundIsin, fetchedAtEpochDay))
+    }
+
+    @Query("DELETE FROM fund_exposures WHERE fundIsin = :fundIsin")
+    suspend fun deleteRowsForFund(fundIsin: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRows(rows: List<FundExposureEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFetch(fetch: FundExposureFetchEntity)
+}

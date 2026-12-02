@@ -36,5 +36,13 @@ object FundMetadataFreshness {
     /** Samma 30 dygn som [AVAILABILITY_TTL_DAYS] — jämförelsen vilar ändå på köpbarheten. */
     const val COMPARISON_TTL_DAYS = 30L
 
+    /**
+     * Fondernas innehav, länder och branscher (`fund_exposures`, issue #307). Källan uppdaterar dem
+     * ungefär en gång i månaden (`portfolioDate`); sju dygn gör att en ny månads uppgift syns inom en
+     * vecka utan att fonderna frågas vid varje körning. En fond utan uppgift räknas som hämtad och
+     * frågas också först efter sju dygn.
+     */
+    const val EXPOSURE_TTL_DAYS = 7L
+
     fun isStale(resolvedAtEpochDay: Long, today: LocalDate, ttlDays: Long = AVAILABILITY_TTL_DAYS): Boolean = resolvedAtEpochDay < today.toEpochDay() - ttlDays
 }

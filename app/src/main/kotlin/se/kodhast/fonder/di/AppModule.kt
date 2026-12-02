@@ -6,6 +6,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundDao
+import se.kodhast.fonder.data.room.daos.FundExposureDao
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.daos.FundPriceDao
 import se.kodhast.fonder.data.room.daos.FxRateDao
@@ -36,6 +37,9 @@ object AppModule {
 
     @Provides
     fun provideFundMetadataDao(db: AppDatabase): FundMetadataDao = db.fundMetadataDao()
+
+    @Provides
+    fun provideFundExposureDao(db: AppDatabase): FundExposureDao = db.fundExposureDao()
 
     @Provides
     fun provideSuggestionRecordDao(db: AppDatabase): SuggestionRecordDao = db.suggestionRecordDao()

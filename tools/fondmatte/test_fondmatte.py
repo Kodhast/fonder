@@ -739,3 +739,51 @@ class NewMoneyTest(unittest.TestCase):
             self.assertTrue(all(b >= 0 for b in buys), name)
             self.assertAlmostEqual(sum(buys) + a["leftover_kr"], a["amount"], places=9, msg=name)
 
+
+
+class LookThroughTest(unittest.TestCase):
+    """Genomlysning (issue #307), räknat för hand."""
+
+    A = {"id": "A", "name": "A", "value": 300, "portfolio_date": "2026-10-01", "holdings": [["x", "X", 0.2], ["y", "Y", 0.1]], "countries": [["SE", "Sverige", 0.5]], "sectors": None}
+    B = {"id": "B", "name": "B", "value": 100, "portfolio_date": "2026-11-01", "holdings": [["x", "X", 0.4], ["z", "Z", 0.3]], "countries": None, "sectors": None}
+    C = {"id": "C", "name": "C", "value": 100, "portfolio_date": None, "holdings": None, "countries": None, "sectors": None}
+
+    def test_weighted_on_funds_with_data_and_missing_on_whole_portfolio(self):
+        r = fm.look_through([self.A, self.B, self.C], date(2026, 12, 1))
+        h = r["holdings"]
+        # x: 0,75 × 0,2 + 0,25 × 0,4 = 0,25; y: 0,75 × 0,1 = 0,075; z: 0,25 × 0,3 = 0,075 → nyckeln vid lika.
+        self.assertEqual([e["key"] for e in h["entries"]], ["x", "y", "z"])
+        self.assertAlmostEqual(h["entries"][0]["fraction"], 0.25, places=12)
+        self.assertEqual(h["missing"], [{"id": "C", "name": "C", "fraction": 0.2}])
+        self.assertAlmostEqual(h["covered_fraction"], 0.8, places=12)
+        # Länder: bara A har uppgift → A:s vikter rakt av, resten Övriga.
+        self.assertAlmostEqual(r["countries"]["other_fraction"], 0.5, places=12)
+        self.assertEqual([m["id"] for m in r["countries"]["missing"]], ["B", "C"])
+
+    def test_overlap_is_sum_of_min_weight_and_coverage(self):
+        r = fm.look_through([self.A, self.B], date(2026, 12, 1))
+        self.assertEqual(r["overlaps"], [{"a": "A", "b": "B", "overlap": 0.2, "common": 1}])
+        self.assertAlmostEqual(r["coverage"]["A"], 0.3, places=12)
+        self.assertAlmostEqual(r["coverage"]["B"], 0.7, places=12)
+
+    def test_duplicates_merged_over_one_scaled_and_non_positive_dropped(self):
+        w = fm.look_through_weights([["x", "X", 0.5], ["x", "X2", 0.5], ["y", "Y", 1.0], ["z", "Z", -0.1], ["v", "V", 0]])
+        self.assertEqual(w, {"x": ("X", 0.5), "y": ("Y", 0.5)})
+        self.assertIsNone(fm.look_through_weights([]))
+        self.assertIsNone(fm.look_through_weights([["z", "Z", -0.1]]))
+
+    def test_stale_after_100_days(self):
+        fund = dict(self.A, portfolio_date="2026-08-23")
+        self.assertFalse(fm.look_through([fund], date(2026, 12, 1))["stale"])  # exakt 100 dagar
+        self.assertTrue(fm.look_through([fund], date(2026, 12, 2))["stale"])
+        self.assertFalse(fm.look_through([self.C], date(2026, 12, 2))["stale"])
+
+    def test_golden_fixture_shares_sum_to_at_most_one(self):
+        out = fm.golden(json.loads(Path(__file__).with_name("genomlysning.json").read_text(encoding="utf-8")))["look_through"]
+        for name, case in out.items():
+            for kind in fm.LOOK_THROUGH_KINDS:
+                b = case[kind]
+                self.assertLessEqual(b["known_fraction"], 1 + 1e-12, f"{name}.{kind}")
+                if b["entries"]:
+                    top = sum(e["fraction"] for e in b["entries"][: fm.LOOK_THROUGH_TOP])
+                    self.assertAlmostEqual(top + b["other_fraction"], 1.0, places=9, msg=f"{name}.{kind}")

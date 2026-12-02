@@ -28,6 +28,7 @@ import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.entities.FundEntity
+import se.kodhast.fonder.data.room.entities.FundExposureEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
 import se.kodhast.fonder.data.room.entities.SuggestionCandidateEntity
 import se.kodhast.fonder.data.room.entities.SuggestionDismissalEntity
@@ -38,6 +39,7 @@ import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
+import se.kodhast.fonder.domain.model.ExposureKind
 import se.kodhast.fonder.domain.model.FundCompany
 import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.InstrumentType
@@ -605,6 +607,29 @@ class BackupRoundTripTest {
         // Kurscachen är härledd data som hämtas om — den ingår inte i filen och töms inte av en
         // återställning, så den återställda fonden behåller den historik som redan finns lokalt.
         assertEquals(201.5, db.fundPriceDao().getLatest("SHB0000442")!!.nav, 1e-9)
+    }
+
+    @Test
+    fun innehavsdatan_ingar_inte_i_filen_och_rors_inte_av_en_aterstallning() = runTest {
+        seed()
+        db.fundExposureDao().replaceForFund(
+            "SE0000582033",
+            listOf(FundExposureEntity("SE0000582033", ExposureKind.HOLDING.name, "3323", "Apple", 0.0652, 20_787)),
+            fetchedAtEpochDay = 20_789
+        )
+        val json = backup.export().getOrThrow()
+
+        // Fondernas innehav, länder och branscher (issue #307) är cache ur Avanza som workern hämtar om –
+        // inget av det står i filen.
+        assertFalse(json.contains("Apple"))
+        assertFalse(json.contains("0.0652"))
+
+        backup.restore(json).getOrThrow()
+
+        // Och en återställning tömmer den inte: genomlysningen har sin uppgift kvar direkt.
+        val kept = db.fundExposureDao().getByIsins(listOf("SE0000582033")).single()
+        assertEquals(20_789L, kept.fetch.fetchedAtEpochDay)
+        assertEquals(0.0652, kept.rows.single().weight, 1e-12)
     }
 
     private companion object {

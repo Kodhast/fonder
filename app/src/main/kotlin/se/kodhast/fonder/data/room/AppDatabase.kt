@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import se.kodhast.fonder.data.room.daos.FundDao
+import se.kodhast.fonder.data.room.daos.FundExposureDao
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.daos.FundPriceDao
 import se.kodhast.fonder.data.room.daos.FxRateDao
@@ -13,6 +14,8 @@ import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
 import se.kodhast.fonder.data.room.daos.SwitchWatchDao
 import se.kodhast.fonder.data.room.daos.TransactionDao
 import se.kodhast.fonder.data.room.entities.FundEntity
+import se.kodhast.fonder.data.room.entities.FundExposureEntity
+import se.kodhast.fonder.data.room.entities.FundExposureFetchEntity
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
 import se.kodhast.fonder.data.room.entities.FxRateEntity
@@ -34,9 +37,11 @@ import se.kodhast.fonder.data.room.entities.TransactionEntity
         SwitchWatchEntity::class,
         SwitchWatchCandidateEntity::class,
         SuggestionDismissalEntity::class,
-        SuggestionCandidateEntity::class
+        SuggestionCandidateEntity::class,
+        FundExposureEntity::class,
+        FundExposureFetchEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,6 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun suggestionRecordDao(): SuggestionRecordDao
     abstract fun switchWatchDao(): SwitchWatchDao
     abstract fun suggestionDismissalDao(): SuggestionDismissalDao
+    abstract fun fundExposureDao(): FundExposureDao
 
     companion object {
         const val NAME = "fonder.db"
@@ -563,6 +569,44 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 23 → 24 (issue #307): `fund_exposures` och `fund_exposure_fetches` — fondernas största
+         * innehav, länder och branscher ur Avanza, med dagen de hämtades per fond.
+         *
+         * Två helt nya tabeller, inga befintliga rader eller kolumner rörs. Innehållet är härledd **cache**
+         * som `fund_metadata` (7→8): går det förlorat hämtas det om av bakgrundsworkern, och det ingår
+         * därför medvetet inte i backup-kontraktet (NFR-1). Hämtdagen ligger i en egen tabell så att en
+         * fond utan uppgift sparas som "hämtad, ingen uppgift" och inte frågas vid varje körning. Ingen
+         * främmande nyckel mellan dem: båda skrivs i samma transaktion (`FundExposureDao.replaceForFund`),
+         * och `fund_exposures` primärnyckel börjar på `fundIsin`, så uppslaget per fond behöver inget index.
+         */
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `fund_exposures` (
+                        `fundIsin` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `key` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `weight` REAL NOT NULL,
+                        `portfolioDateEpochDay` INTEGER,
+                        PRIMARY KEY(`fundIsin`, `kind`, `key`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `fund_exposure_fetches` (
+                        `fundIsin` TEXT NOT NULL,
+                        `fetchedAtEpochDay` INTEGER NOT NULL,
+                        PRIMARY KEY(`fundIsin`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         val MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -585,7 +629,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_19_20,
             MIGRATION_20_21,
             MIGRATION_21_22,
-            MIGRATION_22_23
+            MIGRATION_22_23,
+            MIGRATION_23_24
         )
     }
 }

@@ -265,6 +265,10 @@ class BackupSerializerTest {
      * tänka på backupen går det här testet sönder, i stället för att fältet försvinner ur varje
      * framtida säkerhetskopia utan att någon märker det (regel 1). Uppdatera nyckelmängden
      * medvetet — och se till att fältet faktiskt hör hemma i kontraktet.
+     *
+     * Medvetet **utan** nyckel: cachetabellerna `fund_prices`, `fx_rates`, `fund_metadata` och fondernas
+     * innehavsdata `fund_exposures`/`fund_exposure_fetches` (issue #307) — hämtas om från källan, töms inte
+     * av en återställning (`BackupRoundTripTest.innehavsdatan_ingar_inte_i_filen_och_rors_inte_av_en_aterstallning`).
      */
     @Test
     fun `formatets falt ar last — ett nytt falt maste tas med medvetet`() {

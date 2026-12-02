@@ -19,8 +19,9 @@ import se.kodhast.fonder.domain.model.Transaction
  * ändras av migreringar, och filformatet ska inte tyst ändra sig med dem. Ett fält som byter
  * kolumnnamn i Room ska kräva ett medvetet beslut här, inte glida med.
  *
- * Innehåller **bara genuin användardata**. `fund_prices`, `fx_rates` och `fund_metadata` ligger
- * utanför: de är härledd cache som hämtas om från källan (se `FundMetadataEntity`s KDoc), och
+ * Innehåller **bara genuin användardata**. `fund_prices`, `fx_rates`, `fund_metadata` och
+ * fondernas innehavsdata (`fund_exposures`/`fund_exposure_fetches`, issue #307) ligger utanför: de är
+ * härledd cache som hämtas om från källan (se `FundMetadataEntity`s och `FundExposureEntity`s KDoc), och
  * skulle mångdubbla filen utan att skydda något som inte går att återskapa. Samma gräns som
  * [se.kodhast.fonder.data.datastore.PreferencesRepository.lastPriceSyncEpochMillis],
  * `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (skanningen räknar fram den igen) och

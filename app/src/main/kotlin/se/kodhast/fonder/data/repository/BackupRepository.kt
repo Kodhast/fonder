@@ -69,7 +69,7 @@ interface BackupRepository {
 /**
  * Backup mot en lokal fil (SET-6, issue #82) — steg 1 av TP-7.
  *
- * Cache-tabellerna (`fund_prices`, `fx_rates`, `fund_metadata`) rörs inte i någon riktning: de
+ * Cache-tabellerna (`fund_prices`, `fx_rates`, `fund_metadata`, `fund_exposures`, `fund_exposure_fetches`) rörs inte i någon riktning: de
  * ingår inte i filen och töms inte vid återställning. En återställd fond får därmed behålla den
  * kurshistorik som redan finns lokalt, och det som saknas hämtas om av den vanliga
  * bakgrundsuppdateringen.
