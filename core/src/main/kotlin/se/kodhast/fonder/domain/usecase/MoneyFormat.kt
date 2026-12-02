@@ -18,13 +18,20 @@ object MoneyFormat {
      * alltid ören, se [krExact].
      */
     fun kr(amount: Double): String {
-        val cents = java.math.BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP)
-        return if (cents.abs() >= WHOLE_KRONOR_FROM) String.format(locale, "%,.0f kr", cents) else String.format(locale, "%,.2f kr", cents)
+        if (!amount.isFinite()) return krExact(amount)
+        val exact = java.math.BigDecimal.valueOf(amount)
+        val cents = exact.setScale(2, java.math.RoundingMode.HALF_UP)
+        // Örenavrundningen avgör bara gränsen; kronorna avrundas från det exakta beloppet, så 1 234,495 blir 1 234 kr.
+        return if (cents.abs() >= WHOLE_KRONOR_FROM) {
+            String.format(locale, "%,.0f kr", exact.setScale(0, java.math.RoundingMode.HALF_UP))
+        } else {
+            String.format(locale, "%,.2f kr", cents)
+        }
     }
 
     /**
      * Formaterar ett kronbelopp alltid med ören, t.ex. 1234.5 → "1 234,50 kr" — för kurser per andel
-     * (NAV, GAV, köpkurs), där kronan inte är upplösningen,.
+     * (NAV, GAV, köpkurs), där kronan inte är upplösningen.
      */
     fun krExact(amount: Double): String = String.format(locale, "%,.2f kr", amount)
 

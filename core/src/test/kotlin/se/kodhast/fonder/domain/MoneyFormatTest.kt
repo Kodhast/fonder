@@ -25,6 +25,9 @@ class MoneyFormatTest {
         assertEquals("1 000 kr", kr(999.996))
         assertEquals("-2 140 kr", kr(-2140.0))
         assertEquals("-50,00 kr", kr(-50.0))
+        // Kronorna avrundas från det exakta beloppet, inte från det örenavrundade.
+        assertEquals("1 234 kr", kr(1234.495))
+        assertEquals("NaN kr", MoneyFormat.kr(Double.NaN))
     }
 
     @Test
