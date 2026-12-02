@@ -583,7 +583,7 @@ private fun SuggestionInfoSheet(
                 modifier = Modifier.padding(top = Spacing.s)
             )
         } else {
-            AppCard(modifier = Modifier.fillMaxWidth().padding(top = Spacing.s)) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
                 info.alternatives.forEachIndexed { index, facts ->
                     if (index > 0) AppDivider()
                     FundFactsRow(facts)

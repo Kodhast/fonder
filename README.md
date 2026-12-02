@@ -3,7 +3,7 @@
 App för att hålla koll på fonder: ladda kurser, registrera transaktioner, räkna ut värde
 och visa utveckling i diagram — med molnbackup via Google Drive.
 
-> Version: 1.13.1 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
+> Version: 1.13.2 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
 
 **Kravspecifikation:** [KRAVLISTA.md](KRAVLISTA.md) · **Utvecklingsregler:** [CLAUDE.md](CLAUDE.md)
 
@@ -138,6 +138,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
+| 1.13.2 | **Lika kort överallt** (android-ui #145, 5.7.0): 16 dp mellan kort och grupper (också fondens detaljvy och beslutsskärmen), radhörn 10 inuti kort; inställningarnas grupper är `SettingsGroup`. android-ui 5.6.0 → 5.7.0. |
 | 1.13.1 | **Snackbar vid utloggning** (android-ui #142, avatarmenyerna lika i alla appar): efter Logga ut visar appen snackbaren "Du är utloggad." (NAV-7, TP-6). |
 | 1.13.0 | **Snackbar vid ny version** (android-ui #142): när en nyare release finns visar appen en snackbar "Ny version X finns" med åtgärden **Hämta**, en gång per version (NAV-10). android-ui 5.4.0 → 5.6.0. |
 | 1.12.5 | Pågående bytes svep åt vänster på ett handplockat alternativ använder bibliotekets `SwipeToDelete(delete)` med frågan inbyggd, i stället för dialogens läge skrivet för hand (android-ui #140). Inget synligt ändrat. |
