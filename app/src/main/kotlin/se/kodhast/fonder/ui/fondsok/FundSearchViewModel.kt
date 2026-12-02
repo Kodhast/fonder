@@ -332,7 +332,9 @@ class FundSearchViewModel @AssistedInject constructor(
             etfSearchTerm
                 .onEach { term ->
                     currentEtfTerm = term
-                    if (term == null) etf.value = EtfState()
+                    // Träffar för ett annat sökord än det som gäller nu visas aldrig, inte heller medan
+                    // det nya sökordet väntar på sin sökning.
+                    if (term != etf.value.term) etf.value = EtfState()
                 }
                 .debounce { term -> if (term == null) 0L else EtfSearchRule.DEBOUNCE_MILLIS }
                 .collectLatest { term ->

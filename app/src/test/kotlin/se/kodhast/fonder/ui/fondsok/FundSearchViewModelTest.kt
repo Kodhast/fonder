@@ -489,6 +489,23 @@ class FundSearchViewModelTest {
     }
 
     @Test
+    fun `ETF-träffar töms direkt när sökordet byts till ett annat ETF-sökord`() = runTest(dispatcher) {
+        fakeEtfRepo.hitsByQuery = mapOf("NT100" to listOf(nt100))
+        val vm = FundSearchViewModel(false, fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.onEvent(FundSearchEvent.QueryChange("NT100"))
+        advanceUntilIdle()
+        assertEquals(listOf(nt100), vm.uiState.value.etfHits)
+
+        // Nytt sökord utan katalogträff: de gamla träffarna får inte stå kvar under fördröjningen.
+        vm.onEvent(FundSearchEvent.QueryChange("QQQZZ"))
+        runCurrent()
+
+        assertTrue(vm.uiState.value.etfHits.isEmpty())
+    }
+
+    @Test
     fun `väljarläget söker inga ETF-er (HEM-10, ANA-13)`() = runTest(dispatcher) {
         fakeEtfRepo.hitsByQuery = mapOf("NT100" to listOf(nt100))
         val vm = FundSearchViewModel(true, fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
