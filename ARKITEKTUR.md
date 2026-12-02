@@ -58,7 +58,7 @@ Paketnamnen är oförändrade (`se.kodhast.fonder.domain.…`). De use case som 
 DataStore eller schemaläggaren ligger kvar i `:app` i samma paket `domain/usecase`, eftersom
 repository-gränssnitten finns i `data/`: `RecordTransaction`, `SwitchPlanInputs`,
 `TargetLevelPreselection`, `PortfolioRiskSource`, `CachedRiskBaseSource`, `DismissedPlanSource`, `InProgressSwitches`, `SwitchTransitions` +
-`SwitchChoicesSource`, `SwitchQuestions` + `FollowedSuggestionLookup`, `PendingDecisionsSource`
+`SwitchChoicesSource`, `SwitchQuestions` + `FollowedSuggestionLookup`, `TargetPortfolioSource`, `PendingDecisionsSource`
 (med `PendingDecisions`/`OpenSwitchWatch` i samma fil), `SwitchRows` (bygger på `PendingDecisions`)
 och `FacitSummary`. Inget i `:core` beror på Room – Room-entiteterna står i `data/room` och mappas
 till domänmodellerna i repository-lagret. Nedan visas `domain/` samlat; vilken modul en fil ligger i
@@ -117,6 +117,10 @@ domain/
                   en källa för Hem och Beslut, HEM-7/HEM-17, #238) ·
                   CachedRiskBaseSource (riskkortets portföljdel för Beslut ur kurscachen och den cachade
                   metadatan, aldrig nätet — NAV-9, #240) ·
+                  NewMoneyCalc + NewMoneyAmount (målportföljen: mål mot nuläge och hur nya pengar fördelas utan
+                  att sälja, ETF i hela andelar; beloppets tolkning – ren `:core`, HEM-18/ANA-16, #306) ·
+                  TargetPortfolioSource (målportföljen mot innehaven ur cachen: positionerna byggs på ett ställe
+                  för Målportfölj, Nya pengar och Besluts kort `TargetAdvice`, SET-12/HEM-18/ANA-16, #306) ·
                   SwitchWatchCalc (utveckling sedan säljdagen för bevakade alternativ, ANA-12, #114) ·
                   SwitchPlanInputs (portföljläget bytesplanen och målnivåns förval räknas på: innehav med
                   värde, metadata, likvid på väg — en läsväg för bakgrundskörningen och förvalet, BYT-3) ·
@@ -130,7 +134,8 @@ domain/
                   SwitchQuestions (väljarens frågor i formuläret och PDF-importen: Följ, "Köpte den här",
                   fråga om annan dag, köp som avslutar en säljrads bevakning i samma import, BYT-2, #144) ·
                   PendingDecisionsSource (bytesplan + billigare alternativ + pågående byten och deras antal,
-                  en källa för Beslut, Översikten och flikmärket, NAV-9/HEM-13) ·
+                  en källa för Beslut, Översikten och flikmärket, NAV-9/HEM-13; med målportfölj bara
+                  pågående byten och `targetAdvice`, #306) ·
                   CheaperAlternatives (inspelade avgiftsbyten som förslag på Beslut, ANA-9) ·
                   SuggestionDismissals (vilka förslag ett avstående döljer och hur länge, HEM-14) ·
                   FacitSummary (facit ur cachen, en källa för Facit och Beslut-flikens resultat, SET-5/NAV-9)
@@ -138,7 +143,8 @@ ui/
 ├── hem/          HemScreen + ViewModel (Översikt: resultatet, ett råd HEM-13, avkastning mot index,
 │                 dag/vecka/månadsresultat, analys-summeringskort #16, fondavgiftskort HEM-5/HEM-6,
 │                 riskkort mot riskprofilens målfördelning HEM-7)
-├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, vägen till Facit, NAV-9/HEM-14)
+├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, vägen till Facit, NAV-9/HEM-14) ·
+│                 TargetAdviceCard ("Mot målportföljen" i stället för riskkortet när ett mål finns, #306)
 ├── facit/        FacitScreen + ViewModel (utfallet av inspelade förslag, skärm i stacken under Beslut, SET-5)
 ├── portfolj/     PortfoljScreen + ViewModel (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66)
 ├── transaktioner/TransaktionerScreen + ViewModel (fliken Händelser: filter Alla/Köp/Sälj, årets realiserade
@@ -151,6 +157,9 @@ ui/
 │                 (PDF-avräkningsnotor, #8-uppföljning)
 ├── settings/     SettingsScreen + ViewModel (tema, kursuppdatering, riskprofil-ingång SET-3/#68 …)
 ├── riskprofil/   RiskProfilScreen (EntityEditScreen) + ViewModel (enkät + målfördelning, SET-3, UI-15)
+├── malportfolj/  MalportfoljScreen (EntityDetailScreen, mål mot nuläge, HEM-18) · AndraMalportfoljScreen
+│                 (EntityEditScreen, vikter per fond, SET-12) · NyaPengarScreen (EntityDetailScreen, kalkylatorn,
+│                 ANA-16) + en ViewModel var, alla på TargetPortfolioSource (#306)
 ├── bytesfonster/ SwitchWatchScreen + ViewModel (pågående byte: jämförelse av bevakade alternativ mellan
 │                 sälj och köp, ANA-12/ANA-13, #114)
 ├── common/       DataErrorMessage (DataError.toMessage(), felens svenska texter). Tillståndshjälparna (itemsOrEmpty,
@@ -162,7 +171,8 @@ ui/
 │                 DecisionBadgeViewModel (Beslut-flikens märke, NAV-9)
 ├── components/   Delade komponenter (PeriodRow, AnalysisStatusBanner/StatusDot,
 │                 copyableFundName — Fonders texter på android-ui:s copyOnLongPress ·
-│                 ExpandableInfoRow — förklaringsrad på android-ui:s Foldout, #22/#85 · RiskBadge/ProfitTakeBadge — på android-ui:s InfoPill, UI-10/#85 …;
+│                 ExpandableInfoRow — förklaringsrad på android-ui:s Foldout, #22/#85 ·
+│                 TargetShareBar — andel nu mot mål på android-ui:s ShareBar, RiskCard och Målportfölj, #306 · RiskBadge/ProfitTakeBadge — på android-ui:s InfoPill, UI-10/#85 …;
 │                 knappar, kort, listrader, märken, avsnittsrubriker och avdelare är android-ui:s sedan 0.77.0;
 │                 topprad, flikrad med plusknapp, kryssrad, tomt läge och dra ned sedan 1.2.0)
 ├── diagram/      Delade diagram (FundLineChart — en eller flera indexerade serier, ANA-11/#85)
@@ -277,7 +287,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundMetadataEntity` | `fund_metadata` | `isin` | nej, cache från Avanza/Handelsbanken |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
-kontotyp, egenvald referensfond) ingår i backupen; cache och driftstatus (senaste kurssynk,
+kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond) ingår i backupen; cache och driftstatus (senaste kurssynk,
 senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
 
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som

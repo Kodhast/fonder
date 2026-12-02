@@ -44,7 +44,8 @@ class FundAdviceTest {
         recorded: Map<String, RecordedFeeSwitch> = emptyMap(),
         dismissedPlan: Int = 0,
         dismissedFee: Int = 0,
-        depa: Boolean = false
+        depa: Boolean = false,
+        hasTarget: Boolean = false
     ) = FondDetaljUiState(
         fund = DetailUiState.Content(detail),
         switchPlan = persistentListOf(*planRows.toTypedArray()),
@@ -53,7 +54,8 @@ class FundAdviceTest {
         recordedFeeSwitches = persistentMapOf(*recorded.toList().toTypedArray()),
         dismissedPlanCount = dismissedPlan,
         dismissedFeeCount = dismissedFee,
-        depa = depa
+        depa = depa,
+        hasTarget = hasTarget
     )
 
     private val found = FeeComparisonUiState.Found(persistentListOf(alternative))
@@ -121,6 +123,17 @@ class FundAdviceTest {
         val allFollowed = mapOf(CHEAPER to RecordedFeeSwitch(recordId = 7, followed = true))
         assertEquals(FundAdvice.None(NoAdviceReason.FOLLOWED), state(fee = found, recorded = allFollowed).fundAdvice())
         assertEquals(FundAdvice.None(NoAdviceReason.DISMISSED), state(fee = FeeComparisonUiState.Found(persistentListOf()), dismissedFee = 1).fundAdvice())
+    }
+
+    @Test
+    fun `med en malportfolj sags att forslagen inte visas och ett pagaende byte star kvar (SET-12)`() {
+        // ViewModeln lämnar bara pågående byten och ingen jämförelse – då är skälet målportföljen, inte "Behåll" eller inget kort.
+        assertEquals(FundAdvice.None(NoAdviceReason.TARGET), state(hasTarget = true).fundAdvice())
+        assertEquals(FundAdvice.None(NoAdviceReason.TARGET), state(detail = holding.copy(analysis = null, netInvested = null), hasTarget = true).fundAdvice())
+        // Ett sålt byte som väntar på köp (BYT-1) är redan följt, med eller utan mål.
+        assertEquals(FundAdvice.None(NoAdviceReason.FOLLOWED), state(planRows = listOf(plan(0, inProgress = true)), hasTarget = true).fundAdvice())
+        // Depå/AF säger skatten som förut – planen ges inte där oavsett mål.
+        assertEquals(FundAdvice.None(NoAdviceReason.DEPA), state(depa = true, hasTarget = true).fundAdvice())
     }
 
     @Test

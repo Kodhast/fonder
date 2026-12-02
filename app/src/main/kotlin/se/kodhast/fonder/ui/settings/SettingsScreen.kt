@@ -81,6 +81,7 @@ fun SettingsScreen(
     onImportHoldings: () -> Unit = {},
     onImportOrders: () -> Unit = {},
     onOpenRiskProfile: () -> Unit = {},
+    onOpenTargetPortfolio: () -> Unit = {},
     onOpenFacit: () -> Unit = {},
     onOpenBenchmarkPicker: () -> Unit = {},
     scrollToBackup: Boolean = false,
@@ -169,6 +170,7 @@ fun SettingsScreen(
         onImportHoldings = onImportHoldings,
         onImportOrders = onImportOrders,
         onOpenRiskProfile = onOpenRiskProfile,
+        onOpenTargetPortfolio = onOpenTargetPortfolio,
         onOpenFacit = onOpenFacit,
         onOpenBenchmarkPicker = onOpenBenchmarkPicker,
         onClearBenchmark = { viewModel.onEvent(SettingsEvent.ClearBenchmark) },
@@ -202,6 +204,7 @@ fun SettingsContent(
     onImportHoldings: () -> Unit = {},
     onImportOrders: () -> Unit = {},
     onOpenRiskProfile: () -> Unit = {},
+    onOpenTargetPortfolio: () -> Unit = {},
     onOpenFacit: () -> Unit = {},
     onOpenBenchmarkPicker: () -> Unit = {},
     onClearBenchmark: () -> Unit = {},
@@ -259,6 +262,13 @@ fun SettingsContent(
                     title = stringResource(R.string.settings_riskprofile_section),
                     subtitle = stringResource(R.string.settings_riskprofile_body),
                     onClick = onOpenRiskProfile,
+                    navigates = true
+                )
+                AppDivider()
+                ItemRow(
+                    title = stringResource(R.string.malportfolj_title),
+                    subtitle = stringResource(R.string.settings_target_portfolio_body),
+                    onClick = onOpenTargetPortfolio,
                     navigates = true
                 )
                 AppDivider()

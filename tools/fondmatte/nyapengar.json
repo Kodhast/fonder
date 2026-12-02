@@ -1,0 +1,67 @@
+{
+ "_kommentar": "Påhittade portföljer (issue #306): nya pengar mot en målportfölj per fond, fyll underifrån. value null = innehav utan kurs, 0 = inget innehav; share_price satt = ETF som bara köps i hela andelar. Innehav utanför målet finns inte här – anroparen filtrerar bort dem.",
+ "new_money": [
+  {"name": "kontrollexempel", "amount": 10000, "positions": [
+   {"fund": "A", "value": 152400, "target": 0.70},
+   {"fund": "B", "value": 28300, "target": 0.15, "share_price": 658.20},
+   {"fund": "C", "value": 21900, "target": 0.15}
+  ]},
+  {"name": "i_balans", "amount": 1000, "positions": [
+   {"fund": "A", "value": 70000, "target": 0.70},
+   {"fund": "B", "value": 15000, "target": 0.15},
+   {"fund": "C", "value": 15000, "target": 0.15}
+  ]},
+  {"name": "kraftigt_underviktad", "amount": 5000, "positions": [
+   {"fund": "A", "value": 60000, "target": 0.50},
+   {"fund": "B", "value": 38000, "target": 0.30},
+   {"fund": "C", "value": 2000, "target": 0.20}
+  ]},
+  {"name": "racker_inte_till_malet", "amount": 12000, "positions": [
+   {"fund": "A", "value": 50000, "target": 0.34},
+   {"fund": "B", "value": 30000, "target": 0.33},
+   {"fund": "C", "value": 20000, "target": 0.33}
+  ]},
+  {"name": "alla_under_malet", "amount": 30000, "positions": [
+   {"fund": "A", "value": 30000, "target": 0.50},
+   {"fund": "B", "value": 30000, "target": 0.30},
+   {"fund": "C", "value": 10000, "target": 0.20}
+  ]},
+  {"name": "belopp_noll", "amount": 0, "positions": [
+   {"fund": "A", "value": 152400, "target": 0.70},
+   {"fund": "B", "value": 28300, "target": 0.15, "share_price": 658.20},
+   {"fund": "C", "value": 21900, "target": 0.15}
+  ]},
+  {"name": "belopp_negativt", "amount": -500, "positions": [
+   {"fund": "A", "value": 60000, "target": 0.50},
+   {"fund": "B", "value": 40000, "target": 0.50}
+  ]},
+  {"name": "fond_utan_innehav", "amount": 10000, "positions": [
+   {"fund": "A", "value": 80000, "target": 0.60},
+   {"fund": "B", "value": 20000, "target": 0.20},
+   {"fund": "C", "value": 0, "target": 0.20}
+  ]},
+  {"name": "inga_innehav", "amount": 10000, "positions": [
+   {"fund": "A", "value": 0, "target": 0.70},
+   {"fund": "B", "value": 0, "target": 0.15},
+   {"fund": "C", "value": 0, "target": 0.15}
+  ]},
+  {"name": "fond_utan_kurs", "amount": 10000, "positions": [
+   {"fund": "A", "value": 152400, "target": 0.70},
+   {"fund": "B", "value": null, "target": 0.15},
+   {"fund": "C", "value": 0, "target": 0.15, "share_price": null, "whole_shares": true}
+  ]},
+  {"name": "etf_jamna_andelar", "amount": 2000, "positions": [
+   {"fund": "A", "value": 9000, "target": 0.50, "share_price": 250.0},
+   {"fund": "B", "value": 11000, "target": 0.50}
+  ]},
+  {"name": "bara_etf", "amount": 5000, "positions": [
+   {"fund": "A", "value": 50000, "target": 0.50, "share_price": 333.0},
+   {"fund": "B", "value": 50000, "target": 0.50, "share_price": 412.5}
+  ]},
+  {"name": "oresavrundning", "amount": 100, "positions": [
+   {"fund": "A", "value": 0, "target": 1},
+   {"fund": "B", "value": 0, "target": 1},
+   {"fund": "C", "value": 0, "target": 1}
+  ]}
+ ]
+}

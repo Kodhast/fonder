@@ -65,9 +65,11 @@ import se.kodhast.fonder.domain.usecase.SwitchRow
 import se.kodhast.fonder.domain.usecase.SwitchRowState
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.testing.FailingUntilRetry
+import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitRecoveryAfterRetry
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetLevelPreselection
+import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.fonder.ui.navigation.TransactionFormKey
 import se.kodhast.fonder.worker.BackgroundWork
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
@@ -102,7 +104,8 @@ class BeslutViewModelTest {
             priceRepo,
             metadataRepo,
             DismissedPlanSource(suggestionRepo, dismissalRepo, preferencesRepository, metadataRepo),
-            InProgressSwitches(switchWatchRepo, suggestionRepo, preferencesRepository)
+            InProgressSwitches(switchWatchRepo, suggestionRepo, preferencesRepository),
+            testTargetPortfolioSource(preferencesRepository, transactionRepo, priceRepo)
         ),
         FacitSummary(suggestionRepo, facitTransactions, priceRepo, metadataRepo, switchWatchRepo, dispatcher),
         preferencesRepository,
@@ -727,6 +730,35 @@ class BeslutViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
 
+        assertEquals(0, scheduler.switchPlanScans)
+    }
+
+    // --- Målportföljen (SET-12, NAV-9) ---
+
+    @Test
+    fun `med en malportfolj doljs bytesplanen och radet mot malet visas utan omrakning`() = runTest(dispatcher) {
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        setUpSwitchPlan()
+        transactionRepo.funds.value = TestTargetPortfolio.funds
+        transactionRepo.transactions.value = TestTargetPortfolio.transactions()
+        priceRepo.latestPrices.value = TestTargetPortfolio.prices()
+        val vm = viewModel()
+        // Utan mål: planen visas.
+        assertEquals(1, loadedPlan(vm).decisions.switchPlan.size)
+
+        preferencesRepository.setTargetPortfolio(TestTargetPortfolio.target)
+        vm.uiState.test {
+            var state = awaitItem()
+            while (state.decisions.targetAdvice == null) state = awaitItem()
+            assertTrue(state.decisions.switchPlan.isEmpty())
+            assertTrue(state.isEmpty)
+            assertEquals(0, state.decisions.count)
+            assertEquals("Tillväxtmarknader Index", state.decisions.targetAdvice!!.nextFundName)
+            assertFalse(state.canRecomputeSwitchPlan)
+            vm.onEvent(BeslutEvent.Refresh)
+            cancelAndIgnoreRemainingEvents()
+        }
         assertEquals(0, scheduler.switchPlanScans)
     }
 

@@ -1,6 +1,6 @@
 ---
 name: fondmatematik
-description: 'Fonders fondmatematik — definitionerna appen räknar efter (tidsviktad och pengaviktad avkastning, årstakt, volatilitet, Sharpe, Sortino, drawdown, genomsnittsmetoden, ISK/KF-skatt, depåskatt, SRI, avgifter, facit för fondbyten) och hur nya formler bevisas med golden-värden ur tools/fondmatte. Ladda alltid när du ändrar eller lägger till en beräkning i domain/usecase, ett nyckeltal, en jämförelse eller en text som förklarar en siffra. Trigger-ord: avkastning, TWR, XIRR, IRR, pengaviktad, tidsviktad, årstakt, CAGR, volatilitet, Sharpe, Sortino, drawdown, beteendegap, anskaffningsvärde, genomsnittsmetoden, FIFO, realiserat, K4, ISK, KF, schablonskatt, depå, skatt, SRI, risknivå, avgift, OCF, årlig avgift, facit, meravkastning, överlapp, genomlysning, ombalansering, golden, referensvärde.'
+description: 'Fonders fondmatematik — definitionerna appen räknar efter (tidsviktad och pengaviktad avkastning, årstakt, volatilitet, Sharpe, Sortino, drawdown, genomsnittsmetoden, ISK/KF-skatt, depåskatt, SRI, avgifter, facit för fondbyten) och hur nya formler bevisas med golden-värden ur tools/fondmatte. Ladda alltid när du ändrar eller lägger till en beräkning i domain/usecase, ett nyckeltal, en jämförelse eller en text som förklarar en siffra. Trigger-ord: avkastning, TWR, XIRR, IRR, pengaviktad, tidsviktad, årstakt, CAGR, volatilitet, Sharpe, Sortino, drawdown, beteendegap, anskaffningsvärde, genomsnittsmetoden, FIFO, realiserat, K4, ISK, KF, schablonskatt, depå, skatt, SRI, risknivå, avgift, OCF, årlig avgift, facit, meravkastning, överlapp, genomlysning, ombalansering, målportfölj, nya pengar, golden, referensvärde.'
 ---
 
 # Fondmatematik
@@ -165,6 +165,33 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
   billigare-alternativ-jämförelsen (ANA-9/HEM-6) kräver källans avgift och taggar.
 - Underlag för att lyfta billigare alternativ: dyrare fonder ger inte bättre avkastning
   (Pensionsmyndigheten 2022), och de flesta aktiva fonder slår inte sitt index (SPIVA Europe 2025).
+
+## Målportfölj och nya pengar
+
+- **Bara fonderna i målportföljen räknas** (issue #306). Anroparen filtrerar bort innehav utanför
+  målet; de påverkar varken summan eller vikterna. S = summan av målfondernas värden (en fond utan
+  innehav har värdet 0), w_i = målvikten. Vikterna valideras till summan 1 av anroparen; en annan
+  summa skalas till 1 (negativa som 0, alla 0 → lika vikter) i stället för att krascha.
+- **Mål mot nuläge** (utan belopp): vikt nu v_i / S och avvikelse v_i − w_i·S i kronor (positiv = över
+  målet), i procentenheter (v_i / S − w_i) × 100. S = 0 ger ingen vikt nu (`null`).
+  `NewMoneyCalc.targetVsCurrent`.
+- **Nya pengar, fyll underifrån:** T = S + belopp, underskott g_i = max(0, w_i·T − v_i). Nivån L ≥ 0
+  väljs så att Σ max(0, g_i − L) = belopp, och köp_i = max(0, g_i − L): den som ligger längst under
+  målet i kronor fylls först, ligger flera lika långt under delas resten lika. Aldrig sälj, aldrig
+  negativt köp. Med vikter som summerar till 1 är Σ g_i ≥ belopp, så L finns alltid. Ligger alla
+  fonder under målet blir L = 0 och portföljen hamnar exakt på målet. S = 0 ger köp = w_i × belopp.
+  Belopp 0 eller negativt → inga köp.
+- **Avrundning:** beloppet och varje köp till hela ören (halva uppåt); öresresten läggs på det största
+  köpet (första vid lika), så köpen summerar till beloppet.
+- **Hela andelar (ETF, #304):** köpet avrundas nedåt till hela andelar à senaste kurs. Resten, summerad
+  över alla sådana fonder, läggs på den fond i målet som köps i kronor och efter köpen har störst
+  kvarvarande underskott w_i·T − v_i − köp_i (störst vinner även om negativt, första vid lika);
+  resultatet säger hur mycket som flyttades och vart. Finns ingen sådan fond blir resten över (inte
+  köpt) och redovisas. Vikt efter = (v_i + köp_i) / (S + faktiskt köpt).
+- **Kurs saknas:** en målfond med innehav men utan kurs, eller en ETF utan kurs, ger ett resultat som
+  listar fonderna och inget räknas – aldrig värdet 0.
+- I appen: `NewMoneyCalc` (`:core`, ANA-16). Golden: `new_money` i `fondmatte.py golden` (fixtur
+  `nyapengar.json`; L räknas där med aktiv mängd, i appen med sortering), `NewMoneyCalcTest`.
 
 ## Golden-värden: så bevisas en formel
 

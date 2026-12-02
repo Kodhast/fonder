@@ -684,3 +684,58 @@ class SwitchEffectTest(unittest.TestCase):
         r = fm.switch_effect({"level_values": {"4": 70, "2": 30}, "target": {"2": 0.5, "4": 0.5}, "moves": [{"from": 4, "to": 2, "amount": 10}]})
         self.assertFalse(r["reaches_target_after_plan"])
 
+
+class NewMoneyTest(unittest.TestCase):
+    """Nya pengar (issue #306), räknat för hand."""
+
+    CONTROL = [
+        {"fund": "A", "value": 152400, "target": 0.70},
+        {"fund": "B", "value": 28300, "target": 0.15, "share_price": 658.20},
+        {"fund": "C", "value": 21900, "target": 0.15},
+    ]
+
+    def test_control_example(self):
+        # S = 202 600, T = 212 600, underskott 0 / 3 590 / 9 990, L = 1 790 → 0 / 1 800 / 8 200.
+        # ETF 2 andelar à 658,20 = 1 316,40; resten 483,60 till C (störst kvarvarande underskott).
+        r = fm.new_money(self.CONTROL, 10000)
+        self.assertAlmostEqual(r["level"], 1790.0, places=9)
+        self.assertEqual([row["gap"] for row in r["rows"]], [0.0, 3590.0, 9990.0])
+        self.assertEqual([row["raw_buy"] for row in r["rows"]], [0.0, 1800.0, 8200.0])
+        self.assertEqual([row["buy"] for row in r["rows"]], [0.0, 1316.4, 8683.6])
+        self.assertEqual(r["rows"][1]["units"], 2)
+        self.assertEqual((r["moved_to"], r["moved_kr"], r["leftover_kr"]), ("C", 483.6, 0.0))
+        self.assertEqual([round(row["weight_after"] * 100, 2) for row in r["rows"]], [71.68, 13.93, 14.39])
+        self.assertEqual([row["deviation_before_kr"] for row in r["rows"]], [10580.0, -2090.0, -8490.0])
+
+    def test_fill_level_solves_the_equation(self):
+        gaps = [3590.0, 9990.0, 0.0, 9990.0]
+        level = fm.fill_level(gaps, 5000.0)
+        self.assertAlmostEqual(sum(max(0.0, g - level) for g in gaps), 5000.0, places=9)
+        self.assertAlmostEqual(level, 7490.0, places=9)  # lika långt under → delas lika
+
+    def test_missing_price_amount_zero_and_only_etfs(self):
+        r = fm.new_money([{"fund": "A", "value": None, "target": 0.5}, {"fund": "E", "value": 0, "target": 0.5, "whole_shares": True}], 1000)
+        self.assertEqual(r, {"status": "missing_price", "funds": ["A", "E"]})
+        r = fm.new_money(self.CONTROL, -10)
+        self.assertEqual([row["buy"] for row in r["rows"]], [0.0, 0.0, 0.0])
+        r = fm.new_money([{"fund": "A", "value": 0, "target": 1.0, "share_price": 300.0}], 1000)
+        self.assertEqual((r["rows"][0]["units"], r["rows"][0]["buy"], r["leftover_kr"], r["bought"]), (3, 900.0, 100.0, 900.0))
+
+    def test_ore_rest_goes_to_largest_buy(self):
+        r = fm.new_money([{"fund": f, "value": 0, "target": 1} for f in "ABC"], 100)
+        self.assertEqual([row["buy"] for row in r["rows"]], [33.34, 33.33, 33.33])
+
+    def test_target_vs_current(self):
+        r = fm.target_vs_current(self.CONTROL)
+        self.assertEqual([row["deviation_kr"] for row in r["rows"]], [10580.0, -2090.0, -8490.0])
+
+    def test_golden_fixture(self):
+        out = fm.golden(json.loads(Path(__file__).with_name("nyapengar.json").read_text(encoding="utf-8")))["new_money"]
+        for name, case in out.items():
+            a = case["allocation"]
+            if a["status"] != "ok":
+                continue
+            buys = [row["buy"] for row in a["rows"]]
+            self.assertTrue(all(b >= 0 for b in buys), name)
+            self.assertAlmostEqual(sum(buys) + a["leftover_kr"], a["amount"], places=9, msg=name)
+

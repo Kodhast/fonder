@@ -14,6 +14,8 @@ import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 
@@ -93,6 +95,17 @@ class BackupFingerprintTest {
             BackupFingerprint.of(payload),
             BackupFingerprint.of(payload.copy(notificationsEnabled = !payload.notificationsEnabled))
         )
+    }
+
+    @Test
+    fun `en satt eller andrad malportfolj ger ett annat fingeravtryck`() {
+        // Issue #306: användarens val, ingenting bakgrunden skriver — ska alltid ge en påminnelse.
+        val target = TargetPortfolio(listOf(TargetWeight("SHB1", 0.7), TargetWeight("SHB2", 0.3)))
+        val withTarget = payload.copy(targetPortfolio = target)
+        val changed = payload.copy(targetPortfolio = TargetPortfolio(listOf(TargetWeight("SHB1", 0.6), TargetWeight("SHB2", 0.4))))
+
+        assertNotEquals(BackupFingerprint.of(payload), BackupFingerprint.of(withTarget))
+        assertNotEquals(BackupFingerprint.of(withTarget), BackupFingerprint.of(changed))
     }
 
     @Test

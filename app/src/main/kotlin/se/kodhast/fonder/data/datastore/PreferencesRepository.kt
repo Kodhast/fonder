@@ -25,10 +25,14 @@ import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.RiskProfile
+import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 @Serializable
 enum class ThemeMode { LIGHT, DARK, AUTO }
+
+/** Avkodning av sparade värden som ska tåla ett fält tillagt av en nyare appversion. */
+private val lenientJson = Json { ignoreUnknownKeys = true }
 
 /**
  * Single source of truth för app-inställningar (DataStore Preferences).
@@ -57,6 +61,7 @@ class PreferencesRepository @Inject constructor(
     private val riskProfileKey = stringPreferencesKey("risk_profile")
     private val accountTypeKey = stringPreferencesKey("account_type")
     private val switchWatchTtlDaysKey = longPreferencesKey("switch_watch_ttl_days")
+    private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
     private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
     private val decisionNoticeLastEpochDayKey = longPreferencesKey("decision_notice_last_epoch_day")
     private val decisionNoticeKeysKey = stringSetPreferencesKey("decision_notice_keys")
@@ -175,6 +180,9 @@ class PreferencesRepository @Inject constructor(
      * markören ([clearSwitchPlanEmptiedAt]): den hör till den här enhetens egen skanning, och en
      * markör som råkar vara nyare än den återställda planens körning hade annars dolt en plan som
      * aldrig räknats bort — planen gäller tills nästa skanning säger något annat.
+     *
+     * Sätts också när en målportfölj tas bort (SET-12, [clearTargetPortfolio]): med ett mål räknas ingen
+     * plan, och den senast inspelade får inte komma tillbaka när målet tas bort.
      */
     val switchPlanEmptiedAtEpochMillis: Flow<Long?> = preferences.map { prefs -> prefs[switchPlanEmptiedAtKey] }
 
@@ -198,6 +206,46 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun setRiskProfile(profile: RiskProfile) {
         dataStore.edit { it[riskProfileKey] = Json.encodeToString(RiskProfile.serializer(), profile) }
+    }
+
+    /**
+     * Användarens målportfölj per fond (issue #306), null om ingen är satt. Genuin användardata,
+     * samma kategori som [riskProfile] — ingår i backup-kontraktet (NFR-1), se
+     * [se.kodhast.fonder.data.repository.BackupPayload].
+     *
+     * Ett sparat värde som inte går att avkoda, eller som avkodas men inte är
+     * [TargetPortfolio.isValid], läses som "ingen målportfölj" — aldrig ett undantag, aldrig en
+     * målportfölj som kalkylatorn räknar fel på. Okända nycklar ignoreras, så ett värde skrivet av
+     * en nyare app med ett tillagt fält fortfarande läses.
+     */
+    val targetPortfolio: Flow<TargetPortfolio?> = preferences.map { prefs ->
+        prefs[targetPortfolioKey]
+            ?.let { runCatching { lenientJson.decodeFromString(TargetPortfolio.serializer(), it) }.getOrNull() }
+            ?.takeIf { it.isValid }
+    }
+
+    /** Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. */
+    suspend fun setTargetPortfolio(portfolio: TargetPortfolio) {
+        require(portfolio.isValid) { "Ogiltig målportfölj" }
+        dataStore.edit { it[targetPortfolioKey] = Json.encodeToString(TargetPortfolio.serializer(), portfolio) }
+    }
+
+    /**
+     * Tar bort målportföljen — "ingen målportfölj" lagras som en saknad nyckel, aldrig som en tom lista.
+     *
+     * Med ett mål räknas ingen bytesplan (SET-12), så den senast inspelade planen fryser. Fanns ett mål
+     * görs den därför inaktuell i samma skrivning ([switchPlanEmptiedAtEpochMillis] = nu): en plan räknad
+     * före eller under målet får aldrig visas efteråt, och förslagen kommer tillbaka först med nästa
+     * omräkning, som anroparen begär. Här och inte i anroparna, så att varje väg – Ändra andelar och
+     * återställningen – får med det. Inte när målet sparas: medan målet finns döljs förslagen ändå, och
+     * den frusna planen behövs för att Fonddetalj ska kunna visa ett pågående byte ur den (ANA-10, BYT-1).
+     */
+    suspend fun clearTargetPortfolio() {
+        dataStore.edit {
+            if (targetPortfolioKey !in it) return@edit
+            it.remove(targetPortfolioKey)
+            it[switchPlanEmptiedAtKey] = System.currentTimeMillis()
+        }
     }
 
     /**

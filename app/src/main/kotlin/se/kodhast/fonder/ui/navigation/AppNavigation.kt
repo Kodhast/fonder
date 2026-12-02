@@ -36,6 +36,9 @@ import se.kodhast.fonder.ui.fondsok.FundSearchScreen
 import se.kodhast.fonder.ui.hem.HemScreen
 import se.kodhast.fonder.ui.imports.ImportHoldingsScreen
 import se.kodhast.fonder.ui.imports.ImportOrdersScreen
+import se.kodhast.fonder.ui.malportfolj.AndraMalportfoljScreen
+import se.kodhast.fonder.ui.malportfolj.MalportfoljScreen
+import se.kodhast.fonder.ui.malportfolj.NyaPengarScreen
 import se.kodhast.fonder.ui.portfolj.PortfoljScreen
 import se.kodhast.fonder.ui.riskprofil.RiskProfilScreen
 import se.kodhast.fonder.ui.settings.AboutScreen
@@ -229,13 +232,14 @@ fun FonderNavHost(
     }
 }
 
-/** Plusknappens val (NAV-8) i samma ordning som förut, med ikoner som i FAB-menyn. */
+/** Plusknappens val (NAV-8) i samma ordning som förut, med ikoner som i FAB-menyn, och sist Nya pengar (ANA-16). */
 @Composable
 private fun addMenu(backStack: AppBackStack): List<AppMenuItem> = listOf(
     AppMenuItem(stringResource(R.string.transaktioner_add), { backStack.push(TransactionFormKey()) }, icon = UiR.drawable.ic_receipt),
     AppMenuItem(stringResource(R.string.fab_import_orders), { backStack.push(ImportOrdersKey) }, icon = UiR.drawable.ic_upload),
     AppMenuItem(stringResource(R.string.fab_import_holdings), { backStack.push(ImportHoldingsKey) }, icon = UiR.drawable.ic_holdings),
-    AppMenuItem(stringResource(R.string.fab_watch_fund), { backStack.push(FundSearchKey) }, icon = UiR.drawable.ic_search)
+    AppMenuItem(stringResource(R.string.fab_watch_fund), { backStack.push(FundSearchKey) }, icon = UiR.drawable.ic_search),
+    AppMenuItem(stringResource(R.string.nya_pengar_title), { backStack.push(NewMoneyKey) }, icon = UiR.drawable.ic_trend)
 )
 
 /**
@@ -282,6 +286,9 @@ fun fonderEntries(
             onOpenRiskProfile = { backStack.push(RiskProfileKey) },
             onOpenFacit = { backStack.push(FacitKey) },
             onFollow = { suggestion -> backStack.push(TransactionFormKey.follow(suggestion)) },
+            onOpenTargetPortfolio = { backStack.push(TargetPortfolioKey) },
+            onEditTargetPortfolio = { backStack.push(EditTargetPortfolioKey) },
+            onOpenNewMoney = { backStack.push(NewMoneyKey) },
             viewModel = hiltViewModel(tabOwner)
         )
     }
@@ -304,6 +311,7 @@ fun fonderEntries(
             onImportHoldings = { backStack.push(ImportHoldingsKey) },
             onImportOrders = { backStack.push(ImportOrdersKey) },
             onOpenRiskProfile = { backStack.push(RiskProfileKey) },
+            onOpenTargetPortfolio = { backStack.push(TargetPortfolioKey) },
             onOpenFacit = { backStack.push(FacitKey) },
             onOpenBenchmarkPicker = { backStack.push(BenchmarkPickerKey) },
             scrollToBackup = scrollSettingsToBackup.value,
@@ -341,6 +349,24 @@ fun fonderEntries(
     }
     entry<RiskProfileKey> { key ->
         RiskProfilScreen(onClose = { backStack.popIfTop(key) })
+    }
+    // Målportfölj (SET-12, HEM-18) och kalkylatorn för nya pengar (ANA-16).
+    entry<TargetPortfolioKey> { key ->
+        MalportfoljScreen(
+            onBack = { backStack.popIfTop(key) },
+            onEdit = { backStack.push(EditTargetPortfolioKey) },
+            onNewMoney = { backStack.push(NewMoneyKey) }
+        )
+    }
+    entry<EditTargetPortfolioKey> { key ->
+        AndraMalportfoljScreen(onClose = { backStack.popIfTop(key) })
+    }
+    entry<NewMoneyKey> { key ->
+        NyaPengarScreen(
+            onBack = { backStack.popIfTop(key) },
+            onOpenTarget = { backStack.push(TargetPortfolioKey) },
+            onEditTarget = { backStack.push(EditTargetPortfolioKey) }
+        )
     }
     // Fondsök i valläge (HEM-10, issue #102): samma skärm, men träffraden pekar ut en
     // jämförelsefond i stället för att lägga till den i bevakningen. Valet går tillbaka till

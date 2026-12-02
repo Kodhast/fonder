@@ -97,6 +97,7 @@ class LocalBackupRepository @Inject constructor(
         themeMode = preferences.themeMode.first(),
         chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
         switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
+        targetPortfolio = preferences.targetPortfolio.first(),
         notificationsEnabled = preferences.notificationsEnabled.first()
     )
 
@@ -121,6 +122,7 @@ class LocalBackupRepository @Inject constructor(
         preferences.themeMode.map { },
         preferences.chosenBenchmarkIsin.map { },
         preferences.switchWatchTtlDaysSetting.map { },
+        preferences.targetPortfolio.map { },
         preferences.notificationsEnabled.map { }
     )
 
@@ -184,6 +186,16 @@ class LocalBackupRepository @Inject constructor(
                 ?.takeIf { it in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS }
                 ?.let { preferences.setSwitchWatchTtlDays(it) }
                 ?: preferences.clearSwitchWatchTtlDays()
+            // Och för målportföljen (issue #306): en fil utan mål tar bort ett befintligt, och ett mål
+            // som inte går att spara (en fil från en nyare app eller ändrad för hand) blir inget mål
+            // i stället för att fälla återställningen efter att databasen redan skrivits. Tom-markören som
+            // clearTargetPortfolio sätter nollställs nedan: enhetens egen frusna plan är redan ersatt av filens,
+            // och filens plan gäller tills nästa skanning – med ett mål i filen döljs den ändå, och tas målet
+            // bort sedan sätts markören igen.
+            payload.targetPortfolio
+                ?.takeIf { it.isValid }
+                ?.let { preferences.setTargetPortfolio(it) }
+                ?: preferences.clearTargetPortfolio()
             // Alltid skrivet, som temat: en fil utan valet läses som "av" (default i
             // BackupPayload), och ett val gjort efter att filen skrevs överlever inte (SET-6).
             // Loggen över redan visade notiser är den här enhetens driftstatus och rörs inte.

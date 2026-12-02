@@ -1,0 +1,216 @@
+package se.kodhast.fonder.ui.malportfolj
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.abs
+import se.kodhast.fonder.R
+import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.usecase.MoneyFormat
+import se.kodhast.fonder.domain.usecase.NewMoneyCalc
+import se.kodhast.fonder.domain.usecase.TargetMember
+import se.kodhast.fonder.domain.usecase.TargetSide
+import se.kodhast.fonder.ui.components.EtfBadge
+import se.kodhast.fonder.ui.components.TargetShareBar
+import se.kodhast.fonder.ui.components.copyableFundName
+import se.kodhast.fonder.ui.theme.MonoAmountStyle
+import se.kodhast.ui.common.DetailUiState
+import se.kodhast.ui.components.AppButton
+import se.kodhast.ui.components.AppDivider
+import se.kodhast.ui.components.ButtonVariant
+import se.kodhast.ui.components.EmptyAction
+import se.kodhast.ui.components.EmptyState
+import se.kodhast.ui.components.EntityDetailScreen
+import se.kodhast.ui.components.ItemRow
+import se.kodhast.ui.components.ItemRowText
+import se.kodhast.ui.components.R as UiR
+import se.kodhast.ui.components.SectionCard
+import se.kodhast.ui.theme.AppTheme
+import se.kodhast.ui.theme.Spacing
+
+@Composable
+fun MalportfoljScreen(
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onNewMoney: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: MalportfoljViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    MalportfoljContent(
+        state = state,
+        onBack = onBack,
+        onEdit = onEdit,
+        onNewMoney = onNewMoney,
+        onRetry = { viewModel.onEvent(MalportfoljEvent.Retry) },
+        modifier = modifier
+    )
+}
+
+/**
+ * Tillståndsdriven, testbar del av [MalportfoljScreen] (SET-12, HEM-18) på android-ui:s detaljram:
+ * liten topprad med "Målportfölj" och **Ändra**, ramens laddning och läsfel med "Försök igen" (NFR-6).
+ * Per fond i målet namnet (och ETF-märket), stapeln nu med målstreck och avvikelsen i kronor; en fond som
+ * tagits bort ur appen och innehav utanför målet sägs ut men räknas inte. Utan mål ett tomt läge som
+ * öppnar Ändra; finns ingen av målets fonder kvar ett tomt läge som öppnar Ändra andelar. Utan något
+ * investerat i målets fonder visas bara målet per fond, ingen avvikelse.
+ */
+@Composable
+fun MalportfoljContent(
+    state: MalportfoljUiState,
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
+    onEdit: () -> Unit = {},
+    onNewMoney: () -> Unit = {},
+    onRetry: () -> Unit = {}
+) {
+    val hasTarget = (state.view as? DetailUiState.Content)?.value?.hasTarget == true
+    EntityDetailScreen(
+        state = state.view,
+        header = null,
+        onBack = onBack,
+        modifier = modifier,
+        title = stringResource(R.string.malportfolj_title),
+        onRetry = onRetry,
+        actions = {
+            if (hasTarget) AppButton(text = stringResource(R.string.malportfolj_change), onClick = onEdit, variant = ButtonVariant.Text, compact = true)
+        }
+    ) { view ->
+        if (view.snapshot.noFundsLeft) {
+            TargetNoFundsLeftState(onEdit = onEdit)
+        } else if (view.hasTarget) {
+            TargetBody(view, onNewMoney)
+        } else {
+            EmptyState(
+                icon = UiR.drawable.ic_chart,
+                title = stringResource(R.string.malportfolj_empty_title),
+                message = stringResource(R.string.malportfolj_empty_body),
+                actions = listOf(EmptyAction(stringResource(R.string.malportfolj_empty_action), onEdit, UiR.drawable.ic_edit))
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> Unit) {
+    val snapshot = view.snapshot
+    SectionCard(title = stringResource(R.string.malportfolj_card_title), modifier = Modifier.fillMaxWidth()) {
+        when (val status = view.status) {
+            is NewMoneyCalc.Status -> snapshot.members.forEachIndexed { index, member ->
+                if (index > 0) AppDivider()
+                // Inget investerat än (S = 0): ingen avvikelse – "På målet" på varje rad vore fel; stapeln visar målet.
+                TargetFundRow(member, status.rows.firstOrNull { it.fundId == member.fund.fundId }?.takeIf { status.totalValueKr > 0.0 })
+            }
+
+            is NewMoneyCalc.MissingPrice -> {
+                Text(
+                    stringResource(R.string.format_target_missing_price, status.fundIds.mapNotNull(snapshot::nameOf).joinToString()),
+                    style = AppTheme.typography.body
+                )
+                snapshot.members.forEach { member ->
+                    ItemRow(
+                        title = member.fund.name,
+                        subtitle = stringResource(R.string.format_malportfolj_target, MoneyFormat.percent(member.targetWeight))
+                    )
+                }
+            }
+
+            null -> Unit
+        }
+        snapshot.removedFundIds.forEach { fundId ->
+            val weight = snapshot.target?.weights?.firstOrNull { it.fundId == fundId }?.weight ?: 0.0
+            AppDivider()
+            ItemRow(
+                title = stringResource(R.string.malportfolj_removed_fund),
+                subtitle = stringResource(R.string.format_malportfolj_removed_body, MoneyFormat.percent(weight))
+            )
+        }
+    }
+    ItemRowText(title = null, subtitle = stringResource(R.string.malportfolj_explain))
+
+    if (snapshot.outside.isNotEmpty()) {
+        SectionCard(title = stringResource(R.string.malportfolj_outside_title), modifier = Modifier.fillMaxWidth()) {
+            snapshot.outside.forEach { holding ->
+                ItemRow(
+                    title = holding.fund.name,
+                    modifier = Modifier.semantics(mergeDescendants = true) {}.copyableFundName(holding.fund.name),
+                    trailing = holding.currentValue?.let { value ->
+                        { Text(MoneyFormat.kr(value), style = MonoAmountStyle.merge(AppTheme.typography.body)) }
+                    }
+                )
+            }
+        }
+        ItemRowText(title = null, subtitle = stringResource(R.string.malportfolj_outside_body))
+    }
+
+    AppButton(
+        text = stringResource(R.string.malportfolj_new_money),
+        onClick = onNewMoney,
+        variant = ButtonVariant.Primary,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+/**
+ * En fond mot sitt mål (HEM-18): namnet med ETF-märket, stapeln "Nu" med målstreck ([TargetShareBar]) och
+ * avvikelsen i kronor – läses i ett svep.
+ */
+@Composable
+private fun TargetFundRow(member: TargetMember, row: NewMoneyCalc.StatusRow?) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.copyableFundName(member.fund.name)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+            Text(member.fund.name, style = AppTheme.typography.itemTitle, modifier = Modifier.weight(1f, fill = false))
+            if (member.fund.instrumentType == InstrumentType.ETF) EtfBadge()
+        }
+        TargetShareBar(
+            label = stringResource(R.string.malportfolj_bar_label),
+            fraction = row?.currentWeight ?: 0.0,
+            target = member.targetWeight
+        )
+        row?.let {
+            Text(
+                deviationText(it.deviationKr),
+                style = MonoAmountStyle.merge(AppTheme.typography.body),
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/**
+ * Målets fonder finns inte längre i appen (SET-12): tomt läge med vägen till Ändra andelar – delat av
+ * Målportfölj och Nya pengar.
+ */
+@Composable
+internal fun TargetNoFundsLeftState(onEdit: () -> Unit) {
+    EmptyState(
+        icon = UiR.drawable.ic_chart,
+        title = stringResource(R.string.target_no_funds_title),
+        message = stringResource(R.string.target_no_funds_body),
+        actions = listOf(EmptyAction(stringResource(R.string.target_no_funds_action), onEdit, UiR.drawable.ic_edit))
+    )
+}
+
+/** "10 580,00 kr över", "2 090,00 kr under" eller "På målet" – Målportfölj och Beslut (HEM-18, NAV-9). */
+@Composable
+fun deviationText(deviationKr: Double): String = when (TargetSide.of(deviationKr)) {
+    TargetSide.OVER -> stringResource(R.string.format_target_over, MoneyFormat.kr(abs(deviationKr)))
+    TargetSide.UNDER -> stringResource(R.string.format_target_under, MoneyFormat.kr(abs(deviationKr)))
+    TargetSide.ON -> stringResource(R.string.target_on_target)
+}

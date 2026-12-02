@@ -55,6 +55,8 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DismissedPlanSource
@@ -828,6 +830,65 @@ class FondDetaljViewModelTest {
             assertEquals(1, state.planSize)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `med en malportfolj visas varken planforslag eller billigare alternativ - bara ett pagaende byte`() = runTest(dispatcher) {
+        // SET-12/ANA-10: samma som Beslut (NAV-9) – med ett mål ges inga bytesråd, men ett sålt byte står kvar.
+        setUpSwitchPlan()
+        suggestCheaperAlternativesReturn = listOf(
+            FeeComparisonCalc.Alternative(
+                candidate = testFundMetadata(isin = "SE0000581434", name = "Fond B", orderbookId = "12345", totalFee = 0.21, managementFee = 0.2, category = "Sverige", fundType = "EQUITY_FUND", companyName = "Bolag", indexFund = true),
+                candidateFeePercent = 0.21,
+                annualSavingsKr = 1560.0
+            )
+        )
+        preferencesRepository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("F1", 1.0))))
+
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItemSkipping { it.loading }
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertTrue(state.switchPlan.isEmpty())
+            assertNull(state.feeComparison)
+            // Rådet säger varför – aldrig "Behåll fonden" eller inget kort (ANA-4).
+            assertEquals(FundAdvice.None(NoAdviceReason.TARGET), state.fundAdvice())
+
+            // Ett pågående byte ur planen (BYT-1) står kvar, som på Beslut.
+            fakeSwitchWatchRepo.start(
+                SwitchWatch(sellIsin = "SE0004297927", sellFundName = "Fond A", soldAtEpochDay = LocalDate.now().toEpochDay(), sellTransactionId = 3, sourceRecordId = 7)
+            )
+            val withWatch = awaitItemSkipping { it.switchPlan.isEmpty() }
+            assertTrue(withWatch.switchPlan.single().inProgress)
+            assertNull(withWatch.feeComparison)
+            assertTrue(withWatch.hasTarget)
+            assertEquals(FundAdvice.None(NoAdviceReason.FOLLOWED), withWatch.fundAdvice())
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+        // Jämförelsen startas inte ens – den hade bara kostat nätverk för ett resultat som inte visas.
+        assertNull(suggestCheaperAlternativesCall)
+    }
+
+    @Test
+    fun `med en malportfolj raknas inga avstadda forslag`() = runTest(dispatcher) {
+        // SET-12/NAV-9: Beslut visar inga avstådda förslag med ett mål – fondkortet säger inte "1 avstått förslag".
+        setUpSwitchPlan()
+        fakeDismissalRepo.dismiss("SE0004297927", "SE0000581434", SuggestionKind.RISK_PLAN, LocalDate.now())
+        preferencesRepository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("F1", 1.0))))
+
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItemSkipping { it.loading }
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertTrue(state.hasTarget)
+            assertEquals(0, state.dismissedPlanCount)
+            assertEquals(0, state.dismissedCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
     }
 
     @Test

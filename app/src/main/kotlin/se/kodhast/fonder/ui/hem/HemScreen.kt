@@ -22,6 +22,7 @@ import se.kodhast.fonder.domain.usecase.PortfolioPerformanceCalc
 import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.fonder.domain.usecase.SwitchRow
 import se.kodhast.fonder.domain.usecase.TaxCalc
+import se.kodhast.fonder.ui.beslut.targetAdviceText
 import se.kodhast.fonder.ui.components.AdviceAction
 import se.kodhast.fonder.ui.components.AdviceCard
 import se.kodhast.fonder.ui.components.ApproxTaxRow
@@ -473,7 +474,8 @@ private fun BackupReminderBanner(reminder: BackupReminder, onOpenBackup: () -> U
  * Översiktens råd (HEM-13, mockup steg 3): **ett** – det första som väntar i Besluts lista
  * ([se.kodhast.fonder.domain.usecase.SwitchRows.firstWaiting]: Sålt, planens förslag, billigare alternativ) –
  * med en knapp, och "N råd till i Beslut" när fler väntar. Väntar inget: "Gör ingenting", med "ligger rätt
- * mot ditt mål" bara när riskkortet säger att portföljen ligger i linje med målet (HEM-7).
+ * mot ditt mål" bara när riskkortet säger att portföljen ligger i linje med målet (HEM-7). Med en
+ * målportfölj (SET-12) och inget sålt byte som väntar: målportföljens råd, samma ord som på Beslut.
  */
 @Composable
 private fun NextAdviceCard(
@@ -483,6 +485,18 @@ private fun NextAdviceCard(
     onOpenSwitchWatch: (Long) -> Unit
 ) {
     val row = decisions.switches.firstWaiting
+    val targetAdvice = decisions.targetAdvice
+    if (row == null && targetAdvice != null) {
+        // Med en målportfölj (SET-12) är rådet stående: vart nästa insättning ska – lugn ton, ingen bock.
+        val text = targetAdviceText(targetAdvice)
+        AdviceCard(
+            title = text.title,
+            body = text.body,
+            tone = Tone.Gain,
+            action = AdviceAction(stringResource(R.string.hem_advice_show), onOpenBeslut)
+        )
+        return
+    }
     if (row == null) {
         AdviceCard(
             title = stringResource(R.string.hem_advice_calm_title),

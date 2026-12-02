@@ -73,6 +73,9 @@ fun BeslutScreen(
     onOpenFacit: () -> Unit,
     onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTargetPortfolio: () -> Unit = {},
+    onEditTargetPortfolio: () -> Unit = {},
+    onOpenNewMoney: () -> Unit = {},
     viewModel: BeslutViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -99,6 +102,9 @@ fun BeslutScreen(
         onShowInfo = { viewModel.onEvent(BeslutEvent.ShowInfo(it)) },
         onHideInfo = { viewModel.onEvent(BeslutEvent.HideInfo) },
         onOpenFacit = onOpenFacit,
+        onOpenTargetPortfolio = onOpenTargetPortfolio,
+        onEditTargetPortfolio = onEditTargetPortfolio,
+        onOpenNewMoney = onOpenNewMoney,
         onRetry = { viewModel.onEvent(BeslutEvent.Retry) },
         modifier = modifier
     )
@@ -129,6 +135,9 @@ fun BeslutContent(
     onShowInfo: (SwitchRow.Suggested) -> Unit = {},
     onHideInfo: () -> Unit = {},
     onOpenFacit: () -> Unit = {},
+    onOpenTargetPortfolio: () -> Unit = {},
+    onEditTargetPortfolio: () -> Unit = {},
+    onOpenNewMoney: () -> Unit = {},
     onRetry: () -> Unit = {}
 ) {
     // Läsfel (NFR-6): bara felet med "Försök igen" – riskkortet och Facit-raden hade annars visat
@@ -161,7 +170,10 @@ fun BeslutContent(
             onDismissSuggestion = onDismissSuggestion,
             onUndoDismissal = onUndoDismissal,
             onShowInfo = onShowInfo,
-            onOpenFacit = onOpenFacit
+            onOpenFacit = onOpenFacit,
+            onOpenTargetPortfolio = onOpenTargetPortfolio,
+            onEditTargetPortfolio = onEditTargetPortfolio,
+            onOpenNewMoney = onOpenNewMoney
         )
     }
 
@@ -188,7 +200,10 @@ private fun ColumnScope.BeslutBody(
     onDismissSuggestion: (SwitchPlanResolver.Suggestion) -> Unit,
     onUndoDismissal: (SwitchPlanResolver.Suggestion) -> Unit,
     onShowInfo: (SwitchRow.Suggested) -> Unit,
-    onOpenFacit: () -> Unit
+    onOpenFacit: () -> Unit,
+    onOpenTargetPortfolio: () -> Unit,
+    onEditTargetPortfolio: () -> Unit,
+    onOpenNewMoney: () -> Unit
 ) {
     val switches = state.switches
     // Första planbytet som ännu inte gjorts — senare steg är räknade som om det är gjort.
@@ -196,14 +211,30 @@ private fun ColumnScope.BeslutBody(
         .filterIsInstance<SwitchRow.Suggested>()
         .filter { it.cheaper == null && !it.suggestion.followed }
         .minOfOrNull { it.suggestion.planIndex }
-    RiskHeader(state, onOpenRiskProfile)
+    // Med en målportfölj (SET-12) ersätter rådet mot målet riskkortet och bytesförslagen (NAV-9).
+    val advice = state.decisions.targetAdvice
+    if (advice != null) {
+        TargetAdviceCard(
+            advice,
+            onOpenNewMoney = onOpenNewMoney,
+            onOpenTargetPortfolio = onOpenTargetPortfolio,
+            onEditTargetPortfolio = onEditTargetPortfolio,
+            secondaryAction = state.targetActionSecondary
+        )
+        CaptionText(stringResource(R.string.beslut_target_switches_hidden))
+    } else {
+        RiskHeader(state, onOpenRiskProfile)
+    }
 
     if (state.isEmpty) {
-        EmptyState(
-            icon = UiR.drawable.ic_decisions,
-            title = stringResource(R.string.beslut_empty_title),
-            message = stringResource(R.string.beslut_empty_body)
-        )
+        // Med ett mål är målkortet beskedet – inget tomt läge under det; sålda byten och facit står kvar nedan.
+        if (advice == null) {
+            EmptyState(
+                icon = UiR.drawable.ic_decisions,
+                title = stringResource(R.string.beslut_empty_title),
+                message = stringResource(R.string.beslut_empty_body)
+            )
+        }
     } else {
         // Antalet som väntar står i sidhuvudets underrad, inte en gång till här.
         SectionHeading(stringResource(R.string.beslut_switches_title))

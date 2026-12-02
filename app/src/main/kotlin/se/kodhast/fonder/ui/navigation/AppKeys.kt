@@ -123,6 +123,24 @@ data object ImportOrdersKey : AppKey
 @Serializable
 data object RiskProfileKey : AppKey
 
+/**
+ * Målportfölj — mål mot nuläge per fond (SET-12, HEM-18), från Inställningar och Beslut, på android-ui:s
+ * detaljram med egen topprad.
+ */
+@Serializable
+data object TargetPortfolioKey : AppKey
+
+/** Ändra andelar — vikterna per fond (SET-12), på android-ui:s `EntityEditScreen` (UI-15). */
+@Serializable
+data object EditTargetPortfolioKey : AppKey
+
+/**
+ * Nya pengar — kalkylatorn som fördelar ett belopp mot målportföljen (ANA-16), från plusmenyn (NAV-8),
+ * Målportfölj och Beslut. Sparar ingenting.
+ */
+@Serializable
+data object NewMoneyKey : AppKey
+
 /** Fondsök i valläge för jämförelsefonden (HEM-10) – samma skärm som [FundSearchKey]. */
 @Serializable
 data object BenchmarkPickerKey : AppKey

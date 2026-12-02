@@ -47,8 +47,10 @@ inspelade förslag (`SuggestionRecord`, inkl. `followed`, `switchValueKr`, `batc
 `kind`, `navEpochDay` och de inbäddade köpkandidaterna `candidates`, #239), pågående och avslutade byten (`switchWatches`, ANA-12, #114), avstådda bytesförslag
 (`suggestionDismissals`, HEM-14), riskprofil (SET-3, inkl.
 legacy-fältet `targetRiskLevel`), kontotyp (SET-4), temaval, den egenvalda referensfonden
-(`chosenBenchmarkIsin`, HEM-10), bevakningstiden (`switchWatchTtlDays`, SET-8) och notisvalet
-(`notificationsEnabled`, issue #311 – default falskt, alltid skrivet vid återställning).
+(`chosenBenchmarkIsin`, HEM-10), bevakningstiden (`switchWatchTtlDays`, SET-8), notisvalet
+(`notificationsEnabled`, issue #311 – default falskt, alltid skrivet vid återställning) och målportföljen per
+fond (`targetPortfolio`, #306: vikter per `fundId`, null = inget mål; en ogiltig eller saknad i filen
+tar bort ett befintligt mål vid återställning).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata`. Härledd cache som
 hämtas om från källan och som skulle mångdubbla filen utan att skydda något oåterskapbart.

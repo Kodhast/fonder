@@ -467,6 +467,7 @@ private fun noAdviceBody(reason: NoAdviceReason, state: FondDetaljUiState): Stri
     NoAdviceReason.FEE_UNAVAILABLE -> stringResource(R.string.fee_comparison_unavailable)
     NoAdviceReason.DISMISSED -> pluralStringResource(R.plurals.format_switch_dismissed, state.dismissedCount, state.dismissedCount)
     NoAdviceReason.PLAN_NONE -> stringResource(R.string.switch_none_plan_body)
+    NoAdviceReason.TARGET -> stringResource(R.string.beslut_target_switches_hidden)
 }
 
 /**
@@ -474,10 +475,12 @@ private fun noAdviceBody(reason: NoAdviceReason, state: FondDetaljUiState): Stri
  * förut: depå/AF före "inte ett innehav" – skatten finns för ett innehav med känt värde även när analysen saknas
  * för att historiken är för kort, och i depå/AF står aldrig att planen "inte föreslår något". Innan jämförelsen
  * ens hunnit starta sägs ingenting – då är frågan obesvarad, inte besvarad med "nej" – och ett överhoppat byte
- * (HEM-14) är inte "planen föreslår inget".
+ * (HEM-14) är inte "planen föreslår inget". Med en målportfölj (SET-12) sägs att förslagen inte visas – samma
+ * besked som Beslut (NAV-9) – även under ett pågående byte, så att dess rad inte läses som hela planen.
  */
 private fun FondDetaljUiState.switchNote(): NoAdviceReason? = when {
     depa -> NoAdviceReason.DEPA
+    hasTarget -> NoAdviceReason.TARGET
     !ownsFund -> NoAdviceReason.NOT_A_HOLDING
     switchPlan.isEmpty() && feeComparison == null -> null
     switchPlan.isEmpty() && dismissedPlanCount == 0 -> NoAdviceReason.PLAN_NONE
@@ -571,6 +574,7 @@ private fun SwitchDetails(
             when (note) {
                 NoAdviceReason.DEPA -> state.switchTax?.let { DepaSwitchTax(it) } ?: SwitchMessage(stringResource(R.string.switch_depa_no_plan))
                 NoAdviceReason.NOT_A_HOLDING -> SwitchMessage(stringResource(R.string.switch_none_not_a_holding))
+                NoAdviceReason.TARGET -> SwitchMessage(stringResource(R.string.beslut_target_switches_hidden))
                 else -> SwitchMessage(stringResource(R.string.switch_none_plan_body))
             }
         }

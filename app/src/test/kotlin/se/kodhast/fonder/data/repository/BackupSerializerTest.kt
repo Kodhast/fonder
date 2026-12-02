@@ -26,6 +26,8 @@ import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
@@ -161,7 +163,16 @@ class BackupSerializerTest {
             targetRiskLevel = 4
         ),
         accountType = AccountType.ISK_KF,
-        themeMode = ThemeMode.DARK
+        themeMode = ThemeMode.DARK,
+        // Issue #306: den tredje vikten pekar på en fond som inte finns i filen (borttagen) — målet
+        // ska ändå följa med som användaren sparade det.
+        targetPortfolio = TargetPortfolio(
+            listOf(
+                TargetWeight(fundId = "SHB0000442", weight = 0.7),
+                TargetWeight(fundId = "LU0055631609", weight = 0.15),
+                TargetWeight(fundId = "SE0009999999", weight = 0.15)
+            )
+        )
     )
 
     @Test
@@ -224,6 +235,27 @@ class BackupSerializerTest {
         assertEquals(empty, restored)
         assertNull(restored.riskProfile)
         assertNull(restored.accountType)
+        assertNull(restored.targetPortfolio)
+    }
+
+    @Test
+    fun `malportfoljen overlever och en aldre fil utan den lases som inget mal`() {
+        // Issue #306: ett val, därför i kontraktet. Vikterna och deras ordning följer med, också en
+        // vikt vars fond inte finns i filen.
+        val restored = BackupSerializer.decode(BackupSerializer.encode(fullPayload())).getOrThrow()
+        assertEquals(fullPayload().targetPortfolio, restored.targetPortfolio)
+        assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), restored.targetPortfolio?.weights?.map { it.fundId })
+        assertEquals(listOf(0.7, 0.15, 0.15), restored.targetPortfolio?.weights?.map { it.weight })
+
+        // En fil från före målportföljen saknar nyckeln: samma formatversion, inget mål — aldrig en
+        // avvisad fil.
+        val root = Json.parseToJsonElement(BackupSerializer.encode(fullPayload())).jsonObject
+        val utanMal = JsonObject(root.filterKeys { it != "targetPortfolio" }).toString()
+        assertFalse(utanMal.contains("targetPortfolio"))
+        val old = BackupSerializer.decode(utanMal).getOrThrow()
+        assertNull(old.targetPortfolio)
+        assertEquals(fullPayload().copy(targetPortfolio = null), old)
+        assertEquals(BackupPayload.FORMAT_VERSION, old.formatVersion)
     }
 
     /**
@@ -240,9 +272,14 @@ class BackupSerializerTest {
             setOf(
                 "formatVersion", "exportedAtEpochMillis", "funds", "transactions",
                 "suggestionRecords", "switchWatches", "suggestionDismissals", "riskProfile", "accountType",
-                "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled"
+                "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled", "targetPortfolio"
             ),
             root.keys
+        )
+        assertEquals(setOf("weights"), root.getValue("targetPortfolio").jsonObject.keys)
+        assertEquals(
+            setOf("fundId", "weight"),
+            root.getValue("targetPortfolio").jsonObject.getValue("weights").jsonArray.first().jsonObject.keys
         )
         assertEquals(
             setOf("sellIsin", "buyIsin", "kind", "dismissedAtEpochDay"),
@@ -582,9 +619,9 @@ class BackupSerializerTest {
     @Test
     fun `en fil fran fore paketbytet lases utan att nagot tappas`() {
         val text = checkNotNull(javaClass.getResource("/backup/fore-paketbytet-253.json")).readText()
-        // Filen är äldre än fondens instrumenttyp och angivna avgift (#304) och valet Notiser (#311): de
+        // Filen är äldre än fondens instrumenttyp och angivna avgift (#304) och valet Notiser (#311) och målportföljen (#306): de
         // läses som standardvärden, och de nycklarna är de enda som skiljer dagens kodning från filen.
-        val expected = fullPayload().utanInstrumentfalten().copy(notificationsEnabled = false)
+        val expected = fullPayload().utanInstrumentfalten().copy(notificationsEnabled = false, targetPortfolio = null)
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
         assertEquals(expected, BackupSerializer.decode(text).getOrThrow())
@@ -604,6 +641,6 @@ class BackupSerializerTest {
         val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
 
         /** Toppnivåfält som tillkommit efter filen i testet ovan, alla med default. */
-        val FIELDS_AFTER_253 = setOf("notificationsEnabled")
+        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio")
     }
 }

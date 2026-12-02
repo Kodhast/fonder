@@ -50,7 +50,7 @@ data class OpenSwitchWatch(
  * Det som väntar på ett beslut (NAV-9, HEM-13): bytesplanen (HEM-8) och de billigare alternativen
  * (ANA-9), båda utan avstådda förslag (HEM-14), och de öppna pågående bytena (ANA-12). En källa för
  * fliken Beslut, Översiktens råd och flikradens kopparmärke, så de tre aldrig kan visa
- * olika antal.
+ * olika antal. Med en målportfölj (SET-12) ersätts förslagen av [targetAdvice].
  */
 data class PendingDecisions(
     /**
@@ -88,7 +88,14 @@ data class PendingDecisions(
      * Bevakningstiden (SET-8) listan räknades med — "dag N av X" på en Sålt-rad och hur länge
      * avslutade byten syns (BYT-4) läser den härifrån, så texten och urvalet aldrig går isär.
      */
-    val watchTtlDays: Long = SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS
+    val watchTtlDays: Long = SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS,
+    /**
+     * Rådet mot målportföljen (SET-12, NAV-9) – null utan mål. Med ett mål satt är [switchPlan],
+     * [dismissedSuggestions], [cheaperAlternatives] och [dismissedCheaperAlternatives] tomma: appen
+     * föreslår inga byten bort från ett mål användaren valt. Öppna bevakningar och sålda byten står kvar.
+     * Räknas **inte** i [count] – rådet är en riktning för nästa insättning, inget beslut som väntar.
+     */
+    val targetAdvice: TargetAdvice? = null
 ) {
     /** Planens byten som väntar på ett beslut — se [SwitchRows.proposedCount]. */
     val openSwitchCount: Int get() = switches.proposedCount
@@ -131,21 +138,37 @@ class PendingDecisionsSource @Inject constructor(
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
     private val dismissedPlanSource: DismissedPlanSource,
-    private val inProgressSwitches: InProgressSwitches
+    private val inProgressSwitches: InProgressSwitches,
+    private val targetPortfolioSource: TargetPortfolioSource
 ) {
 
+    /**
+     * Med en målportfölj (SET-12) töms bytesplanen och de billigare alternativen, även de avstådda, och
+     * [PendingDecisions.targetAdvice] sätts – räknat ur cachen ([TargetPortfolioSource], aldrig nätet).
+     * Med ett mål spelas inga förslag in, och planen som spelades in före målet görs inaktuell när målet
+     * tas bort ([se.kodhast.fonder.data.datastore.PreferencesRepository.clearTargetPortfolio]). Tas målet bort
+     * kommer förslagen därför tillbaka först med nästa omräkning (som Ändra andelar begär), aldrig som den
+     * gamla planen. Billigare alternativ som spelades in före målet visas igen inom sin färskhetsgräns.
+     */
     fun observe(): Flow<PendingDecisions> = preferencesRepository.switchWatchTtlDays.flatMapLatest { ttlDays ->
         val closedSince = LocalDate.now().minusDays(ttlDays).toEpochDay()
-        combine(suggestions(), switchWatches(ttlDays), switchWatchRepository.observeClosedSince(closedSince)) { resolved, watches, closed ->
+        combine(
+            suggestions(),
+            switchWatches(ttlDays),
+            switchWatchRepository.observeClosedSince(closedSince),
+            targetPortfolioSource.observeAdvice()
+        ) { resolved, watches, closed, advice ->
+            val shown = if (advice != null) Resolved(emptyList(), emptyList(), emptyList(), emptyList()) else resolved
             PendingDecisions(
-                switchPlan = watches.inProgress.mark(resolved.plan),
-                dismissedSuggestions = resolved.dismissedPlan,
+                switchPlan = watches.inProgress.mark(shown.plan),
+                dismissedSuggestions = shown.dismissedPlan,
                 // Billigare alternativ följer samma livscykel som planen (BYT-4): ett sålt är pågående.
-                cheaperAlternatives = resolved.cheaper.map { it.copy(suggestion = it.suggestion.copy(inProgress = watches.inProgress.marks(it.suggestion))) },
-                dismissedCheaperAlternatives = resolved.dismissedCheaper,
+                cheaperAlternatives = shown.cheaper.map { it.copy(suggestion = it.suggestion.copy(inProgress = watches.inProgress.marks(it.suggestion))) },
+                dismissedCheaperAlternatives = shown.dismissedCheaper,
                 openWatches = watches.visible,
                 watchedSellIsins = watches.sellIsins,
-                watchTtlDays = ttlDays
+                watchTtlDays = ttlDays,
+                targetAdvice = advice
             ).withSwitches(closedWatches = watches.expired + closed, today = LocalDate.now())
         }
     }

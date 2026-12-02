@@ -34,6 +34,7 @@ import se.kodhast.fonder.domain.usecase.RiskSummary
 import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchRow
+import se.kodhast.fonder.domain.usecase.SwitchRowState
 import se.kodhast.fonder.domain.usecase.SwitchRows
 import se.kodhast.fonder.ui.components.FundFacts
 import se.kodhast.fonder.worker.BackgroundWork
@@ -83,6 +84,12 @@ data class BeslutUiState(
 
     val loading: Boolean get() = list is ListUiState.Loading
 
+    /**
+     * Målkortets knapp (NAV-9) i sekundär stil: en såld rad väntar på köp, och dess "Välj köpfond" är det
+     * brådskande – en primärknapp per skärm (D-3).
+     */
+    val targetActionSecondary: Boolean get() = switches.active.any { it.state == SwitchRowState.SOLD }
+
     /** Inga byten väntar — listan är tom; rubrikraden, omräkningen, den hopfällda sektionen och Facit-raden står kvar. */
     val isEmpty: Boolean get() = list is ListUiState.Empty
 
@@ -93,9 +100,10 @@ data class BeslutUiState(
      * Sant när en omräkning av bytesplanen (HEM-8, issue #88) över huvud taget kan ge något:
      * riskprofil satt (SET-3) **och** kontotyp ISK/KF (SET-4). Styr dra för att uppdatera (UI-11):
      * utan gaten finns ingen gest, bara en text om vad som saknas — en gest som lovar något SET-4
-     * ändå vägrar infria är värre än ingen.
+     * ändå vägrar infria är värre än ingen. Med en målportfölj (SET-12) visas inga bytesförslag, och då
+     * finns ingen omräkning att be om heller.
      */
-    val canRecomputeSwitchPlan: Boolean get() = riskProfile != null && accountType == AccountType.ISK_KF
+    val canRecomputeSwitchPlan: Boolean get() = riskProfile != null && accountType == AccountType.ISK_KF && decisions.targetAdvice == null
 
     /** Effekten per nivå av ett planbyte ([SwitchEffectCalc], kumulativt) — null för avgiftsbyten och steg som inte går att räkna. */
     fun effectFor(suggestion: SwitchPlanResolver.Suggestion): SwitchEffectCalc.StepEffect? = riskSummary?.stepByRecordId?.get(suggestion.recordId)

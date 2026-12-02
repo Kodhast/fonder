@@ -177,7 +177,9 @@ data class FondDetaljUiState(
      */
     val feeStatus: ManualFee.Status? = null,
     /** Dialogen "Ange avgift" är öppen; null = stängd. */
-    val feeDialog: FeeDialogState? = null
+    val feeDialog: FeeDialogState? = null,
+    /** En målportfölj finns (SET-12): rådet säger att förslagen inte visas, som Beslut (ANA-10, NAV-9). */
+    val hasTarget: Boolean = false
 ) {
     val loading: Boolean get() = fund is DetailUiState.Loading
 
@@ -255,7 +257,9 @@ private data class PlanInput(
     /** De avstådda planbytena ur [DismissedPlanSource] — samma källa och samma resolvering som Beslut, så antalen aldrig skiljer sig. */
     val dismissedPlan: List<SwitchPlanResolver.Suggestion> = emptyList(),
     /** Se [se.kodhast.fonder.data.datastore.PreferencesRepository.switchPlanEmptiedAtEpochMillis]. */
-    val emptiedAtEpochMillis: Long? = null
+    val emptiedAtEpochMillis: Long? = null,
+    /** En målportfölj finns (SET-12) – då visas inga planförslag eller billigare alternativ (ANA-10, NAV-9). */
+    val hasTarget: Boolean = false
 )
 
 /**
@@ -463,6 +467,7 @@ class FondDetaljViewModel @AssistedInject constructor(
         PlanInput(accountType, batch, lookup.byIsin, lookup.lookedUp, history, dismissed.dismissals, dismissed.suggestions)
     }
         .combine(preferencesRepository.switchPlanEmptiedAtEpochMillis) { input, emptiedAt -> input.copy(emptiedAtEpochMillis = emptiedAt) }
+        .combine(preferencesRepository.targetPortfolio) { input, target -> input.copy(hasTarget = target != null) }
 
     /** Öppna bevakningar, de pågående raderna (BYT-1) och den nystartades id — hållna ihop så combinen nedan inte växer i onödan. */
     private class SwitchWatchState(val watchedSellIsins: Set<String>, val inProgress: InProgressSwitches.Keys, val startedWatchId: Long?)
@@ -507,12 +512,15 @@ class FondDetaljViewModel @AssistedInject constructor(
             activeDismissals = SuggestionDismissals.activeKeys(plan.dismissals, today)
         )
         state.copy(
-            feeComparison = visibleFeeComparison,
+            feeComparison = visibleFeeComparison.takeUnless { plan.hasTarget },
             riskLevel = state.content.isin?.let { plan.metadataByIsin[it]?.risk },
-            switchPlan = fundPlan.toImmutableList(),
+            // Med en målportfölj bara pågående byten (sålda, väntar på köp) – samma som Beslut (NAV-9).
+            switchPlan = (if (plan.hasTarget) fundPlan.filter { it.inProgress } else fundPlan).toImmutableList(),
             planSize = resolvedPlan.size,
-            dismissedPlanCount = dismissedPlan.size,
-            dismissedFeeCount = dismissedFeeCount,
+            // Med ett mål finns inga förslag att ha avstått från – samma som Beslut (NAV-9).
+            dismissedPlanCount = if (plan.hasTarget) 0 else dismissedPlan.size,
+            dismissedFeeCount = if (plan.hasTarget) 0 else dismissedFeeCount,
+            hasTarget = plan.hasTarget,
             comparisons = comparisonsByIsin.toImmutableMap(),
             recordedFeeSwitches = recordedFee.toImmutableMap(),
             watchedSellIsins = watchState.watchedSellIsins.toImmutableSet(),
@@ -778,6 +786,8 @@ class FondDetaljViewModel @AssistedInject constructor(
             if (loaded.analysis == null) return@launch
             // En börshandlad fond jämförs inte (POR-11): källan har varken dess avgift eller taggar.
             if (loaded.etf) return@launch
+            // Med en målportfölj visas inga billigare alternativ (SET-12, ANA-10) – uppslaget kostar nätverk i onödan.
+            if (preferencesRepository.targetPortfolio.first() != null) return@launch
 
             val isin = loaded.isin
             val holdingValue = loaded.holdingValue

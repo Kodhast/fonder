@@ -77,6 +77,7 @@ class FonderNavHostTest {
         ImportOrdersKey -> "import-orders"
         ImportHoldingsKey -> "import-holdings"
         FundSearchKey -> "fund-search"
+        NewMoneyKey -> "new-money"
         is FondDetaljKey -> "fond/${key.fundId}"
         else -> key.toString()
     }
@@ -229,14 +230,14 @@ class FonderNavHostTest {
     }
 
     @Test
-    fun `plusknappen fäller ut en meny med de fyra valen i ordning`() {
+    fun `plusknappen fäller ut en meny med de fem valen i ordning`() {
         setShell()
         assertMenu(expanded = false)
 
         composeRule.onNodeWithContentDescription("Lägg till").performClick()
 
         assertMenu(expanded = true)
-        val tops = listOf("Ny transaktion", "Importera avräkningsnota", "Importera innehav", "Bevaka ny fond")
+        val tops = listOf("Ny transaktion", "Importera avräkningsnota", "Importera innehav", "Bevaka ny fond", "Nya pengar")
             .map { composeRule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
     }
@@ -249,7 +250,8 @@ class FonderNavHostTest {
             "Ny transaktion" to "transaction-form",
             "Importera avräkningsnota" to "import-orders",
             "Importera innehav" to "import-holdings",
-            "Bevaka ny fond" to "fund-search"
+            "Bevaka ny fond" to "fund-search",
+            "Nya pengar" to "new-money"
         ).forEach { (label, route) ->
             composeRule.onNodeWithContentDescription("Lägg till").performClick()
             composeRule.onNodeWithText(label).performClick()

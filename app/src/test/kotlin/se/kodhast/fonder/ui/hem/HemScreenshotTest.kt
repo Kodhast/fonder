@@ -40,6 +40,7 @@ import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
 import se.kodhast.fonder.domain.usecase.PortfolioTotalCalc
 import se.kodhast.fonder.domain.usecase.RiskSummary
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
+import se.kodhast.fonder.domain.usecase.TargetAdvice
 import se.kodhast.fonder.domain.usecase.TaxCalc
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.isDrawn
@@ -266,6 +267,31 @@ class HemScreenshotTest {
         composeRule.setContent { FonderTheme { HemContent(state = contentState(PendingDecisions())) } }
 
         composeRule.onNodeWithText("Inget råd väntar just nu. Appen säger till när något behöver göras.").assertExists()
+    }
+
+    @Test
+    fun `med en malportfolj och inget salt byte visar radet vart nasta insattning ska`() {
+        var beslutOpened = 0
+        val advice = TargetAdvice(nextFundName = "Tillväxtmarknader Index", nextUnderKr = 8490.0)
+        composeRule.setContent {
+            FonderTheme { HemContent(state = contentState(PendingDecisions(targetAdvice = advice)), onOpenBeslut = { beslutOpened++ }) }
+        }
+
+        composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertExists()
+        composeRule.onNodeWithText("Gör ingenting").assertDoesNotExist()
+        composeRule.onNodeWithText("GÖR NU").assertDoesNotExist()
+        composeRule.onNodeWithText("Visa rådet").performScrollTo().performClick()
+        assertEquals(1, beslutOpened)
+    }
+
+    @Test
+    fun `ett salt byte gar fore malportfoljens rad`() {
+        val advice = TargetAdvice(nextFundName = "Tillväxtmarknader Index", nextUnderKr = 8490.0)
+        val sold = rows(PendingDecisions(openWatches = decisions.openWatches, targetAdvice = advice))
+        composeRule.setContent { FonderTheme { HemContent(state = contentState(sold)) } }
+
+        composeRule.onNodeWithText("GÖR NU").assertExists()
+        composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertDoesNotExist()
     }
 
     // --- Resultatkortet (HEM-1, mockup steg 3) ---

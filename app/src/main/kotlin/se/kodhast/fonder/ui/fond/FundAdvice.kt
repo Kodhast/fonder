@@ -49,6 +49,9 @@ enum class NoAdviceReason {
     /** Fondens förslag är överhoppade (HEM-14). */
     DISMISSED,
 
+    /** En målportfölj finns (SET-12): planens förslag och billigare alternativ visas inte, som på Beslut (NAV-9). */
+    TARGET,
+
     /** Planen föreslår inget för fonden och jämförelsen har inget att säga. */
     PLAN_NONE
 }
@@ -58,7 +61,9 @@ enum class NoAdviceReason {
  * före ett billigare alternativ, och bara förslag som väntar – ett sålt (BYT-1) eller kvitterat (SET-5) har
  * användaren redan följt. "Behåll" bara när jämförelsen gett [FeeComparisonUiState.NoCheaperAlternative] och
  * planen inte nämner fonden, inte ens med ett överhoppat byte – aldrig i depå/AF, där planen inte ges, och bara för
- * en fond man äger och aldrig när fondens status är en säljsignal (ANA-3).
+ * en fond man äger och aldrig när fondens status är en säljsignal (ANA-3). Med en målportfölj (SET-12) finns bara
+ * pågående byten i [FondDetaljUiState.switchPlan] och ingen jämförelse – utan ett sådant byte säger rådet att
+ * förslagen inte visas, aldrig "Behåll" eller en tom yta (ANA-4).
  */
 fun FondDetaljUiState.fundAdvice(): FundAdvice {
     val etfWithoutPlan = content.etf && switchPlan.isEmpty()
@@ -85,6 +90,9 @@ fun FondDetaljUiState.fundAdvice(): FundAdvice {
             FundAdvice.Keep
 
         depa -> FundAdvice.None(NoAdviceReason.DEPA)
+
+        // Ett pågående byte (BYT-1) visas som utan mål ("redan följt"); annars beskedet om målportföljen.
+        hasTarget && switchPlan.isEmpty() -> FundAdvice.None(NoAdviceReason.TARGET)
 
         !ownsFund -> FundAdvice.None(NoAdviceReason.NOT_A_HOLDING)
 

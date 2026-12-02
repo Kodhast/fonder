@@ -459,6 +459,32 @@ class FondDetaljContentTest {
     }
 
     @Test
+    fun `med en malportfolj sager radet att forslagen inte visas i stallet for att sta tomt (SET-12)`() {
+        // SET-12/ANA-4: samma besked som Beslut, aldrig "Behåll fonden" eller inget kort. ViewModeln lämnar ingen plan och ingen jämförelse.
+        composeRule.setContent {
+            FonderTheme { FondDetaljContent(state = content.copy(switchPlan = persistentListOf(), feeComparison = null, hasTarget = true)) }
+        }
+        composeRule.onNodeWithText("Inget råd för den här fonden just nu").assertIsDisplayed()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Behåll fonden").assertDoesNotExist()
+        composeRule.onNodeWithText("Riskprofilens bytesplan föreslår inget", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Varför?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `med en malportfolj star ett pagaende byte kvar under Varfor med beskedet om malet (SET-12, BYT-1)`() {
+        val sold = suggestion.copy(inProgress = true)
+        composeRule.setContent {
+            FonderTheme { FondDetaljContent(state = content.copy(switchPlan = persistentListOf(sold), feeComparison = null, hasTarget = true)) }
+        }
+        composeRule.onNodeWithText("Inget råd för den här fonden just nu").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Följ: sälj Global Indexfond A, köp Sverige Småbolag B").assertDoesNotExist()
+        composeRule.onNodeWithText("Varför?").performClick()
+        composeRule.onNodeWithText("Sverige Småbolag B", substring = true).assertExists()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj", substring = true).assertExists()
+    }
+
+    @Test
     fun `depa utan kant varde sager att planen bara ges i ISK och visar ingen skatt`() {
         composeRule.setContent { FonderTheme { FondDetaljContent(state = depaContent.copy(switchTax = null, depa = true)) } }
         composeRule.onNodeWithText("Riskprofilens bytesplan ges bara i ISK/KF.").assertExists()

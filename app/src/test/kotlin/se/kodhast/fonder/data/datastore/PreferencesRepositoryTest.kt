@@ -27,6 +27,8 @@ import se.kodhast.fonder.domain.model.DownturnReaction
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.RiskProfileAnswers
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
@@ -116,6 +118,99 @@ class PreferencesRepositoryTest {
         val loaded = repository.riskProfile.first()
 
         assertEquals(mapOf(4 to 1.0), loaded?.effectiveAllocation)
+    }
+
+    // --- Målportfölj per fond (issue #306) ---
+
+    private val target = TargetPortfolio(
+        listOf(TargetWeight("FOND1", 0.7), TargetWeight("FOND2", 0.15), TargetWeight("FOND3", 0.15))
+    )
+    private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
+
+    @Test
+    fun `targetPortfolio ar null innan nagot mal sparats`() = runTest {
+        assertNull(repository.targetPortfolio.first())
+    }
+
+    @Test
+    fun `en malportfolj rundturar genom DataStore med vikterna i ordning`() = runTest {
+        repository.setTargetPortfolio(target)
+
+        assertEquals(target, repository.targetPortfolio.first())
+    }
+
+    @Test
+    fun `en ny sparning ersatter den gamla malportfoljen`() = runTest {
+        repository.setTargetPortfolio(target)
+        val annan = TargetPortfolio(listOf(TargetWeight("FOND4", 1.0)))
+
+        repository.setTargetPortfolio(annan)
+
+        assertEquals(annan, repository.targetPortfolio.first())
+    }
+
+    @Test
+    fun `en borttagen malportfolj lases som inget mal och nyckeln forsvinner`() = runTest {
+        repository.setTargetPortfolio(target)
+
+        repository.clearTargetPortfolio()
+
+        assertNull(repository.targetPortfolio.first())
+        assertNull(dataStore.data.first()[targetPortfolioKey])
+    }
+
+    @Test
+    fun `att ta bort malet gor den inspelade bytesplanen inaktuell`() = runTest {
+        // SET-12: med ett mål räknas ingen plan, så den senast inspelade (körning 1 000) fryser – den får
+        // inte visas när målet tas bort. Att spara målet rör inte markören (ett pågående byte ur planen visas).
+        repository.setSwitchPlanEmptiedAt(1_000)
+        repository.setTargetPortfolio(target)
+        assertEquals(1_000L, repository.switchPlanEmptiedAtEpochMillis.first())
+
+        val beforeClear = System.currentTimeMillis()
+        repository.clearTargetPortfolio()
+
+        assertTrue(repository.switchPlanEmptiedAtEpochMillis.first()!! >= beforeClear)
+    }
+
+    @Test
+    fun `att ta bort ett mal som inte finns ror inte bytesplanen`() = runTest {
+        repository.setSwitchPlanEmptiedAt(1_000)
+
+        repository.clearTargetPortfolio()
+
+        assertEquals(1_000L, repository.switchPlanEmptiedAtEpochMillis.first())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `en ogiltig malportfolj sparas aldrig`() = runTest {
+        repository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("FOND1", 0.5))))
+    }
+
+    @Test
+    fun `ett trasigt sparat varde lases som inget mal i stallet for att krascha`() = runTest {
+        dataStore.edit { it[targetPortfolioKey] = """{"weights":[{"fundId":"FOND1","wei""" }
+        assertNull(repository.targetPortfolio.first())
+
+        dataStore.edit { it[targetPortfolioKey] = "inte json alls" }
+        assertNull(repository.targetPortfolio.first())
+    }
+
+    @Test
+    fun `ett lasbart men ogiltigt sparat varde lases som inget mal`() = runTest {
+        // Summan 0,5 — kalkylatorn får aldrig räkna på ett mål som inte går att spara.
+        dataStore.edit { it[targetPortfolioKey] = """{"weights":[{"fundId":"FOND1","weight":0.5}]}""" }
+
+        assertNull(repository.targetPortfolio.first())
+    }
+
+    @Test
+    fun `ett varde med ett okant falt fran en nyare app lases anda`() = runTest {
+        dataStore.edit {
+            it[targetPortfolioKey] = """{"weights":[{"fundId":"FOND1","weight":1.0,"nytt":true}],"annat":1}"""
+        }
+
+        assertEquals(TargetPortfolio(listOf(TargetWeight("FOND1", 1.0))), repository.targetPortfolio.first())
     }
 
     // --- Kontotyp (SET-4, issue #70) ---
@@ -238,6 +333,7 @@ class PreferencesRepositoryTest {
         assertEquals(ThemeMode.AUTO, repo.themeMode.first())
         assertNull(repo.riskProfile.first())
         assertNull(repo.accountType.first())
+        assertNull(repo.targetPortfolio.first())
         // Och den återställda filen går att skriva till igen.
         repo.setAccountType(AccountType.ISK_KF)
         assertEquals(AccountType.ISK_KF, repo.accountType.first())
@@ -252,6 +348,7 @@ class PreferencesRepositoryTest {
         assertEquals(ThemeMode.AUTO, repo.themeMode.first())
         assertNull(repo.riskProfile.first())
         assertNull(repo.accountType.first())
+        assertNull(repo.targetPortfolio.first())
         assertNull(repo.lastPriceSyncEpochMillis.first())
         assertFalse(repo.notificationsEnabled.first())
         assertEquals(DecisionNoticeLog(), repo.decisionNoticeLog.first())
