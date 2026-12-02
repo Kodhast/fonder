@@ -106,7 +106,9 @@ fun PortfoljContent(
         subtitle = if (state.list is ListUiState.Content) portfoljSubtitle(state) else null,
         // Fondlistan först (steg 3–5 i planen för en nybörjarvänligare app): det man öppnar Innehav för är
         // fonderna. Totalkortet och exponeringen står under listan; totalvärdet syns redan i undertiteln.
+        // Ramen visar footern även i det tomma läget; där finns inget värde att visa.
         footer = {
+            if (state.list !is ListUiState.Content) return@EntityListScreen
             Column(modifier = Modifier.padding(top = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 TotalCard(
                     totalValue = state.totalValue,

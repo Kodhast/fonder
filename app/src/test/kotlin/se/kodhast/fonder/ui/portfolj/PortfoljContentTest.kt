@@ -91,8 +91,9 @@ class PortfoljContentTest {
             }
         }
         // Tusentalsavgränsaren är ett hårt blanksteg i sv-SE; resten av texten räcker för att se värdet.
-        composeRule.onNodeWithText("2 fonder · 1", substring = true).assertExists()
-        composeRule.onNodeWithText("200 kr", substring = true).assertExists()
+        val subtitle = composeRule.onNodeWithText("2 fonder · ", substring = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString()
+        assertEquals("2 fonder · 1 200 kr", subtitle.replace('\u00A0', ' ').replace('\u202F', ' '))
         val fundTop = composeRule.onNodeWithText("Fond B").fetchSemanticsNode().boundsInRoot.top
         val totalTop = composeRule.onNodeWithText("Totalt värde").fetchSemanticsNode().boundsInRoot.top
         assertTrue("fondlistan ska stå före totalkortet", fundTop < totalTop)
