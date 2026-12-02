@@ -41,6 +41,7 @@ import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
+import se.kodhast.fonder.testing.CountingDispatcher
 import se.kodhast.fonder.testing.FailingUntilRetry
 import se.kodhast.fonder.testing.RECENT_PURCHASE_DAYS
 import se.kodhast.fonder.testing.TestDays
@@ -101,7 +102,9 @@ class PortfoljViewModelTest {
     }
     private var metadataByIsin: Map<String, FundMetadata> by fakeFundMetadataRepo::metadataByIsin
 
-    private fun viewModel() = PortfoljViewModel(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler)
+    private val computation = CountingDispatcher(dispatcher)
+
+    private fun viewModel() = PortfoljViewModel(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler, computation)
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
@@ -126,7 +129,7 @@ class PortfoljViewModelTest {
         val failingRepo = object : TransactionRepository by fakeTransactionRepo {
             override fun observeTransactions(): Flow<List<Transaction>> = flow { throw DataError.Database }
         }
-        val vm = PortfoljViewModel(failingRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler)
+        val vm = PortfoljViewModel(failingRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler, computation)
         vm.uiState.test {
             var state = awaitItemSkipping { it.loading }
             assertEquals(DataError.Database, state.error?.cause)
@@ -142,7 +145,7 @@ class PortfoljViewModelTest {
         val flakyRepo = object : TransactionRepository by fakeTransactionRepo {
             override fun observeTransactions(): Flow<List<Transaction>> = source.guard { fakeTransactionRepo.observeTransactions() }
         }
-        val vm = PortfoljViewModel(flakyRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler)
+        val vm = PortfoljViewModel(flakyRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler, computation)
         vm.uiState.test {
             val state = awaitRecoveryAfterRetry(source, { vm.onEvent(PortfoljEvent.Retry) }, { it.loading }, { it.error })
             assertTrue(state.isEmpty)
@@ -422,6 +425,19 @@ class PortfoljViewModelTest {
 
         assertEquals(1, refreshedFundIds.size)
         assertEquals(fond.fundId, refreshedFundIds.first())
+    }
+
+    @Test
+    fun `innehaven raknas pa berakningsdispatchern, inte pa huvudtraden`() = runTest(dispatcher) {
+        holdFundAWorth1200(fakeTransactionRepo, cachedPrices, java.time.LocalDate.now())
+
+        val vm = viewModel()
+        vm.uiState.test {
+            val state = awaitItemSkipping { it.loading }
+            assertFalse(state.isEmpty)
+            assertTrue("innehaven räknades på huvudtråden", computation.dispatches > 0)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     // --- Exponeringskarta (POR-9, issue #66) ---
