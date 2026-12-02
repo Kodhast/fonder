@@ -97,6 +97,8 @@
         <item quantity="one">%1$d fond</item>
         <item quantity="other">%1$d fonder</item>
     </plurals>
+    <!-- Innehavs undertitel med totalvärdet: "6 fonder · 412 860 kr". -->
+    <string name="format_portfolj_subtitle_value">%1$s · %2$s</string>
     <string name="period_partial_data">Delvis osäker — någon fond saknar historik</string>
 
     <!-- Portfölj -->

@@ -72,8 +72,9 @@ fun PortfoljScreen(
 
 /**
  * Tillståndsdriven, testbar del av [PortfoljScreen] — inget ViewModel/Hilt-beroende (issue #14). Fliken står
- * på android-ui:s listram i flikläge (#266 F3): Kodhäst-sidhuvudet med antalet fonder, totalkortet och
- * exponeringskortet överst och innehaven som listgruppen "Fonder", en rad per fond. Laddning, tomt läge med
+ * på android-ui:s listram i flikläge (#266 F3): Kodhäst-sidhuvudet med antalet fonder och totalvärdet, innehaven
+ * först som listgruppen "Fonder", en rad per fond, och totalkortet och exponeringskortet i listans fot (POR-12).
+ * Laddning, tomt läge med
  * vägarna framåt, "Ny transaktion" och "Importera avräkningsnota" (POR-10), och läsfel med "Försök igen"
  * (NFR-6) är ramens. Bakgrundshämtningen syns bara som sidhuvudets prickar (NAV-6).
  */
@@ -103,9 +104,13 @@ fun PortfoljContent(
         modifier = modifier,
         onRetry = onRetry,
         group = { group },
-        subtitle = if (state.list is ListUiState.Content) pluralStringResource(R.plurals.format_portfolj_subtitle, holdings.size, holdings.size) else null,
-        header = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        subtitle = if (state.list is ListUiState.Content) portfoljSubtitle(state) else null,
+        // Fondlistan först (steg 3–5 i planen för en nybörjarvänligare app): det man öppnar Innehav för är
+        // fonderna. Totalkortet och exponeringen står under listan; totalvärdet syns redan i undertiteln.
+        // Ramen visar footern även i det tomma läget; där finns inget värde att visa.
+        footer = {
+            if (state.list !is ListUiState.Content) return@EntityListScreen
+            Column(modifier = Modifier.padding(top = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 TotalCard(
                     totalValue = state.totalValue,
                     totalInvested = state.totalInvested,
@@ -130,6 +135,18 @@ fun PortfoljContent(
             onClick = { onFundClick(holding.fund.fundId) }
         )
     }
+}
+
+/**
+ * Rubrikens undertitel: antalet fonder och, när alla innehav har kurs, det totala värdet – "6 fonder · 412 860 kr" –
+ * så att värdet syns utan att man rullar förbi listan (POR-3). Utan kurs bara antalet: ett värde som bara räknar
+ * några innehav vore fel.
+ */
+@Composable
+private fun portfoljSubtitle(state: PortfoljUiState): String {
+    val count = pluralStringResource(R.plurals.format_portfolj_subtitle, state.holdings.size, state.holdings.size)
+    if (state.totalGainLossFraction == null || state.total.partial) return count
+    return stringResource(R.string.format_portfolj_subtitle_value, count, MoneyFormat.kr(state.totalValue))
 }
 
 /**
