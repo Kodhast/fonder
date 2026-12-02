@@ -2,6 +2,10 @@ package se.kodhast.fonder.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -19,6 +23,7 @@ import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.ui.theme.Copper
 import se.kodhast.fonder.ui.theme.FonderTheme
 import se.kodhast.fonder.ui.theme.Gain
+import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.theme.Spacing
 import se.kodhast.ui.theme.Tone
@@ -57,6 +62,38 @@ class AdviceCardTest {
         composeRule.onNodeWithText("2 råd till i Beslut").performClick()
         assertEquals(1, acted)
         assertEquals(1, more)
+    }
+
+    @Test
+    fun `Varför fäller ut innehållet utan att knappen försvinner (Fonddetalj)`() {
+        var expanded by mutableStateOf(false)
+        var followed = 0
+        composeRule.setContent {
+            FonderTheme {
+                AdviceCard(
+                    label = "Rådet · steg 1 av 2",
+                    labelTone = Tone.Primary,
+                    title = "Byt till Sverige Småbolag B",
+                    body = "Du har för mycket på risknivå 4 jämfört med ditt mål.",
+                    tone = null,
+                    action = AdviceAction("Följ", { followed++ }),
+                    actionVariant = ButtonVariant.Outlined,
+                    detailsLabel = "Varför?",
+                    detailsExpanded = expanded,
+                    onDetailsToggle = { expanded = !expanded },
+                    details = { Text("Bytet flyttar 10 000 kr till nivå 5.") }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Rådet · steg 1 av 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Bytet flyttar", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Varför?").performClick()
+        composeRule.onNodeWithText("Bytet flyttar 10 000 kr till nivå 5.").assertIsDisplayed()
+        composeRule.onNodeWithText("Följ").performClick()
+        assertEquals(1, followed)
+        composeRule.onNodeWithText("Varför?").performClick()
+        composeRule.onNodeWithText("Bytet flyttar", substring = true).assertDoesNotExist()
     }
 
     @Test
