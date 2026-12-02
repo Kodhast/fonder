@@ -242,4 +242,24 @@ class SwitchRowsTest {
         assertTrue(row.watched)
         assertEquals(0, SwitchRows.build(decisions, emptyList(), today).waitingCount)
     }
+
+    @Test
+    fun `oversiktens rad ar det forsta som vantar i listans ordning (HEM-13)`() {
+        // Sålt före planens förslag före billigare alternativ; ett kvitterat förslag väntar inte.
+        val withSold = PendingDecisions(
+            switchPlan = listOf(plan(2, 1), plan(1, 0, followed = true)),
+            cheaperAlternatives = listOf(fee(10)),
+            openWatches = listOf(open(7))
+        )
+        assertEquals("watch-7", SwitchRows.build(withSold, emptyList(), today).firstWaiting?.key)
+
+        val planOnly = withSold.copy(openWatches = emptyList())
+        assertEquals("suggestion-2", SwitchRows.build(planOnly, emptyList(), today).firstWaiting?.key)
+
+        val feeOnly = PendingDecisions(switchPlan = listOf(plan(1, 0, followed = true)), cheaperAlternatives = listOf(fee(10)))
+        assertEquals("suggestion-10", SwitchRows.build(feeOnly, emptyList(), today).firstWaiting?.key)
+
+        val nothing = PendingDecisions(switchPlan = listOf(plan(1, 0, followed = true)))
+        assertNull(SwitchRows.build(nothing, emptyList(), today).firstWaiting)
+    }
 }

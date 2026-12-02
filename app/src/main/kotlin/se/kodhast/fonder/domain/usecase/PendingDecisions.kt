@@ -49,7 +49,7 @@ data class OpenSwitchWatch(
 /**
  * Det som väntar på ett beslut (NAV-9, HEM-13): bytesplanen (HEM-8) och de billigare alternativen
  * (ANA-9), båda utan avstådda förslag (HEM-14), och de öppna pågående bytena (ANA-12). En källa för
- * fliken Beslut, Översiktens "Att besluta"-rad och flikradens kopparmärke, så de tre aldrig kan visa
+ * fliken Beslut, Översiktens råd och flikradens kopparmärke, så de tre aldrig kan visa
  * olika antal.
  */
 data class PendingDecisions(
@@ -81,7 +81,7 @@ data class PendingDecisions(
     /**
      * Listan "Byten" (BYT-4) byggd av [SwitchRows.build] ur fälten ovan och de nyligen stängda
      * bevakningarna — sätts av [PendingDecisionsSource] med [withSwitches]. Antalen nedan läser
-     * den, så Beslut, "Att besluta" och flikmärket aldrig kan visa olika.
+     * den, så Beslut, Översiktens råd och flikmärket aldrig kan visa olika.
      */
     val switches: SwitchRows = SwitchRows(),
     /**
@@ -99,7 +99,7 @@ data class PendingDecisions(
     /** Sålda byten som väntar på köp — se [SwitchRows.soldCount]. */
     val soldCount: Int get() = switches.soldCount
 
-    /** Antalet på Beslut-flikens märke och i "Att besluta": Föreslaget + Avgift + Sålt. */
+    /** Antalet på Beslut-flikens märke och i Översiktens råd: Föreslaget + Avgift + Sålt. */
     val count: Int get() = switches.waitingCount
 
     /** Ingenting väntar på Beslut — listan "Byten" är tom (den hopfällda sektionen kan ha rader). */

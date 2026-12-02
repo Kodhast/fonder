@@ -264,6 +264,7 @@ fun fonderEntries(
             onOpenBackup = openBackup,
             onWatchFund = { backStack.push(FundSearchKey) },
             onImportHoldings = { backStack.push(ImportHoldingsKey) },
+            onOpenSwitchWatch = { watchId -> backStack.push(SwitchWatchKey(watchId)) },
             viewModel = hiltViewModel(tabOwner)
         )
     }
