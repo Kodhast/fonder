@@ -199,7 +199,7 @@ fun TransactionFormContent(
             }
             state.prefillAmountKr?.let { amount ->
                 Text(
-                    stringResource(R.string.format_transaktionsform_prefill_note, MoneyFormat.kr(amount)),
+                    stringResource(R.string.format_transaktionsform_prefill_note, MoneyFormat.krExact(amount)),
                     style = AppTheme.typography.itemSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -278,7 +278,7 @@ private fun NoFunds(title: String, fundLookupFailed: Boolean, onClose: () -> Uni
 private fun followIntroText(intro: FollowIntro): String {
     val amount = intro.amountKr ?: return stringResource(R.string.format_transaktionsform_follow_no_amount, intro.buyFundName)
     return when (val planIndex = intro.planIndex) {
-        null -> stringResource(R.string.format_transaktionsform_follow_cheaper, MoneyFormat.kr(amount), intro.buyFundName)
-        else -> stringResource(R.string.format_transaktionsform_follow_plan, planIndex + 1, MoneyFormat.kr(amount), intro.buyFundName)
+        null -> stringResource(R.string.format_transaktionsform_follow_cheaper, MoneyFormat.krExact(amount), intro.buyFundName)
+        else -> stringResource(R.string.format_transaktionsform_follow_plan, planIndex + 1, MoneyFormat.krExact(amount), intro.buyFundName)
     }
 }
