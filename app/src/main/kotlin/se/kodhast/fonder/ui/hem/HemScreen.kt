@@ -19,7 +19,11 @@ import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.PortfolioFeeCalc
 import se.kodhast.fonder.domain.usecase.PortfolioPerformanceCalc
+import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
+import se.kodhast.fonder.domain.usecase.SwitchRow
 import se.kodhast.fonder.domain.usecase.TaxCalc
+import se.kodhast.fonder.ui.components.AdviceAction
+import se.kodhast.fonder.ui.components.AdviceCard
 import se.kodhast.fonder.ui.components.ApproxTaxRow
 import se.kodhast.fonder.ui.components.PeriodRow
 import se.kodhast.fonder.ui.components.RiskCard
@@ -31,6 +35,7 @@ import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ChartValueAxis
 import se.kodhast.fonder.ui.diagram.FundLineChart
 import se.kodhast.fonder.ui.theme.Copper
+import se.kodhast.fonder.ui.theme.Gain
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
 import se.kodhast.ui.common.DetailUiState
 import se.kodhast.ui.components.AppDivider
@@ -56,6 +61,7 @@ fun HemScreen(
     onOpenBackup: () -> Unit = {},
     onWatchFund: () -> Unit = {},
     onImportHoldings: () -> Unit = {},
+    onOpenSwitchWatch: (Long) -> Unit = {},
     viewModel: HemViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -69,6 +75,7 @@ fun HemScreen(
         onRetry = { viewModel.onEvent(HemEvent.Retry) },
         onWatchFund = onWatchFund,
         onImportHoldings = onImportHoldings,
+        onOpenSwitchWatch = onOpenSwitchWatch,
         modifier = modifier
     )
 }
@@ -89,7 +96,8 @@ fun HemContent(
     onOpenBackup: () -> Unit = {},
     onRetry: () -> Unit = {},
     onWatchFund: () -> Unit = {},
-    onImportHoldings: () -> Unit = {}
+    onImportHoldings: () -> Unit = {},
+    onOpenSwitchWatch: (Long) -> Unit = {}
 ) {
     EntityDetailScreen(
         state = state.portfolio,
@@ -121,9 +129,8 @@ fun HemContent(
             )
             return@EntityDetailScreen
         }
-        // Ordningen enligt mockupen: det som väntar på beslut först, värdet, jämförelsen mot index och
-        // påminnelsen om säkerhetskopia; resten av korten under dem.
-        if (state.decisions.count > 0) DecisionsBanner(decisions = state.decisions, onOpen = onOpenBeslut)
+        // Ordningen enligt mockupen (steg 3): resultatet, det enda rådet och diagrammet överst; resten av
+        // korten under dem i samma ordning som förut.
         TotalCard(
             totalValue = portfolio.totalValue,
             totalInvested = portfolio.totalInvested,
@@ -131,8 +138,15 @@ fun HemContent(
             gainLossFraction = portfolio.totalGainLossFraction,
             total = portfolio.total,
             navEpochDay = portfolio.navEpochDay,
+            resultHeadline = true,
             afterTotalResult = portfolio.iskTax?.let { iskTax -> { IskTaxRow(iskTax) } },
             footer = portfolio.iskTax?.let { iskTax -> { IskTaxExplanation(iskTax) } }
+        )
+        NextAdviceCard(
+            decisions = state.decisions,
+            inLineWithGoal = portfolio.risk?.effect?.direction == SwitchEffectCalc.Direction.IN_LINE,
+            onOpenBeslut = onOpenBeslut,
+            onOpenSwitchWatch = onOpenSwitchWatch
         )
         ReturnChartCard(portfolio = portfolio, fetchingBenchmark = state.benchmarkWorking)
         state.backupReminder?.let { BackupReminderBanner(it, onOpenBackup) }
@@ -456,27 +470,74 @@ private fun BackupReminderBanner(reminder: BackupReminder, onOpenBackup: () -> U
 }
 
 /**
- * "Att besluta" (HEM-13): "N beslut väntar" med "N föreslagna · M sålda, väntar på köp · K billigare alternativ"
- * ur listan Byten ([se.kodhast.fonder.domain.usecase.SwitchRows], BYT-4) under, i kopparens ton, och hela
- * bannern öppnar fliken Beslut. Visas bara när något väntar — samma antal som flikradens märke, ur samma
- * källa. Undertexten nämner bara de slag som finns.
+ * Översiktens råd (HEM-13, mockup steg 3): **ett** – det första som väntar i Besluts lista
+ * ([se.kodhast.fonder.domain.usecase.SwitchRows.firstWaiting]: Sålt, planens förslag, billigare alternativ) –
+ * med en knapp, och "N råd till i Beslut" när fler väntar. Väntar inget: "Gör ingenting", med "ligger rätt
+ * mot ditt mål" bara när riskkortet säger att portföljen ligger i linje med målet (HEM-7).
  */
 @Composable
-private fun DecisionsBanner(decisions: PendingDecisions, onOpen: () -> Unit) {
-    val detail = listOf(
-        R.plurals.format_hem_decisions_suggestions to decisions.switches.proposedCount,
-        R.plurals.format_hem_decisions_sold to decisions.switches.soldCount,
-        R.plurals.format_hem_decisions_cheaper to decisions.switches.feeCount
-    )
-        .filter { (_, count) -> count > 0 }
-        .map { (plural, count) -> pluralStringResource(plural, count, count) }
-        .joinToString(" · ")
-    NoticeBanner(
-        text = pluralStringResource(R.plurals.format_hem_decisions_waiting, decisions.count, decisions.count),
-        icon = UiR.drawable.ic_decisions,
-        onClick = onOpen,
-        tone = Tone.Copper,
-        onClickLabel = stringResource(R.string.hem_decisions_action),
-        detail = detail.ifEmpty { null }
-    )
+private fun NextAdviceCard(
+    decisions: PendingDecisions,
+    inLineWithGoal: Boolean,
+    onOpenBeslut: () -> Unit,
+    onOpenSwitchWatch: (Long) -> Unit
+) {
+    val row = decisions.switches.firstWaiting
+    if (row == null) {
+        AdviceCard(
+            title = stringResource(R.string.hem_advice_calm_title),
+            body = stringResource(if (inLineWithGoal) R.string.hem_advice_calm_in_line else R.string.hem_advice_calm_none),
+            tone = Tone.Gain,
+            icon = UiR.drawable.ic_check
+        )
+        return
+    }
+    val others = decisions.count - 1
+    val more = if (others > 0) AdviceAction(pluralStringResource(R.plurals.format_hem_advice_more, others, others), onOpenBeslut) else null
+    val showAdvice = AdviceAction(stringResource(R.string.hem_advice_show), onOpenBeslut)
+    when (row) {
+        is SwitchRow.Sold -> {
+            val watch = row.watch
+            AdviceCard(
+                label = stringResource(R.string.hem_advice_label),
+                title = watch.proceedsKr?.let { stringResource(R.string.format_hem_advice_sold_title, MoneyFormat.krWhole(it)) }
+                    ?: stringResource(R.string.hem_advice_sold_title),
+                body = if (watch.daysWaiting == 0L) {
+                    stringResource(R.string.format_hem_advice_sold_body_today, watch.sellFundName)
+                } else {
+                    val days = watch.daysWaiting.toInt()
+                    pluralStringResource(R.plurals.format_hem_advice_sold_body, days, days, watch.sellFundName)
+                },
+                tone = Tone.Copper,
+                action = AdviceAction(
+                    label = stringResource(R.string.beslut_open_watch),
+                    onClick = { onOpenSwitchWatch(watch.watchId) },
+                    contentDescription = stringResource(R.string.format_beslut_open_watch_a11y, watch.sellFundName)
+                ),
+                more = more
+            )
+        }
+
+        is SwitchRow.Suggested -> {
+            val suggestion = row.suggestion
+            val cheaper = row.cheaper
+            AdviceCard(
+                label = stringResource(R.string.hem_advice_label),
+                title = stringResource(R.string.format_hem_advice_switch_title, suggestion.sellFundName, suggestion.buyFundName),
+                body = if (cheaper == null) {
+                    suggestion.switchValueKr?.let { stringResource(R.string.format_hem_advice_plan_body, MoneyFormat.kr(it)) }
+                        ?: stringResource(R.string.hem_advice_plan_body)
+                } else {
+                    cheaper.annualSavingsKr?.takeIf { it > 0.0 }?.let { stringResource(R.string.format_hem_advice_fee_body, MoneyFormat.krWhole(it)) }
+                        ?: stringResource(R.string.hem_advice_fee_body)
+                },
+                tone = Tone.Copper,
+                action = showAdvice,
+                more = more
+            )
+        }
+
+        // Avslutade och överhoppade står aldrig bland de väntande.
+        is SwitchRow.Closed, is SwitchRow.Dismissed -> Unit
+    }
 }

@@ -30,6 +30,17 @@ object MoneyFormat {
     }
 
     /**
+     * Beloppet avrundat så som [kr] visar det: till ören under 1 000 kr, till hela kronor därifrån – så att
+     * belopp som ska gå ihop på skärmen (HEM-1: värdet minus det insatta är resultatet) kan räknas på de
+     * visade talen. `kr(displayed(x)) == kr(x)`.
+     */
+    fun displayed(amount: Double): Double {
+        if (!amount.isFinite()) return amount
+        val cents = java.math.BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP)
+        return if (cents.abs() >= WHOLE_KRONOR_FROM) java.math.BigDecimal.valueOf(amount).setScale(0, java.math.RoundingMode.HALF_UP).toDouble() else cents.toDouble()
+    }
+
+    /**
      * Formaterar ett kronbelopp alltid med ören, t.ex. 1234.5 → "1 234,50 kr" — för kurser per andel
      * (NAV, GAV, köpkurs), där kronan inte är upplösningen.
      */
