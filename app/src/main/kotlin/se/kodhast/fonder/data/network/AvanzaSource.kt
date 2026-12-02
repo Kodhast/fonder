@@ -23,4 +23,20 @@ interface AvanzaSource {
      * per sida (källans sidstorlek, går inte att ändra).
      */
     suspend fun fetchFundList(requestBody: String): String
+
+    /**
+     * Avanzas allmänna sök (alla instrumenttyper, bl.a. börshandlade fonder som fondsöket i
+     * [search] inte hittar) på ISIN, namn eller kortkod — rått JSON-svar, tolkas av
+     * [AvanzaEtfParser.parseSearch] (issue #304).
+     */
+    suspend fun searchInstruments(query: String): String
+
+    /** Detaljvyn för en ETF-notering [orderbookId] (bl.a. ISIN, kortkod och valuta) — rått JSON-svar, tolkas av [AvanzaEtfParser.parseDetails]. */
+    suspend fun fetchEtf(orderbookId: String): String
+
+    /**
+     * Fondfakta för en ETF-notering [orderbookId] (`market-etf/{id}/details`: risknivå, kategori,
+     * utgivare, startdatum) — rått JSON-svar, tolkas av [AvanzaEtfParser.parseFundFacts] (issue #304).
+     */
+    suspend fun fetchEtfDetails(orderbookId: String): String
 }

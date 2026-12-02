@@ -27,6 +27,7 @@ import se.kodhast.fonder.di.DefaultDispatcher
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
 import se.kodhast.fonder.domain.model.FundPrice
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.IsinPricePoint
 import se.kodhast.fonder.domain.usecase.CurrencyConverter
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
@@ -128,7 +129,9 @@ interface FundPriceRepository {
      * fuzzy namnmatchning. Används för fonder som saknas i Handelsbankens katalog (TP-9),
      * t.ex. vid import av innehav från andra fondbolag (se KRAVLISTA TP-13/TP-14). Fondens
      * identitet blir ISIN:et självt (`Fund.fundId == isin`) eftersom källan inte har något
-     * Handelsbanken-FundId. Null om ingen källa känner till ISIN:et.
+     * Handelsbanken-FundId. Null om ingen källa känner till ISIN:et. Fondens
+     * [Fund.instrumentType] är källans ([se.kodhast.fonder.domain.model.IsinFundInfo.instrumentType]):
+     * en träff via ETF-sökningen blir en ETF (issue #304).
      */
     suspend fun findFundByIsin(isin: String): Fund?
 
@@ -386,6 +389,8 @@ class HandelsbankenFundPriceRepository @Inject constructor(
         if (fundId != isin) return fundId
         val fund = fundDao.getByFundId(fundId) ?: return null
         fund.fondlistaFundId?.let { return it }
+        // En ETF finns inte i fondlista-katalogen (issue #304) — ett uppslag vore katalog- och sidanrop i onödan.
+        if (fund.instrumentType == InstrumentType.ETF.name) return null
         if (fundId in unresolvableFundIds) return null
 
         val resolved = resolveFondlistaFundId(fund.name, isin)
@@ -396,7 +401,7 @@ class HandelsbankenFundPriceRepository @Inject constructor(
             Log.w(TAG, "Hittade ingen fondlista-motsvarighet för $fundId, använder ISIN-källkedjan")
             return null
         }
-        fundDao.upsert(fund.copy(fondlistaFundId = resolved))
+        fundDao.setFondlistaFundId(fundId, resolved)
         return resolved
     }
 
@@ -529,7 +534,7 @@ class HandelsbankenFundPriceRepository @Inject constructor(
                 .onFailure { e -> Log.w(TAG, "ISIN-uppslag misslyckades för $isin, provar nästa i kedjan", e) }
                 .getOrNull()
             if (info != null) {
-                return Fund(fundId = isin, name = info.name, currency = info.currency, isin = isin)
+                return Fund(fundId = isin, name = info.name, currency = info.currency, isin = isin, instrumentType = info.instrumentType)
             }
         }
         return null

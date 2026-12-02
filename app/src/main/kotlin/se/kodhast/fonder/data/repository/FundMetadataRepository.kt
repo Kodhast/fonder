@@ -4,9 +4,11 @@ import android.util.Log
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import se.kodhast.fonder.data.datastore.PreferencesRepository
+import se.kodhast.fonder.data.network.AvanzaEtfParser
 import se.kodhast.fonder.data.network.AvanzaFundListParser
 import se.kodhast.fonder.data.network.AvanzaFundListRequestBuilder
 import se.kodhast.fonder.data.network.AvanzaSource
@@ -17,6 +19,7 @@ import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.FundScreenSortDirection
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundMetadataFreshness
 import se.kodhast.fonder.domain.usecase.FundNameKey
@@ -46,6 +49,9 @@ interface FundMetadataRepository {
      * TP-13) i stället för att lita på namnmatchning ensam (andelsklassfamiljer, issue #45).
      * Resultatet (träff eller miss) cachas med en egen TTL ([FundMetadataFreshness]) — så
      * samma fond inte slås upp om vid varje anrop.
+     *
+     * En bevakad ETF ([InstrumentType.ETF], issue #304) prövas aldrig: den handlas på börsen, inte
+     * via fondlista-katalogen, och svaret är null (okänt) utan nätanrop.
      */
     suspend fun resolveHandelsbankenAvailability(isin: String): Boolean?
 
@@ -63,6 +69,9 @@ interface FundMetadataRepository {
      * kvalificerade, köpbara alternativ hittades. Köpbarheten verifieras budgeterat (ett
      * fåtal kandidater visas, ett begränsat antal prövas) och kan därför ta flera
      * nätverksanrop — körs asynkront, blockerar aldrig UI.
+     *
+     * Null utan nätanrop för en bevakad ETF ([InstrumentType.ETF], issue #304): jämförelsen kräver
+     * källans avgift och dimension-taggar, som en ETF inte har.
      */
     suspend fun suggestCheaperAlternatives(isin: String, holdingValue: Double): List<FeeComparisonCalc.Alternative>?
 
@@ -71,6 +80,12 @@ interface FundMetadataRepository {
      * (yngre än [FundMetadataFreshness.FEE_TTL_DAYS]) kostar inget nätanrop, en saknad eller
      * inaktuell rad hämtas om. Isin som inte kan slås upp i källans universum saknas i
      * resultatkartan — anroparen ska räkna det innehavet som "okänd avgift", aldrig gissa.
+     *
+     * En bevakad ETF ([InstrumentType.ETF], issue #304) finns inte i fondlistan (`fund-guide/list`)
+     * och slås i stället upp via ETF-sökningen och detaljvyn `market-etf/{id}/details`
+     * ([AvanzaEtfParser.parseFundFacts]): risknivå, kategori och utgivare, men ingen avgift. Raden
+     * cachas med samma TTL som fondernas, så en ETF kostar två anrop per TTL-period. Går
+     * uppslaget inte skrivs ingen rad (en inaktuell rad behålls), och nästa anrop försöker igen.
      */
     suspend fun metadataFor(isins: List<String>): Map<String, FundMetadata>
 
@@ -147,8 +162,18 @@ class AvanzaFundMetadataRepository @Inject constructor(
     private val source: AvanzaSource,
     private val dao: FundMetadataDao,
     private val preferencesRepository: PreferencesRepository,
-    private val fundPriceRepository: FundPriceRepository
+    private val fundPriceRepository: FundPriceRepository,
+    private val transactionRepository: TransactionRepository
 ) : FundMetadataRepository {
+
+    /**
+     * ISIN för de bevakade fonder som är ETF:er (issue #304) — läses ur fonderna vid behov, aldrig
+     * cachat, så en nyss tillagd ETF räknas direkt. Bara bevakade fonder bär en instrumenttyp; ett
+     * okänt ISIN (en kandidat ur fondlistan) är aldrig en ETF här.
+     */
+    private suspend fun etfIsins(): Set<String> = transactionRepository.observeFunds().first()
+        .filter { it.instrumentType == InstrumentType.ETF }
+        .mapNotNullTo(mutableSetOf()) { it.isin }
 
     /**
      * Senast kända `totalNoFunds` för en **obefiltrerad** fråga — baslinjen som avslöjar om
@@ -239,6 +264,9 @@ class AvanzaFundMetadataRepository @Inject constructor(
             return cached.availableAtHandelsbanken
         }
 
+        // En ETF handlas på börsen, inte via fondlista-katalogen: inget att pröva (issue #304).
+        if (isin in etfIsins()) return null
+
         // Null = katalogen gick inte att hämta. Då är svaret okänt, inte "nej": skriv ingen
         // cache, så nästa körning försöker igen i stället för att låsa fast en påhittad miss
         // i AVAILABILITY_TTL_DAYS dygn.
@@ -283,6 +311,8 @@ class AvanzaFundMetadataRepository @Inject constructor(
     }
 
     override suspend fun suggestCheaperAlternatives(isin: String, holdingValue: Double): List<FeeComparisonCalc.Alternative>? {
+        // En ETF saknar källans avgift och taggar — jämförelsen kan aldrig göras (issue #304).
+        if (isin in etfIsins()) return null
         val held = findByIsin(isin) ?: return null
         if (held.totalFee == null) return null
 
@@ -356,16 +386,41 @@ class AvanzaFundMetadataRepository @Inject constructor(
     override suspend fun metadataFor(isins: List<String>): Map<String, FundMetadata> {
         val today = LocalDate.now()
         val result = mutableMapOf<String, FundMetadata>()
+        // Läses först när en rad behöver hämtas — en helt färsk cache rör inte fonderna.
+        var etfIsins: Set<String>? = null
         for (isin in isins.distinct()) {
             val cached = dao.getByIsin(isin)
             val metadata = if (cached != null && !FundMetadataFreshness.isStale(cached.fetchedAtEpochDay, today, FundMetadataFreshness.FEE_TTL_DAYS)) {
                 cached.toDomain()
+            } else if (isin in (etfIsins ?: etfIsins().also { etfIsins = it })) {
+                // Fondlistan har inga ETF:er (verifierat 2026-12-02) — ett anrop dit vore bortkastat.
+                findEtfByIsin(isin) ?: cached?.toDomain()
             } else {
                 findByIsin(isin)
             }
             if (metadata != null) result[isin] = metadata
         }
         return result
+    }
+
+    /**
+     * Fondfakta för ETF:en [isin] ur ETF-sökningen och detaljvyn (issue #304), skriven till cachen
+     * med bevarat härlett tillstånd ([toEntityPreservingDerivedState]). Null — och ingen rad — om
+     * ETF:en saknar notering i kronor, svaret inte går att tolka eller ett anrop felar; aldrig en
+     * krasch. Bara noteringen i kronor används, samma som för kurserna (`AvanzaPriceSource`).
+     */
+    private suspend fun findEtfByIsin(isin: String): FundMetadata? {
+        val facts = try {
+            val listing = (AvanzaEtfParser.selectSekListing(source.searchInstruments(isin)) as? AvanzaEtfParser.EtfLookup.Found)?.listing
+            listing?.let { AvanzaEtfParser.parseFundFacts(source.fetchEtfDetails(it.orderbookId), isin, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Kunde inte hämta ETF-fakta för $isin", e)
+            null
+        } ?: return null
+        dao.upsert(facts.toEntityPreservingDerivedState())
+        return dao.getByIsin(isin)?.toDomain()
     }
 
     override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> {

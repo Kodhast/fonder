@@ -74,6 +74,7 @@ data/
 ├── datastore/    PreferencesRepository (tema, riskprofil #68 m.m.)
 ├── network/      HandelsbankenFondlistaClient + HandelsbankenHtmlParser (kurskälla, #2/#3) ·
 │                 AvanzaClient + AvanzaJsonParser + AvanzaPriceSource (ISIN-baserad historik, #7-uppföljning) ·
+│                 AvanzaEtfParser (börshandlade fonder ur Avanzas allmänna sök, noteringen i kronor, TP-22/#304) ·
 │                 AvanzaFundListParser + AvanzaFundListRequestBuilder (sökbar fondmetadata, #57) ·
 │                 RiksbankFxClient + RiksbankJsonParser (dagsnoterade växelkurser, #43)
 ├── imports/      HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
@@ -83,13 +84,14 @@ data/
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
 │                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (moln, SET-7) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
-│                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14)
-└── room/         AppDatabase (v19) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
+│                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
+│                 EtfSearchRepository (Fondsöks ETF-träffar och deras risknivå, POR-11/#304)
+└── room/         AppDatabase (v23) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
                   SuggestionDismissalEntity) · daos (inkl. FxRateDao, FundMetadataDao, SwitchWatchDao, SuggestionDismissalDao)
 di/               Hilt-moduler (AppModule, StorageModule – Room-filen och DataStore, NetworkModule, RepositoryModule)
 domain/
-├── model/        Fund (fundId, valfritt isin/fondlistaFundId) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
-│                 IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
+├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
+│                 EtfSearchHit (Fondsöks ETF-träff, POR-11) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
 └── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) ·
                   FundAnalysisCalc (nyckeltal + säljsignaler per innehav, #16) ·
                   RealizedGainCalculator (delad anskaffningsmotor, genomsnittsmetoden, realiserat + kvarvarande resultat, #10, #192) ·
@@ -103,6 +105,8 @@ domain/
                   FundScreenFilter + FundMetadataFreshness (fondmetadata-frågor, #57) ·
                   FeeComparisonCalc (billigare alternativ, ANA-9, #59) ·
                   PortfolioFeeCalc (portföljens totala fondavgift + samlade besparingspotential, HEM-5/HEM-6, #60/#61) ·
+                  ManualFee (avgiften användaren anger: tolkning, källans först, årskostnad, POR-11) ·
+                  EtfSearchRule (när Fondsök frågar efter ETF:er: ingen katalogträff, minst 3 tecken, fördröjning, POR-11) ·
                   PortfolioExposureCalc (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) ·
                   RiskProfileCalc (målrisknivå ur enkätsvar, SET-3, #68) ·
                   PortfolioRiskCalc (innehavens värdeviktade risknivå, HEM-7, #68) ·
@@ -252,13 +256,13 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 
 ## Datamodell
 
-**Room** (`data/room/AppDatabase`, version **22**, `exportSchema = true`). Schemafilerna ligger i
-`app/schemas/` och används av migreringstesterna. Migreringarna 1→2 … 21→22 står i
+**Room** (`data/room/AppDatabase`, version **23**, `exportSchema = true`). Schemafilerna ligger i
+`app/schemas/` och används av migreringstesterna. Migreringarna 1→2 … 22→23 står i
 `AppDatabase` och har var sitt `MigrationXYTest` (skill `room-migrations`).
 
 | Entitet | Tabell | Nyckel | I backupen |
 |---|---|---|---|
-| `FundEntity` | `funds` | `fundId` | ja |
+| `FundEntity` | `funds` | `fundId`; fälten `name`, `currency`, `isin`, `fondlistaFundId`, `instrumentType` (`FUND`/`ETF`, `NOT NULL DEFAULT 'FUND'`) och `manualFeePercent` (avgiften angiven av användaren i procent, 0,20 % = 0.2, nullbar), de två sista sedan 22→23 (#304) | ja |
 | `TransactionEntity` | `transactions` | `id` (autoincrement); fälten `fundId`, `type`, `epochDay`, `shares`, `pricePerShare`, `fee`, `dateEstimated` (importens uppskattade köpdatum, IMP-2, sedan 20→21) | ja |
 | `SuggestionRecordEntity` | `suggestion_records` | `id` (autoincrement) | ja |
 | `SuggestionCandidateEntity` | `suggestion_candidates` | främmande nyckel till `suggestion_records` (kaskad), sedan 21→22 | ja, med sitt förslag |

@@ -23,6 +23,7 @@ import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Holding
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionCandidate
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
@@ -522,7 +523,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          * Fyller inkrementellt på den persisterade billigare-alternativ-jämförelsen (ANA-9/HEM-6,
          * issue #61) **och** spelar in de visade alternativen i facit (SET-5, issue #91/#93).
          * Innehav utan ISIN kan aldrig jämföras (samma princip som [PortfolioFeeCalc.compute]s
-         * `unknownFeeCount`) och utelämnas. Ren logik utan `CoroutineWorker`-beroende, samma
+         * `unknownFeeCount`) och utelämnas, liksom ETF:er (issue #304). Ren logik utan `CoroutineWorker`-beroende, samma
          * mönster som [refreshAll].
          *
          * De två passen har **skilda urval**, och det är hela poängen (issue #93):
@@ -550,7 +551,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             /** Körnings-id som grupperar den här skanningens rader — se [SuggestionRecord.batchEpochMillis]. */
             batchEpochMillis: Long = System.currentTimeMillis()
         ) {
-            val funds = transactionRepository.observeFunds().first().filter { it.isin != null }
+            // En ETF kan aldrig jämföras (källans avgift och taggar saknas, issue #304): den tas inte
+            // med, så den varken kostar uppslag eller tar en av körningens MAX_COMPARISONS_PER_RUN platser.
+            val funds = transactionRepository.observeFunds().first().filter { it.isin != null && it.instrumentType != InstrumentType.ETF }
             if (funds.isEmpty()) return
 
             val holdings = PortfolioCalc.computeHoldings(funds, transactionRepository.observeTransactions().first())

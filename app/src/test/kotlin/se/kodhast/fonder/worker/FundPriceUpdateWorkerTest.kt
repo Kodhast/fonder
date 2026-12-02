@@ -35,6 +35,7 @@ import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.FundTag
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
@@ -111,6 +112,7 @@ class FundPriceUpdateWorkerTest {
         override suspend fun upsertFund(fund: Fund) {}
         override suspend fun addTransaction(tx: Transaction): Long = 0
         override suspend fun correctDate(id: Long, epochDay: Long) {}
+        override suspend fun setManualFeePercent(fundId: String, percent: Double?) {}
         override suspend fun deleteTransaction(id: Long) {}
         override suspend fun clearAll() {}
     }
@@ -383,6 +385,24 @@ class FundPriceUpdateWorkerTest {
         FundPriceUpdateWorker.scanComparisons(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, FakeSuggestionRecordRepository())
 
         assertEquals(listOf("SE_MED"), suggestCheaperAlternativesCalls.map { it.first })
+    }
+
+    @Test
+    fun `scanComparisons hoppar over ETF-er och ger platsen till nasta fond`() = runTest {
+        // En ETF kan aldrig jämföras (issue #304). Den är störst här och hade annars tagit en av
+        // körningens två platser — och kostat ett uppslag — vid varje körning.
+        val etf = Fund(fundId = "IE00BMFKG444", name = "Xtrackers NASDAQ 100 UCITS ETF 1C", isin = "IE00BMFKG444", instrumentType = InstrumentType.ETF)
+        val medium = Fund(fundId = "MEDIUM", name = "Medium", isin = "SE_MEDIUM")
+        val small = Fund(fundId = "SMALL", name = "Small", isin = "SE_SMALL")
+        funds.value = listOf(etf, medium, small)
+        transactions.value = listOf(buy(etf.fundId, 1.0, 100.0), buy(medium.fundId, 1.0, 100.0), buy(small.fundId, 1.0, 100.0))
+        cachedPrices[etf.fundId] = FundPrice(fundId = etf.fundId, epochDay = testDay.toEpochDay(), nav = 1000.0)
+        cachedPrices[medium.fundId] = FundPrice(fundId = medium.fundId, epochDay = testDay.toEpochDay(), nav = 100.0)
+        cachedPrices[small.fundId] = FundPrice(fundId = small.fundId, epochDay = testDay.toEpochDay(), nav = 10.0)
+
+        FundPriceUpdateWorker.scanComparisons(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, FakeSuggestionRecordRepository())
+
+        assertEquals(setOf("SE_MEDIUM", "SE_SMALL"), suggestCheaperAlternativesCalls.map { it.first }.toSet())
     }
 
     @Test

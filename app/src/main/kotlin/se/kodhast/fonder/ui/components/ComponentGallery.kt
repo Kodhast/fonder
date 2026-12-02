@@ -84,10 +84,11 @@ private fun CardsAndBadges() = Column(verticalArrangement = Arrangement.spacedBy
         total = PortfolioTotalCalc.Result(netDepositsKr = 365_000.0, totalGainKr = 47_380.5, totalGainFraction = 0.1298, moneyWeightedAnnualReturn = 0.071, partial = false, ageDays = 812),
         navEpochDay = 20_742
     )
-    Label("RiskBadge · ProfitTakeBadge · StatusDot")
+    Label("RiskBadge · EtfBadge · ProfitTakeBadge · StatusDot")
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
         RiskBadge(level = 3)
         RiskBadge(level = 5, toLevel = 4)
+        EtfBadge()
         ProfitTakeBadge(gainFraction = 0.35)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {

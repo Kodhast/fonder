@@ -7,8 +7,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -21,11 +26,13 @@ import org.junit.Test
 import se.kodhast.fonder.R
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
+import se.kodhast.fonder.data.repository.FakeEtfSearchRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
+import se.kodhast.fonder.domain.model.EtfSearchHit
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
 import se.kodhast.fonder.domain.model.FundCompany
@@ -33,7 +40,9 @@ import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.usecase.EtfSearchRule
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundNameKey
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
@@ -92,6 +101,9 @@ class FundSearchViewModelTest {
     private val fakeMetadataRepo = FakeFundMetadataRepository()
     private var cachedRiskByName: Map<String, Int> by fakeMetadataRepo::riskByFundName
 
+    /** Börshandlade fonder hos Avanza (POR-11, issue #304) – inga träffar om inte testet säger annat. */
+    private val fakeEtfRepo = FakeEtfSearchRepository()
+
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -104,7 +116,7 @@ class FundSearchViewModelTest {
         val flakyRepo = object : FakePriceRepo() {
             override suspend fun fetchFundCatalog(): FundCatalog? = if (fail) null else catalog
         }
-        val vm = FundSearchViewModel(flakyRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(flakyRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -128,7 +140,7 @@ class FundSearchViewModelTest {
         val flakyRepo = object : FakePriceRepo() {
             override suspend fun fetchFundCatalog(): FundCatalog? = if (fail) null else catalog
         }
-        val vm = FundSearchViewModel(flakyRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(flakyRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -153,7 +165,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `Handelsbanken ar forvalt bolag och listan kommer fran kallans bolagsfilter`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.selectedCompany == null) state = awaitItem()
@@ -168,7 +180,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `byte av fondbolag hamtar bolagets fonder fran kallan`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.selectedCompany == null) state = awaitItem()
@@ -185,7 +197,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `Alla fondbolag visar hela katalogen utan nytt anrop`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.selectedCompany == null) state = awaitItem()
@@ -207,7 +219,7 @@ class FundSearchViewModelTest {
         val failing = object : FakePriceRepo() {
             override suspend fun fetchFundsForCompany(companyId: String): List<Fund>? = if (companyId == FundCompany.HANDELSBANKEN_ID) super.fetchFundsForCompany(companyId) else null
         }
-        val vm = FundSearchViewModel(failing, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(failing, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.selectedCompany == null) state = awaitItem()
@@ -225,7 +237,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `sok filtrerar inom valt fondbolag pa namn`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.selectedCompany == null) state = awaitItem()
@@ -241,7 +253,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `addFund lagger till fonden med isin fran kallan och markerar den som tillagd`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.selectedCompany == null) state = awaitItem()
@@ -263,7 +275,7 @@ class FundSearchViewModelTest {
         // fond man redan ägde visades utan bock och med "Lägg till" kvar — samma väg som #75:s
         // fynd H (raderat ISIN) gick.
         trackedFunds.value = listOf(handelsbankenFond)
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -276,7 +288,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `en fond som bevakas senare markeras utan att vyn behover skapas om`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -298,7 +310,7 @@ class FundSearchViewModelTest {
         val failingRepo = object : FakePriceRepo() {
             override suspend fun fetchFundCatalog(): FundCatalog? = null
         }
-        val vm = FundSearchViewModel(failingRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(failingRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -316,7 +328,7 @@ class FundSearchViewModelTest {
 
     @Test
     fun `lyckad kataloghamtning markeras inte som fel`() = runTest(dispatcher) {
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
 
         vm.uiState.test {
             var state = awaitItem()
@@ -335,7 +347,7 @@ class FundSearchViewModelTest {
         // och versaler — normaliseringen ska överbrygga just den sortens skillnad.
         cachedRiskByName = mapOf(FundNameKey.of("handelsbanken aktiv 50 a14 nok") to 4)
 
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading || state.riskLevels.isEmpty()) state = awaitItem()
@@ -350,7 +362,7 @@ class FundSearchViewModelTest {
     fun `tom cache ger inga risknivaer alls`() = runTest(dispatcher) {
         cachedRiskByName = emptyMap()
 
-        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo)
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
         vm.uiState.test {
             var state = awaitItem()
             while (state.loading) state = awaitItem()
@@ -358,5 +370,114 @@ class FundSearchViewModelTest {
             assertTrue(state.riskLevels.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+    // --- Börshandlade fonder hos Avanza (POR-11, issue #304) ---
+
+    private val nt100 = EtfSearchHit("9001", "Nordisk Teknik 100 UCITS ETF", "IE0000NT1001", "NT100", "SEK", "Stockholmsbörsen")
+    private val alpin = EtfSearchHit("9002", "Alpin Världsindex UCITS ETF", null, "ALPW", "EUR", "Xetra")
+
+    /** ViewModeln med en prenumerant på tillståndet och katalogen färdighämtad. */
+    private fun TestScope.loadedViewModel(): FundSearchViewModel {
+        val vm = FundSearchViewModel(fakePriceRepo, fakeTransactionRepo, fakeMetadataRepo, fakeEtfRepo)
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test
+    fun `ETF-träff visas med risknivån när katalogen saknar träff`() = runTest(dispatcher) {
+        fakeEtfRepo.hitsByQuery = mapOf("NT100" to listOf(nt100))
+        fakeEtfRepo.riskByOrderbookId = mapOf(nt100.orderbookId to 5)
+        val vm = loadedViewModel()
+
+        vm.onEvent(FundSearchEvent.QueryChange("NT100"))
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertTrue(state.results.isEmpty())
+        assertEquals(listOf(nt100), state.etfHits)
+        assertEquals(5, state.etfRiskLevels[nt100.orderbookId])
+    }
+
+    @Test
+    fun `ETF utan notering i kronor visas utan risknivå`() = runTest(dispatcher) {
+        fakeEtfRepo.hitsByQuery = mapOf("Alpin" to listOf(alpin))
+        fakeEtfRepo.riskByOrderbookId = mapOf(alpin.orderbookId to 4)
+        val vm = loadedViewModel()
+
+        vm.onEvent(FundSearchEvent.QueryChange("Alpin"))
+        advanceUntilIdle()
+
+        assertEquals(listOf(alpin), vm.uiState.value.etfHits)
+        assertTrue("risknivån hämtas bara för en ETF som kan läggas till", vm.uiState.value.etfRiskLevels.isEmpty())
+    }
+
+    @Test
+    fun `ingen ETF-sökning för sökord under gränsen`() = runTest(dispatcher) {
+        val vm = loadedViewModel()
+
+        vm.onEvent(FundSearchEvent.QueryChange("NT"))
+        advanceUntilIdle()
+
+        assertTrue(fakeEtfRepo.searches.isEmpty())
+        assertTrue(vm.uiState.value.etfHits.isEmpty())
+    }
+
+    @Test
+    fun `ETF-sökningen väntar tills skrivandet stannat och söker en gång`() = runTest(dispatcher) {
+        fakeEtfRepo.hitsByQuery = mapOf("NT100" to listOf(nt100))
+        val vm = loadedViewModel()
+
+        listOf("NT1", "NT10", "NT100").forEach { query ->
+            vm.onEvent(FundSearchEvent.QueryChange(query))
+            advanceTimeBy(EtfSearchRule.DEBOUNCE_MILLIS / 2)
+        }
+        runCurrent()
+        assertTrue("ingen sökning före fördröjningen", fakeEtfRepo.searches.isEmpty())
+
+        advanceTimeBy(EtfSearchRule.DEBOUNCE_MILLIS)
+        runCurrent()
+        assertEquals(listOf("NT100"), fakeEtfRepo.searches)
+        assertEquals(listOf(nt100), vm.uiState.value.etfHits)
+    }
+
+    @Test
+    fun `katalogträff ger ingen ETF-sökning och tömmer ETF-kortet`() = runTest(dispatcher) {
+        fakeEtfRepo.hitsByQuery = mapOf("Amerikas" to listOf(nt100))
+        val vm = loadedViewModel()
+        vm.onEvent(FundSearchEvent.QueryChange("Amerikas"))
+        advanceUntilIdle()
+        assertEquals(listOf(nt100), vm.uiState.value.etfHits)
+
+        // "Amerika" finns i katalogen (Handelsbanken Amerika Småbolag Tema).
+        vm.onEvent(FundSearchEvent.QueryChange("Amerika"))
+        advanceUntilIdle()
+
+        assertEquals(listOf("Amerikas"), fakeEtfRepo.searches)
+        assertTrue(vm.uiState.value.etfHits.isEmpty())
+    }
+
+    @Test
+    fun `lägga till en ETF sparar den som ETF med ISIN som fundId och bockar den`() = runTest(dispatcher) {
+        val vm = loadedViewModel()
+
+        vm.onEvent(FundSearchEvent.AddEtf(nt100))
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", currency = "SEK", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)),
+            addedFunds
+        )
+        assertTrue("IE0000NT1001" in vm.uiState.value.addedFundIds)
+    }
+
+    @Test
+    fun `en ETF i annan valuta läggs aldrig till`() = runTest(dispatcher) {
+        val vm = loadedViewModel()
+
+        vm.onEvent(FundSearchEvent.AddEtf(alpin))
+        advanceUntilIdle()
+
+        assertTrue(addedFunds.isEmpty())
     }
 }

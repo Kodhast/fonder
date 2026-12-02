@@ -36,7 +36,7 @@ import se.kodhast.fonder.data.room.entities.TransactionEntity
         SuggestionDismissalEntity::class,
         SuggestionCandidateEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -545,6 +545,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Version 22 → 23 (issue #304): två kolumner i `funds`.
+         *
+         * - `instrumentType` — `NOT NULL DEFAULT 'FUND'`. Ärligt för varje befintlig rad: en ETF gick inte
+         *   att lägga till före den här versionen, så alla sparade fonder är vanliga fonder. Samma default
+         *   står i entiteten (`@ColumnInfo(defaultValue = "FUND")`), så Rooms schemavalidering prövar den.
+         * - `manualFeePercent` — nullbar **utan** default: användaren har inte angett någon avgift för en
+         *   gammal rad, och ett påhittat värde (0) hade sett ut som en känd, avgiftsfri fond.
+         *
+         * Inga befintliga rader eller kolumner rörs.
+         */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `funds` ADD COLUMN `instrumentType` TEXT NOT NULL DEFAULT 'FUND'")
+                db.execSQL("ALTER TABLE `funds` ADD COLUMN `manualFeePercent` REAL")
+            }
+        }
+
         val MIGRATIONS = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -566,7 +584,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_18_19,
             MIGRATION_19_20,
             MIGRATION_20_21,
-            MIGRATION_21_22
+            MIGRATION_21_22,
+            MIGRATION_22_23
         )
     }
 }

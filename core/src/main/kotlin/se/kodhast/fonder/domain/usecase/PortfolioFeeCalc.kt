@@ -23,6 +23,13 @@ import se.kodhast.fonder.domain.model.Holding
  * aldrig som en aktuell rekommendation (samma princip som köpbarhets-TTL:en). Kronbeloppet
  * räknas alltid ur innehavets *aktuella* värde, aldrig ur ett sparat kronbelopp — den sparade
  * `cheapestAlternativeFee` är värdeoberoende (se KRAVLISTA HEM-6), men kronorna är det inte.
+ *
+ * **Angiven avgift (issue #304):** saknar källan avgift (`totalFee` null, t.ex. en ETF) används
+ * [Fund.manualFeePercent] — avgiften användaren angett, i samma enhet som `totalFee`. Källans avgift
+ * går alltid före. Ett sådant innehav räknas in i totalen, märks [HoldingFee.feeIsManual] och räknas
+ * inte i [Result.unknownFeeCount]. Det räknas **inte** som jämförbart ([Result.comparableCount]):
+ * jämförelsen mot billigare alternativ (ANA-9) kräver källans avgift och taggar, så det kan aldrig
+ * bli genomsökt — och "0 av 1 genomsökta" hade sett ut som ett arbete som aldrig blir klart.
  */
 object PortfolioFeeCalc {
 
@@ -32,12 +39,14 @@ object PortfolioFeeCalc {
      * att inget hittades vid jämförelsen ([wasCompared] sant) eller för att innehavet aldrig
      * blivit (färskt) jämfört ([wasCompared] falskt). De två får inte blandas ihop i UI:t —
      * annars ser ett outforskat innehav ut som redan bland de billigaste.
+     * [feeIsManual] sant = avgiften är användarens ([Fund.manualFeePercent]), inte källans — UI märker den.
      */
     data class HoldingFee(
         val fund: Fund,
         val annualFeeKr: Double,
         val annualSavingsKr: Double? = null,
-        val wasCompared: Boolean = false
+        val wasCompared: Boolean = false,
+        val feeIsManual: Boolean = false
     )
 
     data class Result(
@@ -49,7 +58,7 @@ object PortfolioFeeCalc {
         val totalAnnualSavingsKr: Double = 0.0,
         /** Antal innehav med ett färskt jämförelseresultat, av [comparableCount] totalt. */
         val comparedCount: Int = 0,
-        /** Innehav med känd avgift — de enda som någonsin kan bli genomsökta. */
+        /** Innehav med källans avgift — de enda som någonsin kan bli genomsökta (en angiven avgift räknas inte). */
         val comparableCount: Int = 0
     )
 
@@ -64,7 +73,13 @@ object PortfolioFeeCalc {
             val metadata = isin?.let { metadataByIsin[it] }
             val fee = metadata?.totalFee
             if (fee == null) {
-                unknownFeeCount++
+                // Källans avgift går före; finns den inte används användarens (issue #304).
+                val manualFee = holding.fund.manualFeePercent
+                if (manualFee == null) {
+                    unknownFeeCount++
+                } else {
+                    byHolding += HoldingFee(holding.fund, FeeComparisonCalc.annualFeeKr(manualFee, value), feeIsManual = true)
+                }
                 continue
             }
 
@@ -89,7 +104,7 @@ object PortfolioFeeCalc {
             unknownFeeCount = unknownFeeCount,
             totalAnnualSavingsKr = byHolding.sumOf { it.annualSavingsKr ?: 0.0 },
             comparedCount = comparedCount,
-            comparableCount = byHolding.size
+            comparableCount = byHolding.count { !it.feeIsManual }
         )
     }
 }

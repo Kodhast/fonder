@@ -35,6 +35,12 @@ import se.kodhast.fonder.domain.model.Transaction
 data class BackupPayload(
     val formatVersion: Int = FORMAT_VERSION,
     val exportedAtEpochMillis: Long,
+    /**
+     * Bevakade fonder. Sedan issue #304 bär varje fond även `instrumentType` (FUND/ETF) och
+     * `manualFeePercent` (avgiften angiven av användaren, i procent: 0,20 % = 0.2). Båda har default
+     * i [Fund] (FUND respektive null), så en äldre fil läses som vanliga fonder utan angiven avgift —
+     * och en äldre app hoppar över de okända nycklarna, därför ingen ny [FORMAT_VERSION].
+     */
     val funds: List<Fund> = emptyList(),
     val transactions: List<Transaction> = emptyList(),
     /**

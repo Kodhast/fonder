@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.suspendRunCatching
@@ -45,6 +46,7 @@ import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Holding
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
@@ -56,6 +58,7 @@ import se.kodhast.fonder.domain.usecase.DismissedPlanSource
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.InProgressSwitches
+import se.kodhast.fonder.domain.usecase.ManualFee
 import se.kodhast.fonder.domain.usecase.MovingAverageCalc
 import se.kodhast.fonder.domain.usecase.PortfolioCalc
 import se.kodhast.fonder.domain.usecase.RecordTransaction
@@ -98,8 +101,16 @@ data class FundDetail(
     /** Nyckeltal och säljsignaler (issue #16) — null om fonden inte är ett kvarvarande innehav. */
     val analysis: FundAnalysisCalc.Analysis? = null,
     /** Innehavets nuvarande värde (netShares × senaste NAV) — null om okänt/inte ett innehav. Underlag för [FondDetaljUiState.feeComparison]. */
-    val holdingValue: Double? = null
+    val holdingValue: Double? = null,
+    /** Fonden är en börshandlad fond (POR-11, issue #304): "Kurs" i stället för "NAV", inget billigare-alternativ-avsnitt. */
+    val etf: Boolean = false,
+    /** Avgiften användaren angett (`Fund.manualFeePercent`, procentsiffra), null = ingen. */
+    val manualFeePercent: Double? = null
 )
+
+/** Dialogen "Ange avgift" (POR-11): fältets text och om senaste Spara nekades. */
+@Immutable
+data class FeeDialogState(val text: String = "", val invalid: Boolean = false)
 
 @Immutable
 data class FondDetaljUiState(
@@ -151,7 +162,15 @@ data class FondDetaljUiState(
      */
     val switchTax: TaxCalc.SwitchTax? = null,
     /** Kontotypen är depå/AF (SET-4): bytesavsnittet säger att planen bara ges i ISK/KF, aldrig att den "inte föreslår något" (ANA-15). */
-    val depa: Boolean = false
+    val depa: Boolean = false,
+    /**
+     * Avgiftsraden (POR-11, issue #304): okänd eller angiven av användaren när källan saknar avgift.
+     * Null = ingen rad – källan har avgiften ([ManualFee.Status.FromSource] visas aldrig), eller
+     * metadatan är inte uppslagen än, så en fond med känd avgift aldrig blinkar förbi som "okänd".
+     */
+    val feeStatus: ManualFee.Status? = null,
+    /** Dialogen "Ange avgift" är öppen; null = stängd. */
+    val feeDialog: FeeDialogState? = null
 ) {
     val loading: Boolean get() = fund is DetailUiState.Loading
 
@@ -204,6 +223,9 @@ sealed interface FeeComparisonUiState {
     data class Found(val alternatives: ImmutableList<FeeComparisonCalc.Alternative>) : FeeComparisonUiState
 }
 
+/** Metadatan ur [FundMetadataRepository.metadataFor] och vilka ISIN uppslaget gällde – en saknad rad betyder "okänd" först när ISIN:et är uppslaget. */
+private data class MetadataLookup(val byIsin: Map<String, FundMetadata> = emptyMap(), val lookedUp: Set<String> = emptySet())
+
 private data class Snapshot(
     val funds: List<Fund>,
     val transactions: List<Transaction>,
@@ -217,6 +239,8 @@ private data class PlanInput(
     val accountType: AccountType?,
     val batch: List<SuggestionRecord>,
     val metadataByIsin: Map<String, FundMetadata>,
+    /** ISIN:en metadatan slagits upp för (klart, träff eller inte) – se [MetadataLookup]. */
+    val metadataLookedUp: Set<String>,
     /** Hela inspelade historiken — avgiftsbytena kan vara äldre än den senaste körningen (issue #91). */
     val history: List<SuggestionRecord>,
     /** Avståendena (HEM-14) — ett avstått förslag visas inte heller på fondkortet. */
@@ -264,6 +288,18 @@ sealed interface FondDetaljEvent {
 
     /** Kvitterar navigeringen till en nystartad bevakning. */
     data object SwitchWatchOpened : FondDetaljEvent
+
+    /** "Ange avgift"/"Ändra" – öppnar dialogen förifylld med den angivna avgiften (POR-11). */
+    data object FeeDialogOpened : FondDetaljEvent
+
+    /** Dialogens textfält ändras. */
+    data class FeeTextChanged(val text: String) : FondDetaljEvent
+
+    /** Spara i dialogen: tolkas och prövas ([ManualFee.parse]); tomt rensar, orimligt nekas. */
+    data object FeeSaved : FondDetaljEvent
+
+    /** Avbryt eller tryck utanför dialogen. */
+    data object FeeDialogDismissed : FondDetaljEvent
 }
 
 /**
@@ -315,7 +351,10 @@ class FondDetaljViewModel @AssistedInject constructor(
      * inaktuell ISIN, och låg det i flödet blockerades hela fondkortet på nätverket. Slår upp
      * både fondens egen risknivå (UI-10) och bytesplanens ISIN (ANA-10) i **ett** anrop.
      */
-    private val metadata = MutableStateFlow<Map<String, FundMetadata>>(emptyMap())
+    private val metadata = MutableStateFlow(MetadataLookup())
+
+    /** Dialogen "Ange avgift" – se [FondDetaljUiState.feeDialog]. */
+    private val feeDialog = MutableStateFlow<FeeDialogState?>(null)
     private var metadataJob: Job? = null
     private var metadataIsins: List<String>? = null
 
@@ -327,7 +366,7 @@ class FondDetaljViewModel @AssistedInject constructor(
         if (distinct == metadataIsins) return
         metadataIsins = distinct
         metadataJob?.cancel()
-        metadataJob = viewModelScope.launch { metadata.value = fundMetadataRepository.metadataFor(distinct) }
+        metadataJob = viewModelScope.launch { metadata.value = MetadataLookup(fundMetadataRepository.metadataFor(distinct), distinct.toSet()) }
     }
 
     private val fundTransactions: Flow<List<Transaction>> =
@@ -386,7 +425,9 @@ class FondDetaljViewModel @AssistedInject constructor(
                 netInvested = holding?.netInvested,
                 purchaseEpochDays = snapshot.purchaseEpochDays.toImmutableList(),
                 analysis = buildAnalysis(holdings, holding, snapshot.transactions, latestPrices, history),
-                holdingValue = holdingValue
+                holdingValue = holdingValue,
+                etf = fund.instrumentType == InstrumentType.ETF,
+                manualFeePercent = fund.manualFeePercent
             )
             DetailUiState.Content(detail)
         }
@@ -403,8 +444,8 @@ class FondDetaljViewModel @AssistedInject constructor(
         suggestionRecordRepository.observeHistory(),
         // Avståendena och de avstådda planbytenas rader ur samma källa och samma emission som Beslut.
         dismissedPlanSource.observe()
-    ) { accountType, batch, metadataByIsin, history, dismissed ->
-        PlanInput(accountType, batch, metadataByIsin, history, dismissed.dismissals, dismissed.suggestions)
+    ) { accountType, batch, lookup, history, dismissed ->
+        PlanInput(accountType, batch, lookup.byIsin, lookup.lookedUp, history, dismissed.dismissals, dismissed.suggestions)
     }
         .combine(preferencesRepository.switchPlanEmptiedAtEpochMillis) { input, emptiedAt -> input.copy(emptiedAtEpochMillis = emptiedAt) }
 
@@ -461,13 +502,14 @@ class FondDetaljViewModel @AssistedInject constructor(
             watchedSellIsins = watchState.watchedSellIsins.toImmutableSet(),
             startedSwitchWatchId = watchState.startedWatchId,
             switchTax = depaSwitchTax(plan.accountType, state.content),
-            depa = plan.accountType == AccountType.DEPA_AF
+            depa = plan.accountType == AccountType.DEPA_AF,
+            feeStatus = feeStatus(state, plan)
         )
     }.combine(priceRefreshing) { state, refreshing ->
         // Eget led i kedjan i stället för en sjätte gren i combinen ovan: `combine` tar som mest
         // fem flöden med olika typer, och körstatusen ska ändå inte kunna räkna om fondens data.
         state.copy(priceRefreshing = refreshing)
-    }
+    }.combine(feeDialog) { state, dialog -> state.copy(feeDialog = dialog) }
         // Sist i kedjan: ett läsfel i vilken källa som helst (fonden, kurserna, planen,
         // bevakningarna) visas som fel i stället för att krascha fondkortet (NFR-6).
         .catchAsDetailError(AppErrors) { FondDetaljUiState(fund = it) }
@@ -489,6 +531,35 @@ class FondDetaljViewModel @AssistedInject constructor(
             is FondDetaljEvent.SuggestionExpanded -> onSuggestionExpanded(event.isin)
             is FondDetaljEvent.StartSwitchWatch -> startSwitchWatch(event.suggestion)
             FondDetaljEvent.SwitchWatchOpened -> onSwitchWatchOpened()
+            FondDetaljEvent.FeeDialogOpened -> feeDialog.value = FeeDialogState(text = ManualFee.editText(uiState.value.content.manualFeePercent))
+            is FondDetaljEvent.FeeTextChanged -> feeDialog.update { it?.copy(text = event.text, invalid = false) }
+            FondDetaljEvent.FeeSaved -> saveFee()
+            FondDetaljEvent.FeeDialogDismissed -> feeDialog.value = null
+        }
+    }
+
+    /**
+     * Avgiftsraden (POR-11): bara när fonden är läst och dess metadata uppslagen – en fond utan ISIN har
+     * ingen metadata att vänta på. Källans avgift går före; då visas ingen rad.
+     */
+    private fun feeStatus(state: FondDetaljUiState, plan: PlanInput): ManualFee.Status? {
+        val content = state.fund.valueOrNull() ?: return null
+        val isin = content.isin
+        if (isin != null && isin !in plan.metadataLookedUp) return null
+        val status = ManualFee.status(isin?.let { plan.metadataByIsin[it]?.totalFee }, content.manualFeePercent, content.holdingValue)
+        return status.takeUnless { it == ManualFee.Status.FromSource }
+    }
+
+    /** Spara i dialogen: giltigt värde (eller tomt = rensa) skrivs och dialogen stängs; annars står den kvar med fälttexten. */
+    private fun saveFee() {
+        val dialog = feeDialog.value ?: return
+        when (val input = ManualFee.parse(dialog.text)) {
+            ManualFee.Input.Invalid -> feeDialog.value = dialog.copy(invalid = true)
+
+            is ManualFee.Input.Valid -> {
+                feeDialog.value = null
+                viewModelScope.launch { transactionRepository.setManualFeePercent(fundId, input.percent) }
+            }
         }
     }
 
@@ -686,6 +757,8 @@ class FondDetaljViewModel @AssistedInject constructor(
             // Ett läsfel är också avgjort: då finns inget innehav att jämföra (NFR-6).
             val loaded = uiState.first { it.error != null || (!it.loading && (it.content.analysis != null || it.content.netInvested == null)) }.content
             if (loaded.analysis == null) return@launch
+            // En börshandlad fond jämförs inte (POR-11): källan har varken dess avgift eller taggar.
+            if (loaded.etf) return@launch
 
             val isin = loaded.isin
             val holdingValue = loaded.holdingValue
