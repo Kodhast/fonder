@@ -14,13 +14,12 @@ import se.kodhast.fonder.domain.usecase.PortfolioRiskCalc
 import se.kodhast.fonder.domain.usecase.RiskSummary
 import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.ui.components.SectionCard
-import se.kodhast.ui.components.ShareBar
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
 /**
  * Riskkortet (HEM-7, issue #238, mockup C2) — delat av Översikt och Beslut (issue #240, regel 4):
- * en [SectionCard] med läget i en mening, en stapel per risknivå med **målstreck** (android-ui:s [ShareBar] med `target`) och hur
+ * en [SectionCard] med läget i en mening, en stapel per risknivå med **målstreck** ([TargetShareBar]) och hur
  * mycket bytesplanen flyttar. Bara nivåer som finns i målet eller innehavet visas. En nivå med minst
  * 5 procentenheter för mycket ritas i koppar med målstrecket i blått, de andra tvärtom — samma gräns
  * som planen säljer vid.
@@ -56,15 +55,11 @@ fun RiskCard(
             modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xs)
         )
         effect.levels.forEach { level ->
-            val over = level.isOverweight
-            ShareBar(
+            TargetShareBar(
                 label = stringResource(R.string.format_hem_risk_level, level.level),
-                fraction = level.actualFraction.toFloat(),
-                value = MoneyFormat.percent(level.actualFraction),
-                target = level.targetFraction.toFloat(),
-                targetValue = MoneyFormat.percent(level.targetFraction),
-                color = if (over) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                targetColor = if (over) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                fraction = level.actualFraction,
+                target = level.targetFraction,
+                emphasized = level.isOverweight
             )
         }
         val toMove = effect.totalToMoveKr

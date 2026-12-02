@@ -28,8 +28,7 @@ class NewMoneyCalcTest {
 
     private fun allocate(positions: List<Position>, amount: Double) = NewMoneyCalc.allocate(positions, amount) as Allocation
 
-    private fun assertBuys(expected: List<Double>, result: Allocation) =
-        expected.zip(result.buys.map { it.buyKr }).forEach { (e, a) -> assertEquals(e, a, eps) }
+    private fun assertBuys(expected: List<Double>, result: Allocation) = expected.zip(result.buys.map { it.buyKr }).forEach { (e, a) -> assertEquals(e, a, eps) }
 
     @Test
     fun `kontrollexempel - fyll underifran, ETF i hela andelar och resten till storsta underskottet`() {

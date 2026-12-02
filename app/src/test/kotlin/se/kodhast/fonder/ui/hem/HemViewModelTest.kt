@@ -83,6 +83,7 @@ import se.kodhast.fonder.testing.holdRecentWithLongHistory
 import se.kodhast.fonder.testing.price
 import se.kodhast.fonder.testing.quoteOnly
 import se.kodhast.fonder.testing.testFundMetadata
+import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.fonder.worker.BackgroundWork
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
 
@@ -142,7 +143,8 @@ class HemViewModelTest {
                 fakeFundPriceRepo,
                 fakeFundMetadataRepo,
                 DismissedPlanSource(fakeSuggestionRecordRepo, dismissals, preferencesRepository, fakeFundMetadataRepo),
-                InProgressSwitches(fakeSwitchWatchRepo, fakeSuggestionRecordRepo, preferencesRepository)
+                InProgressSwitches(fakeSwitchWatchRepo, fakeSuggestionRecordRepo, preferencesRepository),
+                testTargetPortfolioSource(preferencesRepository, transactionRepo, fakeFundPriceRepo)
             )
         },
         fakeScheduler,

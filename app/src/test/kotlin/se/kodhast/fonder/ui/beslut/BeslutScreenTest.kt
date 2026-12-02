@@ -42,6 +42,8 @@ import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchRow
+import se.kodhast.fonder.domain.usecase.TargetAdvice
+import se.kodhast.fonder.domain.usecase.TargetDeviation
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.ui.components.FundFacts
 import se.kodhast.fonder.ui.theme.FonderTheme
@@ -520,5 +522,74 @@ class BeslutScreenTest {
     @Test
     fun `skärmdump med infokortet`() = composeRule.captureLightAndDark("BeslutScreen_info", screen = true) {
         BeslutContent(state = full.copy(info = planInfo))
+    }
+
+    /** Mockupens råd mot målportföljen (SET-11): 10 580 kr över, 2 090 och 8 490 kr under. */
+    private val advice = TargetAdvice(
+        nextFundName = "Tillväxtmarknader Index",
+        nextUnderKr = 8_490.0,
+        deviations = listOf(
+            TargetDeviation("Nordisk Global Index", 10_580.0),
+            TargetDeviation("Nordisk Teknik 100 UCITS ETF", -2_090.0),
+            TargetDeviation("Tillväxtmarknader Index", -8_490.0)
+        )
+    )
+
+    /** Med ett mål: inga förslag, ett sålt byte står kvar, facit och riskprofil som i [full]. */
+    private val withTarget: BeslutUiState = BeslutUiState(
+        riskProfile = balanced,
+        accountType = AccountType.ISK_KF,
+        followedCount = 7,
+        followedExcessKr = 4_210.0
+    ).withDecisions(
+        PendingDecisions(
+            openWatches = full.decisions.openWatches,
+            targetAdvice = advice
+        ).withSwitches(emptyList(), today)
+    )
+
+    @Test
+    fun `med en malportfolj visas radet mot malet i stallet for riskkortet och bytesforslagen`() {
+        var newMoney = 0
+        var target = 0
+        composeRule.setContent {
+            FonderTheme { BeslutContent(state = withTarget, onOpenNewMoney = { newMoney++ }, onOpenTargetPortfolio = { target++ }) }
+        }
+
+        composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertIsDisplayed()
+        composeRule.onNodeWithText("Den ligger längst under målet. Du behöver inte sälja något.").assertIsDisplayed()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den kommer de tillbaka.").assertExists()
+        composeRule.onNodeWithText("Ändra mål").assertDoesNotExist()
+        composeRule.onNodeWithText("Inga byten att besluta om").assertDoesNotExist()
+        // Det sålda bytet står kvar.
+        composeRule.onNodeWithText("Tillväxtmarknad Bred", substring = true).performScrollTo().assertExists()
+
+        composeRule.onNodeWithText("Räkna på nya pengar").performScrollTo().performClick()
+        composeRule.onNodeWithText("Visa målportföljen").performScrollTo().performClick()
+        assertEquals(1, newMoney)
+        assertEquals(1, target)
+    }
+
+    @Test
+    fun `med en malportfolj finns ingen omrakning av bytesplanen`() {
+        composeRule.setContent { FonderTheme { BeslutContent(state = withTarget) } }
+
+        assertEquals(false, withTarget.canRecomputeSwitchPlan)
+        composeRule.onNodeWithTag(ENTITY_REFRESH_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun `ligger portfoljen pa malet sags det`() {
+        val onTarget = withTarget.withDecisions(withTarget.decisions.copy(targetAdvice = TargetAdvice(deviations = listOf(TargetDeviation("Nordisk Global Index", 0.2)))))
+        composeRule.setContent { FonderTheme { BeslutContent(state = onTarget) } }
+
+        composeRule.onNodeWithText("Portföljen ligger på målet.").assertIsDisplayed()
+        composeRule.onNodeWithText("På målet", useUnmergedTree = true).assertExists()
+    }
+
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    @Test
+    fun `skärmdump med målportfölj`() = composeRule.captureLightAndDark("BeslutScreen_target") {
+        BeslutContent(state = withTarget)
     }
 }

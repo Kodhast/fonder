@@ -1,11 +1,13 @@
 package se.kodhast.fonder.domain.usecase
 
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,12 +17,16 @@ import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
+import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.testPreferencesRepository
+import se.kodhast.fonder.testing.testTargetPortfolioSource
 
 /**
  * HEM-14 genom den delade källan: Beslut, flikmärket (NAV-9) och "Att besluta" (HEM-13) läser alla
@@ -72,11 +78,13 @@ class PendingDecisionsSourceTest {
     /** Läser källan när [until] är uppfyllt — som standard när planen (synlig eller avstådd) har kommit fram. */
     private suspend fun TestScope.decisions(
         emptiedAt: Long? = null,
+        target: TargetPortfolio? = null,
         until: (PendingDecisions) -> Boolean = { it.switchPlan.size + it.dismissedSuggestions.size == 2 }
     ): PendingDecisions {
         val preferences = testPreferencesRepository(dispatcher, tempFolder, "pending_${System.nanoTime()}")
         preferences.setAccountType(AccountType.ISK_KF)
         emptiedAt?.let { preferences.setSwitchPlanEmptiedAt(it) }
+        target?.let { preferences.setTargetPortfolio(it) }
         val source = PendingDecisionsSource(
             preferences,
             records,
@@ -84,9 +92,43 @@ class PendingDecisionsSourceTest {
             FakeCachedPriceRepository(),
             metadata,
             DismissedPlanSource(records, dismissals, preferences, metadata),
-            InProgressSwitches(watches, records, preferences)
+            InProgressSwitches(watches, records, preferences),
+            testTargetPortfolioSource(
+                preferences,
+                FakeTransactionRepository(MutableStateFlow(TestTargetPortfolio.funds), MutableStateFlow(TestTargetPortfolio.transactions())),
+                FakeCachedPriceRepository(MutableStateFlow(TestTargetPortfolio.prices()))
+            )
         )
         return source.observe().first(until)
+    }
+
+    @Test
+    fun `utan malportfolj finns inget rad mot malet`() = runTest(dispatcher) {
+        records.records.value = listOf(record(1, 0), record(2, 1))
+
+        assertNull(decisions().targetAdvice)
+    }
+
+    @Test
+    fun `med en malportfolj toms forslagen och radet raknas inte men en oppen bevakning star kvar`() = runTest(dispatcher) {
+        // SET-11, NAV-9 (fråga 1 = a): planen, ett billigare alternativ och ett avstått byte – och ett sålt byte.
+        records.records.value = listOf(record(1, 0), record(2, 1), feeRecord(3))
+        dismissals.dismiss("SE_SALJ_2", "SE_KOP_2", SuggestionKind.RISK_PLAN, LocalDate.now())
+        watches.start(
+            SwitchWatch(sellIsin = "SE_SALJ_1", sellFundName = "Såld", soldAtEpochDay = LocalDate.now().toEpochDay(), sellTransactionId = 5, sourceRecordId = 1)
+        )
+
+        val decisions = decisions(target = TestTargetPortfolio.target) { it.targetAdvice != null && it.openWatches.isNotEmpty() }
+
+        assertTrue(decisions.switchPlan.isEmpty())
+        assertTrue(decisions.dismissedSuggestions.isEmpty())
+        assertTrue(decisions.cheaperAlternatives.isEmpty())
+        assertTrue(decisions.dismissedCheaperAlternatives.isEmpty())
+        assertEquals(listOf(SwitchRowState.SOLD), decisions.switches.active.map { it.state })
+        assertTrue(decisions.switches.closed.none { it.state == SwitchRowState.DISMISSED })
+        // Bara det sålda bytet väntar – rådet mot målet är inget beslut och syns inte i märket.
+        assertEquals(1, decisions.count)
+        assertEquals("Tillväxtmarknader Index", decisions.targetAdvice!!.nextFundName)
     }
 
     @Test

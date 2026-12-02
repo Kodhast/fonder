@@ -48,7 +48,9 @@ object NewMoneyCalc {
     sealed interface StatusResult
 
     /** Någon fond i målet saknar kurs – inget räknas, i stället för att räkna den som noll. */
-    data class MissingPrice(val fundIds: List<String>) : AllocationResult, StatusResult
+    data class MissingPrice(val fundIds: List<String>) :
+        AllocationResult,
+        StatusResult
 
     /**
      * Fördelningen av [amountKr] (beloppet avrundat till ören; 0 när det var 0 eller negativt).

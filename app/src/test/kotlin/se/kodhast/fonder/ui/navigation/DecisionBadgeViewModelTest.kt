@@ -28,6 +28,7 @@ import se.kodhast.fonder.domain.usecase.DismissedPlanSource
 import se.kodhast.fonder.domain.usecase.InProgressSwitches
 import se.kodhast.fonder.domain.usecase.PendingDecisionsSource
 import se.kodhast.fonder.testing.testPreferencesRepository
+import se.kodhast.fonder.testing.testTargetPortfolioSource
 
 /** Kopparmärket på Beslut (NAV-9) följer den delade källans antal — samma tal som fliken och "Att besluta". */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,7 +57,8 @@ class DecisionBadgeViewModelTest {
             FakeCachedPriceRepository(),
             metadata,
             DismissedPlanSource(records, dismissals, preferences, metadata),
-            InProgressSwitches(switchWatchRepo, records, preferences)
+            InProgressSwitches(switchWatchRepo, records, preferences),
+            testTargetPortfolioSource(preferences)
         )
         return DecisionBadgeViewModel(source)
     }

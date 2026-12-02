@@ -24,6 +24,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.testing.testPreferencesRepository
+import se.kodhast.fonder.testing.testTargetPortfolioSource
 
 /**
  * Bytesväljarens förval (BYT-2, issue #144): få, deterministiska regler — allt annat är en fråga
@@ -281,7 +282,8 @@ class SwitchTransitionsTest {
                 FakeCachedPriceRepository(),
                 metadata,
                 DismissedPlanSource(records, FakeSuggestionDismissalRepository(), preferences, metadata),
-                InProgressSwitches(watches, records, preferences)
+                InProgressSwitches(watches, records, preferences),
+                testTargetPortfolioSource(preferences)
             ),
             watches,
             records

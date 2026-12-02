@@ -31,7 +31,8 @@ fun testPendingDecisionsSource(
     priceRepo,
     metadataRepo,
     DismissedPlanSource(suggestionRepo, dismissalRepo, preferences, metadataRepo),
-    InProgressSwitches(switchWatchRepo, suggestionRepo, preferences)
+    InProgressSwitches(switchWatchRepo, suggestionRepo, preferences),
+    testTargetPortfolioSource(preferences, priceRepo = priceRepo)
 )
 
 /** Bytesväljarens indata (BYT-2) ur samma fakes — formulärets och PDF-importens tester. */
