@@ -17,6 +17,7 @@ import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +42,7 @@ import se.kodhast.fonder.data.repository.SwitchWatchRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.data.repository.analysisHistory
 import se.kodhast.fonder.data.repository.isPriceStale
+import se.kodhast.fonder.di.DefaultDispatcher
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundMetadata
@@ -297,7 +300,9 @@ class FondDetaljViewModel @AssistedInject constructor(
     switchWatchRepository: SwitchWatchRepository,
     private val recordTransaction: RecordTransaction,
     dismissedPlanSource: DismissedPlanSource,
-    inProgressSwitches: InProgressSwitches
+    inProgressSwitches: InProgressSwitches,
+    /** Fondens beräkningar, utanför huvudtråden – se [baseUiState]. Testdispatchern i testerna. */
+    @param:DefaultDispatcher private val computation: CoroutineDispatcher
 ) : ViewModel() {
 
     /** Se [FondDetaljUiState.startedSwitchWatchId] — engångshändelse, inte ett bestående tillstånd. */
@@ -391,6 +396,10 @@ class FondDetaljViewModel @AssistedInject constructor(
             DetailUiState.Content(detail)
         }
         .map { FondDetaljUiState(fund = it) }
+        // Glidande medel och analys på flera års kurser tar märkbar tid på en telefon (issue #314):
+        // hela grenen räknas utanför huvudtråden. Den har inga sidoeffekter, till skillnad från
+        // combinen i [uiState], som slår upp metadatan och därför stannar på huvudtråden.
+        .flowOn(computation)
 
     /** Bytesplanens råmaterial: kontotyp (SET-4-gaten), senast inspelade batch och metadatan de slås upp mot. */
     private val planInput: Flow<PlanInput> = combine(

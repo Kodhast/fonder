@@ -13,6 +13,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
@@ -33,6 +35,7 @@ import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.data.repository.analysisHistory
 import se.kodhast.fonder.data.repository.isPriceStale
 import se.kodhast.fonder.data.repository.refreshFund
+import se.kodhast.fonder.di.DefaultDispatcher
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.Transaction
@@ -123,7 +126,9 @@ class PortfoljViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
-    private val fundPriceRefreshScheduler: FundPriceRefreshScheduler
+    private val fundPriceRefreshScheduler: FundPriceRefreshScheduler,
+    /** Innehavens beräkningar, utanför huvudtråden – se [buildState]. Testdispatchern i testerna. */
+    @param:DefaultDispatcher private val computation: CoroutineDispatcher
 ) : ViewModel() {
 
     /** Läsfelets "Försök igen" (NFR-6) – se [retry]. */
@@ -203,34 +208,9 @@ class PortfoljViewModel @Inject constructor(
             val fundIds = holdings.map { it.fund.fundId }
             combine(fundPriceRepository.observeLatestPrices(fundIds), metadata) { prices, metadataByIsin ->
                 val enriched = PortfolioCalc.withCurrentValue(holdings, prices)
-                val navEpochDay = PortfolioCalc.oldestKnownNavEpochDay(enriched)
-                val today = LocalDate.now()
-                val transactionsByFundId = transactions.groupBy { it.fundId }
-                val performance = enriched.associate { holding ->
-                    val history = fundPriceRepository.priceHistory(
-                        fundId = holding.fund.fundId,
-                        fromEpochDay = today.minusDays(PortfolioPerformanceCalc.HISTORY_LOOKBACK_DAYS).toEpochDay(),
-                        toEpochDay = today.toEpochDay()
-                    )
-                    holding.fund.fundId to PortfolioPerformanceCalc.holdingPerformance(holding, transactionsByFundId[holding.fund.fundId].orEmpty(), today, history)
-                }
+                // Sidoeffekten stannar på huvudtråden: den läser och skriver ViewModel:ens egna fält.
                 refreshMetadata(enriched.mapNotNull { it.fund.isin })
-                PortfoljUiState(
-                    list = enriched.toListUiState(),
-                    totalInvested = PortfolioCalc.totalInvested(enriched),
-                    totalValue = PortfolioCalc.totalValue(enriched),
-                    totalGainLoss = PortfolioCalc.totalGainLoss(enriched),
-                    totalGainLossFraction = PortfolioCalc.totalGainLossFraction(enriched),
-                    total = PortfolioTotalCalc.compute(transactions, enriched, navEpochDay),
-                    performance = performance.toImmutableMap(),
-                    navEpochDay = navEpochDay,
-                    analysis = buildAnalysis(enriched, transactions, today).toImmutableMap(),
-                    exposure = PortfolioExposureCalc.compute(enriched, metadataByIsin),
-                    riskLevels = enriched.mapNotNull { holding ->
-                        val risk = holding.fund.isin?.let { metadataByIsin[it]?.risk } ?: return@mapNotNull null
-                        holding.fund.fundId to risk
-                    }.toMap().toImmutableMap()
-                )
+                withContext(computation) { buildState(enriched, transactions, metadataByIsin) }
             }
         }.catchAsListError(AppErrors) { PortfoljUiState(list = it) }.restartOn(retrySignal).combine(workState) { state, work ->
             // Eget flöde, inte en gren i combinen ovan: körstatusen kommer från WorkManager och
@@ -246,6 +226,45 @@ class PortfoljViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = PortfoljUiState()
         )
+
+    /**
+     * Innehavens tillstånd ur kurser och metadata: cacheläsningar och analysen av varje fond på
+     * flera års kurser, som på en telefon tar märkbar tid (mätt i issue #314). Körs därför på
+     * [computation], aldrig på huvudtråden – samma gräns som [se.kodhast.fonder.ui.hem.HemViewModel].
+     */
+    private suspend fun buildState(
+        enriched: List<Holding>,
+        transactions: List<Transaction>,
+        metadataByIsin: Map<String, FundMetadata>
+    ): PortfoljUiState {
+        val navEpochDay = PortfolioCalc.oldestKnownNavEpochDay(enriched)
+        val today = LocalDate.now()
+        val transactionsByFundId = transactions.groupBy { it.fundId }
+        val performance = enriched.associate { holding ->
+            val history = fundPriceRepository.priceHistory(
+                fundId = holding.fund.fundId,
+                fromEpochDay = today.minusDays(PortfolioPerformanceCalc.HISTORY_LOOKBACK_DAYS).toEpochDay(),
+                toEpochDay = today.toEpochDay()
+            )
+            holding.fund.fundId to PortfolioPerformanceCalc.holdingPerformance(holding, transactionsByFundId[holding.fund.fundId].orEmpty(), today, history)
+        }
+        return PortfoljUiState(
+            list = enriched.toListUiState(),
+            totalInvested = PortfolioCalc.totalInvested(enriched),
+            totalValue = PortfolioCalc.totalValue(enriched),
+            totalGainLoss = PortfolioCalc.totalGainLoss(enriched),
+            totalGainLossFraction = PortfolioCalc.totalGainLossFraction(enriched),
+            total = PortfolioTotalCalc.compute(transactions, enriched, navEpochDay),
+            performance = performance.toImmutableMap(),
+            navEpochDay = navEpochDay,
+            analysis = buildAnalysis(enriched, transactions, today).toImmutableMap(),
+            exposure = PortfolioExposureCalc.compute(enriched, metadataByIsin),
+            riskLevels = enriched.mapNotNull { holding ->
+                val risk = holding.fund.isin?.let { metadataByIsin[it]?.risk } ?: return@mapNotNull null
+                holding.fund.fundId to risk
+            }.toMap().toImmutableMap()
+        )
+    }
 
     /**
      * Analyserar varje innehav (ANA-3/ANA-8, POR-8, issue #26) — samma princip som
