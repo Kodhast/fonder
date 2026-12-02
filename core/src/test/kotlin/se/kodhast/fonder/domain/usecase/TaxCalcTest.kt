@@ -46,6 +46,16 @@ class TaxCalcTest {
     }
 
     @Test
+    fun `iskTax 2027 anvander statslaneranta 2,88 procent`() {
+        // Riksgälden 2026-11-26: statslåneräntan 30/11 2026 = 2,88 % → schablonränta 3,88 %, effektivt 1,164 %
+        // python tools/fondmatte/fondmatte.py isk 2027 480000 495000 510000 515000 --precise → 2328.0
+        val tax = TaxCalc.iskTax(2027, listOf(480_000.0, 495_000.0, 510_000.0, 515_000.0), 0.0)!!
+        assertEquals(2328.0, tax.tax, 1e-9)
+        assertEquals(0.0388, tax.parameters.standardRate, 1e-12)
+        assertEquals(300_000.0, tax.parameters.taxFreeAmount, 0.0)
+    }
+
+    @Test
     fun `iskTax under skattefri niva ger noll men visar underlaget`() {
         // python tools/fondmatte/fondmatte.py isk 2026 100000 100000 100000 100000 --precise → 0.0
         val tax = TaxCalc.iskTax(2026, List(4) { 100_000.0 }, 0.0)!!
@@ -55,7 +65,7 @@ class TaxCalcTest {
 
     @Test
     fun `iskTax for ar utan parametrar ger null`() {
-        assertNull(TaxCalc.iskTax(2027, List(4) { 500_000.0 }, 0.0))
+        assertNull(TaxCalc.iskTax(2028, List(4) { 500_000.0 }, 0.0))
         assertNull(TaxCalc.iskTaxForYear(2024, LocalDate.of(2024, 6, 1), emptyList(), emptyMap()))
     }
 

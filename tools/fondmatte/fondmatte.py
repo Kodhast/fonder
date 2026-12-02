@@ -41,6 +41,7 @@ EPSILON = 1e-9
 ISK_PARAMETERS = {
     2025: {"government_bond_rate": 0.0196, "tax_free_amount": 150_000},
     2026: {"government_bond_rate": 0.0255, "tax_free_amount": 300_000},
+    2027: {"government_bond_rate": 0.0288, "tax_free_amount": 300_000},
 }
 ISK_RATE_FLOOR = 0.0125
 CAPITAL_INCOME_TAX = 0.30

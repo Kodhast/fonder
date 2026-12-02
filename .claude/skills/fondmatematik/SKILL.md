@@ -76,6 +76,7 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
   |---|---|---|---|---|
   | 2025 | 1,96 % | 2,96 % | 0,888 % | 150 000 kr |
   | 2026 | 2,55 % | 3,55 % | 1,065 % | 300 000 kr |
+  | 2027 | 2,88 % | 3,88 % | 1,164 % | 300 000 kr |
 
   Nytt år läggs till på **tre** ställen i samma ändring: här, i `ISK_PARAMETERS` i
   `tools/fondmatte/fondmatte.py` och i `TaxCalc.ISK_PARAMETERS` (`:core`, appens enda ställe).
