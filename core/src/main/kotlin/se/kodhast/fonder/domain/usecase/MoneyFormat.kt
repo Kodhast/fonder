@@ -10,11 +10,36 @@ object MoneyFormat {
 
     private val locale = Locale("sv", "SE")
 
-    /** Formaterar ett kronbelopp, t.ex. 1234.5 → "1 234,50 kr". */
-    fun kr(amount: Double): String = String.format(locale, "%,.2f kr", amount)
+    /**
+     * Formaterar ett kronbelopp för visning: med ören under 1 000 kr, i hela kronor från 1 000 kr, t.ex.
+     * 834.5 → "834,50 kr", 1234.5 → "1 235 kr", -2140.0 → "-2 140 kr". Mats beslut 2026-12-02 (plan för
+     * nybörjarvänligare app, beslut 4): ören på stora belopp är brus. Gränsen gäller beloppet avrundat till
+     * ören, så 999,996 kr blir "1 000 kr" och aldrig "1 000,00 kr". Kurser per andel visar
+     * alltid ören, se [krExact].
+     */
+    fun kr(amount: Double): String {
+        if (!amount.isFinite()) return krExact(amount)
+        val exact = java.math.BigDecimal.valueOf(amount)
+        val cents = exact.setScale(2, java.math.RoundingMode.HALF_UP)
+        // Örenavrundningen avgör bara gränsen; kronorna avrundas från det exakta beloppet, så 1 234,495 blir 1 234 kr.
+        return if (cents.abs() >= WHOLE_KRONOR_FROM) {
+            String.format(locale, "%,.0f kr", exact.setScale(0, java.math.RoundingMode.HALF_UP))
+        } else {
+            String.format(locale, "%,.2f kr", cents)
+        }
+    }
 
     /**
-     * Formaterar ett kronbelopp med tecken, t.ex. 2140.0 → "+2 140,00 kr", -50.0 → "−50,00 kr"
+     * Formaterar ett kronbelopp alltid med ören, t.ex. 1234.5 → "1 234,50 kr" — för kurser per andel
+     * (NAV, GAV, köpkurs), där kronan inte är upplösningen.
+     */
+    fun krExact(amount: Double): String = String.format(locale, "%,.2f kr", amount)
+
+    /** Från och med det här beloppet (avrundat till ören) visar [kr] hela kronor. */
+    private val WHOLE_KRONOR_FROM = java.math.BigDecimal(1000)
+
+    /**
+     * Formaterar ett kronbelopp med tecken, t.ex. 2140.0 → "+2 140 kr", -50.0 → "−50,00 kr" (ören som i [kr])
      * (äkta minustecken) — för in- och utflöden och realiserat resultat i Händelser (TRX-1, SLD-1).
      */
     fun krSigned(amount: Double): String {

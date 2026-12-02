@@ -694,7 +694,7 @@ internal fun AnalysisSection(analysis: FundAnalysisCalc.Analysis, modifier: Modi
                 PeriodRow(
                     label = stringResource(
                         R.string.format_analys_gav_label,
-                        MoneyFormat.kr(analysis.keyFigures.gavPerShare)
+                        MoneyFormat.krExact(analysis.keyFigures.gavPerShare)
                     ),
                     amount = null,
                     fraction = analysis.keyFigures.gavFraction,
