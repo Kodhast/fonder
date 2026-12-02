@@ -185,12 +185,12 @@ class TransactionFormScreenTest {
 
         composeRule.onAllNodesWithText("Säljet").assertCountEquals(1)
         composeRule.onNodeWithText(
-            "Byte 2 i bytesplanen: sälj för ${MoneyFormat.krExact(12_500.0)} och köp Spiltan Räntefond Sverige när likviden landat. " +
+            "Byte 2 i bytesplanen: sälj för ${MoneyFormat.kr(12_500.0)} och köp Spiltan Räntefond Sverige när likviden landat. " +
                 "Gör säljet i banken först och registrera det här."
         ).assertIsDisplayed()
         composeRule.onNode(hasContentDescription("Fond, SEB Sverige Småbolag")).assertIsNotEnabled()
         composeRule.onNode(hasContentDescription("Typ, Sälj")).assertIsNotEnabled()
-        composeRule.onNodeWithText("Förifyllt ur beloppet ${MoneyFormat.krExact(12_500.0)} och senaste kursen. Ändra till det banken bokförde.").assertIsDisplayed()
+        composeRule.onNodeWithText("Förifyllt ur beloppet ${MoneyFormat.kr(12_500.0)} och senaste kursen. Ändra till det banken bokförde.").assertIsDisplayed()
         // Fältets namn och valet står i samma nod – skärmläsaren läser dem i ett svep – och förklaringen under den.
         composeRule.onNode(hasContentDescription("Byte, Byte 2 · Sälj SEB Sverige Småbolag → Köp Spiltan Räntefond Sverige"))
             .assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -222,7 +222,7 @@ class TransactionFormScreenTest {
         composeRule.onNodeWithText("Svara på frågan om bytet innan du sparar.").assertIsDisplayed()
 
         composeRule.onNode(hasContentDescription("Hör till byte, Välj ett svar")).performClick()
-        composeRule.onNodeWithText("Bytet från Swedbank Robur Ny Teknik · sålt 2026-10-10 · ${MoneyFormat.krExact(18_400.0)} väntar på köp").performClick()
+        composeRule.onNodeWithText("Bytet från Swedbank Robur Ny Teknik · sålt 2026-10-10 · ${MoneyFormat.kr(18_400.0)} väntar på köp").performClick()
 
         assertEquals(SwitchOption.Decide(SwitchDecision.ClosesWatch(7)), picked)
     }
