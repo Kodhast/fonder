@@ -3,8 +3,10 @@ package se.kodhast.fonder.ui.fondsok
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import se.kodhast.fonder.domain.model.EtfSearchHit
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCompany
 import se.kodhast.fonder.testing.captureLightAndDark
@@ -102,5 +105,78 @@ class FundSearchContentTest {
     @Test
     fun `skärmdump av Fondsök på listramen`() = composeRule.captureLightAndDark("FundSearch_content") {
         FundSearchContent(state = content)
+    }
+    // --- Börshandlade fonder hos Avanza (POR-11, issue #304) ---
+
+    private val nt100 = EtfSearchHit("9001", "Nordisk Teknik 100 UCITS ETF", "IE0000NT1001", "NT100", "SEK", "Stockholmsbörsen")
+    private val alpin = EtfSearchHit("9002", "Alpin Världsindex UCITS ETF", null, "ALPW", "EUR", "Xetra")
+
+    private val etfState = FundSearchUiState(
+        list = ListUiState.Empty,
+        query = "NT100",
+        companies = persistentListOf(FundCompany(id = "SHB", name = "Handelsbanken")),
+        etfHits = persistentListOf(nt100),
+        etfRiskLevels = persistentMapOf(nt100.orderbookId to 5)
+    )
+
+    @Test
+    fun `ETF-träffen står i ett eget kort under katalogen och läggs till med namnet`() {
+        val added = mutableListOf<EtfSearchHit>()
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState, onAddEtf = { added += it }) } }
+
+        composeRule.onNodeWithText("Fondkatalogen").assertIsDisplayed()
+        composeRule.onNodeWithText("Inga träffar på ”NT100”.").assertIsDisplayed()
+        composeRule.onNodeWithText("Börshandlade fonder hos Avanza").assertIsDisplayed()
+        composeRule.onNodeWithText("NT100 · Stockholmsbörsen · handlas i kronor").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Risknivå 5 av 7", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithContentDescription("Börshandlad fond", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.").assertExists()
+        // Den tomma katalogens stora tomma läge visas inte när ETF-kortet har något att visa.
+        composeRule.onAllNodesWithText("Inga fonder hittades").assertCountEquals(0)
+
+        composeRule.onNodeWithContentDescription("Lägg till Nordisk Teknik 100 UCITS ETF").performClick()
+        assertEquals(listOf(nt100), added)
+    }
+
+    @Test
+    fun `en tillagd ETF har bock i stället för knappen`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(addedFundIds = persistentSetOf("IE0000NT1001"))) } }
+
+        composeRule.onNodeWithContentDescription("Tillagd").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Lägg till").assertCountEquals(0)
+    }
+
+    @Test
+    fun `ETF i annan valuta säger varför och kan inte läggas till`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(query = "Alpin", etfHits = persistentListOf(alpin))) } }
+
+        composeRule.onNodeWithText(
+            "Handlas bara i euro på Xetra. Appen följer börshandlade fonder som handlas i kronor, så den här går inte att lägga till."
+        ).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Lägg till").assertCountEquals(0)
+    }
+
+    @Test
+    fun `utan ETF-träffar och i väljarläget ser Fondsök ut som förut`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState.copy(etfHits = persistentListOf()), onPickFund = {}) } }
+        composeRule.onNodeWithText("Inga fonder hittades").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Fondkatalogen").assertCountEquals(0)
+    }
+
+    @Test
+    fun `väljarläget visar inga ETF-träffar`() {
+        composeRule.setContent { FonderTheme { FundSearchContent(state = etfState, onPickFund = {}) } }
+        composeRule.onAllNodesWithText("Nordisk Teknik 100 UCITS ETF").assertCountEquals(0)
+        composeRule.onNodeWithText("Inga fonder hittades").assertIsDisplayed()
+    }
+
+    @Test
+    fun `skärmdump av Fondsök med ETF-träff`() = composeRule.captureLightAndDark("FundSearch_etf") {
+        FundSearchContent(state = etfState)
+    }
+
+    @Test
+    fun `skärmdump av Fondsök med ETF i annan valuta`() = composeRule.captureLightAndDark("FundSearch_etfOtherCurrency") {
+        FundSearchContent(state = etfState.copy(query = "Alpin", etfHits = persistentListOf(alpin)))
     }
 }

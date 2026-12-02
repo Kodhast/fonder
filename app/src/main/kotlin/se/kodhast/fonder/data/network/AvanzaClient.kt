@@ -43,6 +43,19 @@ class AvanzaClient @Inject constructor(
         execute(Request.Builder().url(FUND_LIST_URL).post(body).build())
     }
 
+    override suspend fun searchInstruments(query: String): String = withContext(io) {
+        val body = instrumentSearchBody(query).toRequestBody(JSON_MEDIA_TYPE)
+        execute(Request.Builder().url(INSTRUMENT_SEARCH_URL).post(body).build())
+    }
+
+    override suspend fun fetchEtf(orderbookId: String): String = withContext(io) {
+        execute(Request.Builder().url("$ETF_URL/$orderbookId").build())
+    }
+
+    override suspend fun fetchEtfDetails(orderbookId: String): String = withContext(io) {
+        execute(Request.Builder().url("$ETF_URL/$orderbookId/details").build())
+    }
+
     private fun execute(request: Request): String = httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
             throw IOException("Oväntat svar (${response.code}) från ${request.url}")
@@ -50,13 +63,16 @@ class AvanzaClient @Inject constructor(
         response.body?.string() ?: throw IOException("Tomt svar från ${request.url}")
     }
 
-    private fun jsonQuote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
     internal companion object {
         const val SEARCH_URL = "https://www.avanza.se/_api/fund-guide/search"
         const val GUIDE_URL = "https://www.avanza.se/_api/fund-guide/guide"
         const val CHART_URL = "https://www.avanza.se/_api/fund-guide/chart"
         const val FUND_LIST_URL = "https://www.avanza.se/_api/fund-guide/list"
+        const val INSTRUMENT_SEARCH_URL = "https://www.avanza.se/_api/search/filtered-search"
+        const val ETF_URL = "https://www.avanza.se/_api/market-etf"
+
+        /** Antal träffar per sökning — en ETF har en notering per marknadsplats, sällan fler än ett par. */
+        private const val INSTRUMENT_SEARCH_SIZE = 10
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
@@ -78,5 +94,10 @@ class AvanzaClient @Inject constructor(
             val effectiveTo = if (to.isAfter(today)) today else to
             return "$CHART_URL/$orderbookId/${from.format(DATE_FORMAT)}/${effectiveTo.format(DATE_FORMAT)}?raw=true&resolution=DAY"
         }
+
+        /** Begäran till [INSTRUMENT_SEARCH_URL]: alla typer (`types` tom), första sidan. */
+        internal fun instrumentSearchBody(query: String): String = """{"query":${jsonQuote(query)},"searchFilter":{"types":[]},"pagination":{"from":0,"size":$INSTRUMENT_SEARCH_SIZE}}"""
+
+        private fun jsonQuote(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
     }
 }

@@ -229,4 +229,90 @@ class PortfolioFeeCalcTest {
         assertTrue(result.byHolding.single().wasCompared)
         assertEquals(1, result.comparedCount)
     }
+
+    // --- Angiven avgift (issue #304) ---
+
+    /** Innehav vars fond bär en avgift angiven av användaren, i procent som totalFee. */
+    private fun manualFeeHolding(fundId: String, currentValue: Double?, manualFeePercent: Double?) = portfolioHolding(fundId, currentValue).let { it.copy(fund = it.fund.copy(manualFeePercent = manualFeePercent)) }
+
+    @Test
+    fun `angiven avgift raknas in nar kallan saknar avgift och marks som angiven`() {
+        // ETF:en har en metadatarad (risk ur ETF-källan) men ingen avgift; användaren angav 0,20 %.
+        val holdings = listOf(manualFeeHolding("ETF", currentValue = 100_000.0, manualFeePercent = 0.2))
+        val metadataByIsin = mapOf("SEETF" to metadata("SEETF", totalFee = null))
+
+        val result = PortfolioFeeCalc.compute(holdings, metadataByIsin, today)
+
+        // 100 000 × 0,20 % = 200 kr.
+        assertEquals(200.0, result.totalAnnualFeeKr, 0.01)
+        assertEquals(0, result.unknownFeeCount)
+        val row = result.byHolding.single()
+        assertTrue(row.feeIsManual)
+        assertFalse(row.wasCompared)
+        assertNull(row.annualSavingsKr)
+    }
+
+    @Test
+    fun `angiven avgift raknas aven utan metadatarad`() {
+        val holdings = listOf(manualFeeHolding("ETF", currentValue = 50_000.0, manualFeePercent = 0.3))
+
+        val result = PortfolioFeeCalc.compute(holdings, emptyMap(), today)
+
+        assertEquals(150.0, result.totalAnnualFeeKr, 0.01)
+        assertEquals(0, result.unknownFeeCount)
+    }
+
+    @Test
+    fun `kallans avgift gar fore den angivna`() {
+        val holdings = listOf(manualFeeHolding("A", currentValue = 100_000.0, manualFeePercent = 1.5))
+        val metadataByIsin = mapOf("SEA" to metadata("SEA", totalFee = 0.5))
+
+        val result = PortfolioFeeCalc.compute(holdings, metadataByIsin, today)
+
+        assertEquals(500.0, result.totalAnnualFeeKr, 0.01)
+        assertFalse(result.byHolding.single().feeIsManual)
+        assertEquals(1, result.comparableCount)
+    }
+
+    @Test
+    fun `angiven avgift raknas inte som jamforbar och ger ingen besparing`() {
+        // En sparad jämförelse på raden (från när fonden hade källans avgift) får inte ge besparing
+        // mot en avgift källan inte står för — och innehavet kan aldrig bli genomsökt (ANA-9 kräver källans avgift).
+        val holdings = listOf(
+            manualFeeHolding("ETF", currentValue = 100_000.0, manualFeePercent = 0.5),
+            portfolioHolding("B", currentValue = 100_000.0)
+        )
+        val metadataByIsin = mapOf(
+            "SEETF" to metadata("SEETF", totalFee = null, cheapestAlternativeFee = 0.1, comparisonResolvedAtEpochDay = today.toEpochDay()),
+            "SEB" to metadata("SEB", totalFee = 1.0)
+        )
+
+        val result = PortfolioFeeCalc.compute(holdings, metadataByIsin, today)
+
+        assertEquals(1500.0, result.totalAnnualFeeKr, 0.01)
+        assertEquals(1, result.comparableCount)
+        assertEquals(0, result.comparedCount)
+        assertEquals(0.0, result.totalAnnualSavingsKr, 1e-9)
+    }
+
+    @Test
+    fun `utan kallans och angiven avgift ar avgiften fortfarande okand`() {
+        val holdings = listOf(manualFeeHolding("ETF", currentValue = 100_000.0, manualFeePercent = null))
+        val metadataByIsin = mapOf("SEETF" to metadata("SEETF", totalFee = null))
+
+        val result = PortfolioFeeCalc.compute(holdings, metadataByIsin, today)
+
+        assertEquals(1, result.unknownFeeCount)
+        assertTrue(result.byHolding.isEmpty())
+    }
+
+    @Test
+    fun `angiven avgift utan kand kurs hoppas over helt`() {
+        val holdings = listOf(manualFeeHolding("ETF", currentValue = null, manualFeePercent = 0.2))
+
+        val result = PortfolioFeeCalc.compute(holdings, emptyMap(), today)
+
+        assertEquals(0, result.unknownFeeCount)
+        assertTrue(result.byHolding.isEmpty())
+    }
 }

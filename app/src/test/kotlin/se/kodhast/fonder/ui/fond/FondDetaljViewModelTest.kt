@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -48,6 +50,7 @@ import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.FundTag
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
@@ -57,6 +60,7 @@ import se.kodhast.fonder.domain.usecase.DismissedPlanSource
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.InProgressSwitches
+import se.kodhast.fonder.domain.usecase.ManualFee
 import se.kodhast.fonder.domain.usecase.RecordTransaction
 import se.kodhast.fonder.domain.usecase.SuggestionDismissals
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
@@ -111,6 +115,9 @@ class FondDetaljViewModelTest {
         }
         override suspend fun addTransaction(tx: Transaction): Long = 0
         override suspend fun correctDate(id: Long, epochDay: Long) {}
+        override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
+            funds.value = funds.value.map { if (it.fundId == fundId) it.copy(manualFeePercent = percent) else it }
+        }
         override suspend fun deleteTransaction(id: Long) {}
         override suspend fun clearAll() {}
     }
@@ -1202,5 +1209,151 @@ class FondDetaljViewModelTest {
             assertEquals(0, state.dismissedCount)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+    // --- Avgift angiven av användaren och börshandlade fonder (POR-11, issue #304) ---
+
+    private val etfIsin = "IE0000NT1001"
+
+    /** Ett ETF-innehav (10 andelar à 120 kr = 1 200 kr) utan källans avgift, och en prenumerant på tillståndet. */
+    private fun TestScope.etfViewModel(manualFeePercent: Double? = null): FondDetaljViewModel {
+        setUpHolding(isin = etfIsin)
+        funds.value = listOf(fund.copy(isin = etfIsin, instrumentType = InstrumentType.ETF, manualFeePercent = manualFeePercent))
+        metadataByIsin = mapOf(etfIsin to testFundMetadata(etfIsin, totalFee = null, risk = 5))
+        val vm = viewModel()
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test
+    fun `ETF utan avgift ger raden Avgift okänd och ingen avgiftsjämförelse`() = runTest(dispatcher) {
+        val vm = etfViewModel()
+
+        val state = vm.uiState.value
+        assertTrue(state.content.etf)
+        assertEquals(5, state.riskLevel)
+        assertEquals(ManualFee.Status.Unknown, state.feeStatus)
+        assertNull("billigare alternativ jämförs inte för en ETF", state.feeComparison)
+        assertNull(suggestCheaperAlternativesCall)
+    }
+
+    @Test
+    fun `fond med källans avgift har ingen avgiftsrad`() = runTest(dispatcher) {
+        setUpHolding()
+        metadataByIsin = mapOf("SE0004297927" to testFundMetadata("SE0004297927", totalFee = 0.4, risk = 4))
+        val vm = viewModel()
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(4, vm.uiState.value.riskLevel)
+        assertNull(vm.uiState.value.feeStatus)
+        assertFalse(vm.uiState.value.content.etf)
+    }
+
+    @Test
+    fun `vanlig fond utan avgift i metadatan har ingen avgiftsrad`() = runTest(dispatcher) {
+        // Uppslaget misslyckades (offline utan cache): ingen metadata alls. Avgiftsraden hör bara till ETF:er.
+        setUpHolding()
+        metadataByIsin = emptyMap()
+        val vm = viewModel()
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.content.etf)
+        assertNull(vm.uiState.value.feeStatus)
+
+        // Inte heller när metadatan finns men saknar avgift.
+        metadataByIsin = mapOf("SE0004297927" to testFundMetadata("SE0004297927", totalFee = null, risk = 4))
+        val second = viewModel()
+        backgroundScope.launch { second.uiState.collect {} }
+        advanceUntilIdle()
+        assertEquals(4, second.uiState.value.riskLevel)
+        assertNull(second.uiState.value.feeStatus)
+    }
+
+    @Test
+    fun `ETF köpt före första kända kurs visar vinst och GAV men ingen procent sedan köp, utan krasch`() = runTest(dispatcher) {
+        // Issue #304, "Kan gå sönder" 3: köpet ligger före noteringens första kurs hos källan.
+        val today = LocalDate.now()
+        val firstKnown = today.minusDays(30)
+        funds.value = listOf(fund.copy(isin = etfIsin, instrumentType = InstrumentType.ETF))
+        val tx = Transaction(fundId = fund.fundId, type = TransactionType.KOP, epochDay = today.minusDays(60).toEpochDay(), shares = 10.0, pricePerShare = 100.0)
+        transactionsForFund.value = listOf(tx)
+        allTransactions.value = listOf(tx)
+        history.value = (0..30L).map { daysAgo -> price(fund, today.minusDays(daysAgo), 121.0 - daysAgo * 0.3) }
+        latestPricesFlow.value = mapOf(fund.fundId to price(fund, today, 121.0))
+
+        val vm = viewModel()
+        backgroundScope.launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        val content = vm.uiState.value.content
+        assertTrue(content.etf)
+        // Diagrammet börjar vid första kända kurs, inte vid köpet.
+        assertEquals(firstKnown.toEpochDay(), content.prices.minOf { it.epochDay })
+        val analysis = content.analysis!!
+        val sincePurchase = analysis.keyFigures.periodReturns.first { it.period == FundAnalysisCalc.Period.SEDAN_KOP }
+        // Ingen kurs på köpdagen: procenten "sedan köp" är otillräcklig data, aldrig mätt från en senare kurs …
+        assertNull(sincePurchase.fraction)
+        assertNull(analysis.keyFigures.cagr)
+        // … men vinsten mot anskaffningsvärdet och GAV räknas på köpkursen och dagens kurs.
+        assertEquals(10.0 * 121.0 - 1000.0, sincePurchase.amount!!, 1e-6)
+        assertEquals(0.21, analysis.keyFigures.gavFraction!!, 1e-9)
+        assertEquals(today.minusDays(60).toEpochDay(), content.firstPurchaseEpochDay)
+    }
+
+    @Test
+    fun `avgift med komma sparas och visas med årskostnaden`() = runTest(dispatcher) {
+        val vm = etfViewModel()
+
+        vm.onEvent(FondDetaljEvent.FeeDialogOpened)
+        advanceUntilIdle()
+        assertEquals(FeeDialogState(text = ""), vm.uiState.value.feeDialog)
+        vm.onEvent(FondDetaljEvent.FeeTextChanged("0,20"))
+        vm.onEvent(FondDetaljEvent.FeeSaved)
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.feeDialog)
+        assertEquals(0.2, funds.value.single().manualFeePercent!!, 1e-9)
+        val status = vm.uiState.value.feeStatus as ManualFee.Status.Manual
+        assertEquals(0.2, status.percent, 1e-9)
+        assertEquals(2.4, status.annualFeeKr!!, 1e-9)
+    }
+
+    @Test
+    fun `tomt fält rensar den angivna avgiften`() = runTest(dispatcher) {
+        val vm = etfViewModel(manualFeePercent = 0.5)
+        assertEquals(ManualFee.Status.Manual(0.5, 6.0), vm.uiState.value.feeStatus)
+
+        vm.onEvent(FondDetaljEvent.FeeDialogOpened)
+        advanceUntilIdle()
+        assertEquals("0,5", vm.uiState.value.feeDialog?.text)
+        vm.onEvent(FondDetaljEvent.FeeTextChanged(""))
+        vm.onEvent(FondDetaljEvent.FeeSaved)
+        advanceUntilIdle()
+
+        assertNull(funds.value.single().manualFeePercent)
+        assertEquals(ManualFee.Status.Unknown, vm.uiState.value.feeStatus)
+    }
+
+    @Test
+    fun `orimlig avgift nekas och dialogen står kvar med fälttexten`() = runTest(dispatcher) {
+        val vm = etfViewModel()
+
+        vm.onEvent(FondDetaljEvent.FeeDialogOpened)
+        vm.onEvent(FondDetaljEvent.FeeTextChanged("150"))
+        vm.onEvent(FondDetaljEvent.FeeSaved)
+        advanceUntilIdle()
+
+        assertEquals(FeeDialogState(text = "150", invalid = true), vm.uiState.value.feeDialog)
+        assertNull(funds.value.single().manualFeePercent)
+
+        // Rättar man texten försvinner felet, och Avbryt stänger utan att spara.
+        vm.onEvent(FondDetaljEvent.FeeTextChanged("15"))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.feeDialog!!.invalid)
+        vm.onEvent(FondDetaljEvent.FeeDialogDismissed)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.feeDialog)
+        assertNull(funds.value.single().manualFeePercent)
     }
 }

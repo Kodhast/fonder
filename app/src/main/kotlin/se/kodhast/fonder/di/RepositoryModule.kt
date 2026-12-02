@@ -23,9 +23,11 @@ import se.kodhast.fonder.data.network.HandelsbankenFondlistaClient
 import se.kodhast.fonder.data.network.IsinPriceHistorySource
 import se.kodhast.fonder.data.network.RiksbankFxClient
 import se.kodhast.fonder.data.network.WebViewFondlistaWafTokenSource
+import se.kodhast.fonder.data.repository.AvanzaEtfSearchRepository
 import se.kodhast.fonder.data.repository.AvanzaFundMetadataRepository
 import se.kodhast.fonder.data.repository.BackupRepository
 import se.kodhast.fonder.data.repository.DriveBackupRepository
+import se.kodhast.fonder.data.repository.EtfSearchRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.GoogleDriveBackupRepository
@@ -54,6 +56,9 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindFundMetadataRepository(impl: AvanzaFundMetadataRepository): FundMetadataRepository
+
+    @Binds
+    abstract fun bindEtfSearchRepository(impl: AvanzaEtfSearchRepository): EtfSearchRepository
 
     @Binds
     abstract fun bindSuggestionRecordRepository(impl: RoomSuggestionRecordRepository): SuggestionRecordRepository

@@ -4,6 +4,7 @@ import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 import se.kodhast.fonder.domain.model.FundPrice
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.IsinFundInfo
 import se.kodhast.fonder.domain.model.IsinPricePoint
 
@@ -13,6 +14,13 @@ import se.kodhast.fonder.domain.model.IsinPricePoint
  * exponerar namn/valuta direkt ([findFund], för fonder utanför Handelsbankens katalog, se
  * TP-13). Ett fel i något steg ger tomt resultat (aldrig en krasch) — anroparen
  * (`FundPriceRepository`) provar nästa källa i fallback-kedjan eller behåller cachen.
+ *
+ * **Börshandlade fonder (ETF:er, issue #304):** fondsöket ger inga träffar för en ETF. Då — och
+ * bara då — slås ISIN:et upp i Avanzas allmänna sök ([AvanzaEtfParser]), och noteringen i kronor
+ * används; kursanropet är detsamma som för fonder och ger noteringens dagliga slutkurser. En ETF
+ * utan notering i kronor ger ingen träff. Ett fel i ETF-steget ger tomt/null i stället för att
+ * kastas vidare: det är en reserv för fonder som fondsöket inte känner, och ett avbrott där ska
+ * inte se ut som ett fel för en vanlig fond som helt enkelt inte finns hos källan.
  */
 @Singleton
 class AvanzaPriceSource @Inject constructor(
@@ -35,23 +43,25 @@ class AvanzaPriceSource @Inject constructor(
      * av en endpoint vars svar ändå kastades bort. Bara [findFund] behöver valutan.
      */
     override suspend fun fetchHistory(isin: String, from: LocalDate, to: LocalDate): List<IsinPricePoint> {
-        val match = AvanzaJsonParser.findByIsin(source.search(isin), isin) ?: return emptyList()
+        val orderbookId = AvanzaJsonParser.findByIsin(source.search(isin), isin)?.orderbookId
+            ?: source.findSekEtfListing(isin)?.orderbookId
+            ?: return emptyList()
         return AvanzaJsonParser.parseChart(
-            source.fetchChart(match.orderbookId, from, to),
+            source.fetchChart(orderbookId, from, to),
             FundPrice.VALUE_CURRENCY
         )
     }
 
     override suspend fun suggestIsin(fundName: String): String? = AvanzaJsonParser.bestMatch(source.search(fundName))?.isin
 
+    /** För en ETF är valutan noteringens (alltid kronor, se [findSekEtfListing]) och typen [InstrumentType.ETF]. */
     override suspend fun findFund(isin: String): IsinFundInfo? {
-        val (match, currency) = resolve(isin) ?: return null
-        return IsinFundInfo(name = match.name, currency = currency)
-    }
-
-    private suspend fun resolve(isin: String): Pair<AvanzaJsonParser.SearchMatch, String>? {
-        val match = AvanzaJsonParser.findByIsin(source.search(isin), isin) ?: return null
-        val currency = AvanzaJsonParser.parseCurrency(source.fetchGuide(match.orderbookId)) ?: "SEK"
-        return match to currency
+        val match = AvanzaJsonParser.findByIsin(source.search(isin), isin)
+        if (match != null) {
+            val currency = AvanzaJsonParser.parseCurrency(source.fetchGuide(match.orderbookId)) ?: "SEK"
+            return IsinFundInfo(name = match.name, currency = currency)
+        }
+        val etf = source.findSekEtfListing(isin) ?: return null
+        return IsinFundInfo(name = etf.name, currency = etf.currency, instrumentType = InstrumentType.ETF)
     }
 }

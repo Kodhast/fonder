@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
@@ -34,6 +35,7 @@ import org.robolectric.annotation.Config
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.domain.model.FundPrice
+import se.kodhast.fonder.domain.usecase.ManualFee
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.TaxCalc
@@ -236,6 +238,107 @@ class FondDetaljContentTest {
         ready = { isDrawn(hasContentDescription("Kursdiagram", substring = true)) }
     ) {
         FondDetaljContent(state = depaContent)
+    }
+
+    // --- Börshandlad fond och avgift angiven av användaren (POR-11, issue #304) ---
+
+    private val etfContent = FondDetaljUiState(
+        fund = DetailUiState.Content(
+            fund.copy(fundName = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", holdingValue = 19_500.0, etf = true)
+        ),
+        riskLevel = 5,
+        feeStatus = ManualFee.Status.Unknown
+    )
+
+    private val etfManualFee = etfContent.copy(feeStatus = ManualFee.Status.Manual(percent = 0.2, annualFeeKr = 39.0))
+
+    @Test
+    fun `ETF visar märkningen, Avgift okänd och slutkursraden men inget bytesavsnitt`() {
+        val events = mutableListOf<FondDetaljEvent>()
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = etfContent, onFeeEvent = { events += it }) } }
+
+        composeRule.onNodeWithText("Risk 5/7").assertIsDisplayed()
+        composeRule.onNodeWithText("ETF").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Börshandlad fond", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Avgift okänd").assertIsDisplayed()
+        composeRule.onNodeWithText("Räknas inte in i avgifterna på Översikt.").assertIsDisplayed()
+        composeRule.onNodeWithText("Kursen är dagens slutkurs på börsen. Billigare alternativ jämförs inte för börshandlade fonder.").assertExists()
+        composeRule.onNodeWithText("Ska du byta?").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Ange avgift").performClick()
+        assertEquals(listOf<FondDetaljEvent>(FondDetaljEvent.FeeDialogOpened), events)
+    }
+
+    @Test
+    fun `angiven avgift visas med årskostnaden och Ändra`() {
+        val events = mutableListOf<FondDetaljEvent>()
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = etfManualFee, onFeeEvent = { events += it }) } }
+
+        composeRule.onNodeWithText("Avgift ${MoneyFormat.feePercent(0.2)}").assertIsDisplayed()
+        composeRule.onNodeWithText("Angiven av dig · ca ${MoneyFormat.krWhole(39.0)} per år").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Ändra avgift").performClick()
+        assertEquals(listOf<FondDetaljEvent>(FondDetaljEvent.FeeDialogOpened), events)
+    }
+
+    @Test
+    fun `angiven avgift utan känt värde utelämnar kronorna`() {
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = etfContent.copy(feeStatus = ManualFee.Status.Manual(0.2, null))) } }
+        composeRule.onNodeWithText("Angiven av dig").assertIsDisplayed()
+    }
+
+    @Test
+    fun `en vanlig fond har ingen avgiftsrad och NAV i ordlistan`() {
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = content) } }
+        composeRule.onNodeWithText("Avgift okänd").assertDoesNotExist()
+        composeRule.onNodeWithText("ETF").assertDoesNotExist()
+        composeRule.onNodeWithText("Så funkar analysen").performScrollTo().performClick()
+        composeRule.onNodeWithText("NAV (fondkurs)").assertExists()
+    }
+
+    @Test
+    fun `ETF säger Kurs i ordlistan i stället för NAV`() {
+        composeRule.setContent { FonderTheme { FondDetaljContent(state = etfContent) } }
+        composeRule.onNodeWithText("Så funkar analysen").performScrollTo().performClick()
+        composeRule.onNodeWithText("Kurs (slutkurs)").assertExists()
+        composeRule.onNodeWithText("NAV (fondkurs)").assertDoesNotExist()
+    }
+
+    @Test
+    fun `dialogen Ange avgift skickar texten och Spara till ViewModeln och visar fälttexten`() {
+        val events = mutableListOf<FondDetaljEvent>()
+        composeRule.setContent {
+            FonderTheme { FondDetaljContent(state = etfContent.copy(feeDialog = FeeDialogState(text = "150", invalid = true)), onFeeEvent = { events += it }) }
+        }
+
+        composeRule.onNodeWithText("Den årliga avgiften står i fondens faktablad, ofta som TER eller ”förvaltningsavgifter och andra kostnader”.").assertIsDisplayed()
+        composeRule.onNodeWithText("Ange en avgift mellan 0 och 100 %.").assertIsDisplayed()
+        composeRule.onNodeWithText("Spara").performClick()
+        composeRule.onNodeWithText("Avbryt").performClick()
+        assertEquals(listOf(FondDetaljEvent.FeeSaved, FondDetaljEvent.FeeDialogDismissed), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    fun `skärmdump av Fonddetalj för en ETF med okänd avgift`() = composeRule.captureLightAndDark(
+        "FondDetalj_etfFeeUnknown",
+        ready = { isDrawn(hasContentDescription("Kursdiagram", substring = true)) }
+    ) {
+        FondDetaljContent(state = etfContent)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    fun `skärmdump av Fonddetalj för en ETF med angiven avgift`() = composeRule.captureLightAndDark(
+        "FondDetalj_etfFeeManual",
+        ready = { isDrawn(hasContentDescription("Kursdiagram", substring = true)) }
+    ) {
+        FondDetaljContent(state = etfManualFee)
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h800dp-xxhdpi")
+    fun `skärmdump av dialogen Ange avgift`() = composeRule.captureLightAndDark("FondDetalj_feeDialog", screen = true) {
+        FondDetaljContent(state = etfContent.copy(feeDialog = FeeDialogState(text = "0,20")))
     }
 
     private companion object {

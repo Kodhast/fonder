@@ -30,6 +30,7 @@ import se.kodhast.fonder.data.room.daos.FxRateDao
 import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
 import se.kodhast.fonder.data.room.entities.FxRateEntity
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.IsinFundInfo
 import se.kodhast.fonder.domain.model.IsinPricePoint
 import se.kodhast.fonder.domain.usecase.CurrencyConverter
@@ -76,6 +77,12 @@ private class FakeFundDao : FundDao {
     override suspend fun getByFundId(fundId: String): FundEntity? = stored[fundId]
     override suspend fun upsert(fund: FundEntity) {
         stored[fund.fundId] = fund
+    }
+    override suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String) {
+        stored.computeIfPresent(fundId) { _, fund -> fund.copy(fondlistaFundId = fondlistaFundId) }
+    }
+    override suspend fun setManualFeePercent(fundId: String, manualFeePercent: Double?) {
+        stored.computeIfPresent(fundId) { _, fund -> fund.copy(manualFeePercent = manualFeePercent) }
     }
     override suspend fun deleteByFundId(fundId: String) {
         stored.remove(fundId)
@@ -590,6 +597,31 @@ class HandelsbankenFundPriceRepositoryTest {
     }
 
     @Test
+    fun `uppslaget av fondlista-id skriver inte over en avgift som angavs under uppslaget`() = runTest {
+        // Issue #304: uppslaget läser fonden, gör nätverksanrop och sparar sedan koden. Skrevs hela
+        // den lästa raden tillbaka tappades en avgift användaren angav under tiden.
+        fundDao.stored[isinFond.fundId] = isinFond
+        val client = CatalogAndHistorySource(
+            catalogHtml = katalogHtml,
+            historyByFundId = mapOf(
+                "0P0000O30D" to historyHtml(fundId = "0P0000O30D", nav = "193,53", currency = "SEK", date = "2026-07-24")
+            )
+        )
+        val repo = repository(
+            client = client,
+            fundPageClient = {
+                fundDao.setManualFeePercent(isinFond.fundId, 0.2)
+                fundPageMedIsin("LU0496367417")
+            }
+        )
+
+        assertTrue(repo.refreshSince(isinFond.fundId, isinFond.isin!!, LocalDate.of(2020, 1, 1)))
+
+        assertEquals("0P0000O30D", fundDao.stored[isinFond.fundId]?.fondlistaFundId)
+        assertEquals(0.2, fundDao.stored[isinFond.fundId]?.manualFeePercent ?: -1.0, 1e-9)
+    }
+
+    @Test
     fun `resolveFondlistaFundId provar flera rankade kandidater tills ISIN stammer`() = runTest {
         // Verklig andelsklasskollision (Handelsbanken Sverige-familjen): fondens namn delar
         // suffix-tokenet "sek" med tre felaktiga syskon, som Jaccard-rankar högre än den
@@ -917,6 +949,44 @@ class HandelsbankenFundPriceRepositoryTest {
         assertEquals("LU0496367417", fund?.isin)
         assertEquals("Franklin Gold and Prec Mtls A(acc)USD", fund?.name)
         assertEquals("USD", fund?.currency)
+    }
+
+    @Test
+    fun `findFundByIsin markerar en fond som vanlig fond och en ETF-traff som ETF`() = runTest {
+        // Issue #304: typen kommer ur källan (IsinFundInfo), inte ur en gissning i repositoryt.
+        val source = FakeIsinSource(fundInfo = { isin ->
+            when (isin) {
+                "IE00BMFKG444" -> IsinFundInfo(name = "Xtrackers NASDAQ 100 UCITS ETF 1C", currency = "SEK", instrumentType = InstrumentType.ETF)
+                "LU0496367417" -> IsinFundInfo(name = "Franklin Gold and Prec Mtls A(acc)USD", currency = "USD")
+                else -> null
+            }
+        })
+        val repo = repository(isinSources = listOf(source))
+
+        assertEquals(InstrumentType.ETF, repo.findFundByIsin("IE00BMFKG444")?.instrumentType)
+        assertEquals(InstrumentType.FUND, repo.findFundByIsin("LU0496367417")?.instrumentType)
+    }
+
+    @Test
+    fun `refreshSince for en ETF slar inte upp fondlista-id utan gar direkt till ISIN-kedjan`() = runTest {
+        // En ETF finns inte i fondlista-katalogen (issue #304): uppslaget vore ett katalog- och sidanrop i onödan.
+        val etf = FundEntity(fundId = "IE00BMFKG444", name = "Xtrackers NASDAQ 100 UCITS ETF 1C", currency = "SEK", isin = "IE00BMFKG444", instrumentType = InstrumentType.ETF.name)
+        fundDao.stored[etf.fundId] = etf
+        val client = CatalogAndHistorySource(catalogHtml = katalogHtml, historyByFundId = emptyMap())
+        var fundPageCalls = 0
+        val avanza = FakeIsinSource(history = { _, _, _ ->
+            listOf(IsinPricePoint(epochDay = LocalDate.of(2026, 7, 23).toEpochDay(), nav = 658.2, currency = "SEK"))
+        })
+        val repo = repository(client = client, fundPageClient = {
+            fundPageCalls++
+            ""
+        }, isinSources = listOf(avanza))
+
+        assertTrue(repo.refreshSince(etf.fundId, etf.isin!!, LocalDate.of(2026, 1, 1)))
+
+        assertEquals(0, client.catalogCalls)
+        assertEquals(0, fundPageCalls)
+        assertEquals(658.2, repo.latestPrice(etf.fundId)?.nav ?: -1.0, 1e-9)
     }
 
     @Test
