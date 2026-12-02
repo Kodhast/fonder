@@ -51,6 +51,11 @@ class PortfoljScreenTest {
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name, substring = true))
     }
 
+    /** Total- och exponeringskortet är listans fot (POR-12) och komponeras först när listan rullats dit. */
+    private fun scrollToExposure() {
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Exponering"))
+    }
+
     @Test
     fun tomt_tillstand_visas_utan_innehav() {
         composeRule.setContent {
@@ -341,6 +346,7 @@ class PortfoljScreenTest {
             FonderTheme { PortfoljContent(state = state, onFundClick = {}) }
         }
 
+        scrollToExposure()
         composeRule.onNodeWithText("Risknivå").assertExists()
         val levels = composeRule.onAllNodes(hasContentDescription("3, ", substring = true) or hasContentDescription("6, ", substring = true))
         levels.assertCountEquals(2)
@@ -369,6 +375,7 @@ class PortfoljScreenTest {
             FonderTheme { PortfoljContent(state = state, onFundClick = {}) }
         }
 
+        scrollToExposure()
         composeRule.onNodeWithContentDescription("Sverige, 60,0 %").assertExists()
         composeRule.onNodeWithContentDescription("Okänd region, 40,0 %").assertExists()
     }
@@ -389,6 +396,7 @@ class PortfoljScreenTest {
             FonderTheme { PortfoljContent(state = stateUtan, onFundClick = {}) }
         }
 
+        scrollToExposure()
         composeRule.onNodeWithText("räknas inte in i exponeringen", substring = true).assertDoesNotExist()
     }
 
@@ -408,12 +416,13 @@ class PortfoljScreenTest {
             FonderTheme { PortfoljContent(state = stateMed, onFundClick = {}) }
         }
 
+        scrollToExposure()
         composeRule.onNodeWithText("2 innehav", substring = true).assertExists()
     }
 
     @Test
     fun portfolj_ar_skrollbar_med_exponeringskort_och_manga_innehav() {
-        // Total- och exponeringskortet är listramens huvud och rullar med innehavsraderna — annars
+        // Total- och exponeringskortet är listramens fot (POR-12) och rullar med innehavsraderna — annars
         // skulle de äta skärmhöjd permanent och kunna klippa bort de sista raderna (UI-5, issue #63).
         // Raderna är riktiga lazy-rader: den sista finns inte i semantikträdet förrän listan rullats
         // dit, därför performScrollToNode på listan i stället för performScrollTo på noden.
