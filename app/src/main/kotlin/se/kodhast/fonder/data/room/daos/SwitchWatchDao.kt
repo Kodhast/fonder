@@ -33,6 +33,14 @@ interface SwitchWatchDao {
     @Query("SELECT * FROM switch_watches WHERE closedAtEpochDay IS NOT NULL AND closedAtEpochDay >= :epochDay ORDER BY closedAtEpochDay DESC, id DESC")
     fun observeClosedSince(epochDay: Long): Flow<List<SwitchWatchWithCandidates>>
 
+    /**
+     * Bevakningar startade ur ett inspelat förslag (`sourceRecordId` satt), öppna som stängda —
+     * Facits läsväg för det verkliga beloppet (SET-5, issue #317). Ingen schemaändring.
+     */
+    @Transaction
+    @Query("SELECT * FROM switch_watches WHERE sourceRecordId IS NOT NULL ORDER BY id ASC")
+    fun observeFromSuggestions(): Flow<List<SwitchWatchWithCandidates>>
+
     /** En enskild bevakning, reaktivt — skärmens läsväg. Null när den raderats. */
     @Transaction
     @Query("SELECT * FROM switch_watches WHERE id = :id")

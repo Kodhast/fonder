@@ -35,6 +35,12 @@ interface SwitchWatchRepository {
     /** En enskild bevakning med sina kandidater, reaktivt. Null när den inte finns. */
     fun observe(id: Long): Flow<SwitchWatch?>
 
+    /**
+     * Bevakningar startade ur ett inspelat förslag (`sourceRecordId` satt), öppna som stängda —
+     * Facit räknar ett genomfört förslags kronor på säljets likvid härifrån (SET-5, issue #317).
+     */
+    fun observeFromSuggestions(): Flow<List<SwitchWatch>>
+
     /** Hela historiken inklusive stängda — backup-kontraktets läsväg, ingen skärm läser den. */
     suspend fun getAll(): List<SwitchWatch>
 
@@ -177,6 +183,8 @@ class RoomSwitchWatchRepository @Inject constructor(
     override fun observeClosedSince(epochDay: Long): Flow<List<SwitchWatch>> = dao.observeClosedSince(epochDay).map { list -> list.map(SwitchWatchWithCandidates::toDomain) }
 
     override fun observe(id: Long): Flow<SwitchWatch?> = dao.observeById(id).map { it?.toDomain() }
+
+    override fun observeFromSuggestions(): Flow<List<SwitchWatch>> = dao.observeFromSuggestions().map { list -> list.map(SwitchWatchWithCandidates::toDomain) }
 
     override suspend fun getAll(): List<SwitchWatch> = dao.getAll().map(SwitchWatchWithCandidates::toDomain)
 

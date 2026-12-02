@@ -39,6 +39,8 @@ class FakeSwitchWatchRepository : SwitchWatchRepository {
 
     override fun observe(id: Long): Flow<SwitchWatch?> = watches.map { all -> all.firstOrNull { it.id == id } }
 
+    override fun observeFromSuggestions(): Flow<List<SwitchWatch>> = watches.map { all -> all.filter { it.sourceRecordId != null }.sortedBy { it.id } }
+
     override suspend fun getAll(): List<SwitchWatch> = watches.value
 
     override suspend fun hasOpenFor(sellIsin: String, soldAtEpochDay: Long): Boolean = watches.value.any { it.isOpen && it.sellIsin == sellIsin && it.soldAtEpochDay == soldAtEpochDay }

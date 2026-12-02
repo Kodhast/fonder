@@ -345,9 +345,14 @@ private fun FacitRadRow(row: FacitRad, onFollowedChange: (Long, Boolean) -> Unit
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            row.switchValueKr?.let { valueKr ->
+            // Beloppet kronorna räknats på: säljets likvid när ett genomfört byte har ett
+            // registrerat sälj (issue #317), annars förslagets belopp.
+            row.amountKr?.let { valueKr ->
                 Text(
-                    stringResource(R.string.format_facit_amount, MoneyFormat.kr(valueKr)),
+                    stringResource(
+                        if (row.saleProceedsKr != null) R.string.format_facit_amount_sold else R.string.format_facit_amount,
+                        MoneyFormat.kr(valueKr)
+                    ),
                     style = AppTheme.typography.itemSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

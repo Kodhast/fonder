@@ -7,13 +7,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
+import se.kodhast.fonder.data.repository.SwitchWatchRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.di.DefaultDispatcher
 import se.kodhast.fonder.domain.model.SuggestionKind
+import se.kodhast.fonder.domain.model.SwitchWatch
 
 /**
  * En rad i facit — ett inspelat bytesförslag med fondnamnen uppslagna och utfallet räknat.
@@ -30,10 +31,19 @@ data class FacitRad(
     val suggestedAtEpochDay: Long,
     val sellFundName: String,
     val buyFundName: String,
+    /** Förslagets planerade belopp ([se.kodhast.fonder.domain.model.SuggestionRecord.switchValueKr]). */
     val switchValueKr: Double?,
     val followed: Boolean,
-    val outcome: SwitchOutcomeCalc.Outcome
-)
+    val outcome: SwitchOutcomeCalc.Outcome,
+    /**
+     * Säljets likvid när kronorna räknats på den (issue #317): bara för ett **genomfört** förslag
+     * vars byte har ett registrerat sälj. Null = kronorna räknas på [switchValueKr].
+     */
+    val saleProceedsKr: Double? = null
+) {
+    /** Beloppet [SwitchOutcomeCalc.Outcome.excessKr] räknats på — det verkliga när det finns. */
+    val amountKr: Double? get() = saleProceedsKr ?: switchValueKr
+}
 
 /**
  * Facit räknat ur cachen (SET-5) — raderna och summeringarna, som Facit-skärmen redovisar och som
@@ -85,6 +95,10 @@ data class FacitSnapshot(
  * (issue #197). Namnen kommer ur [FundMetadataRepository.cachedMetadataFor].
  * Den enda platsen facit räknas — Facit-skärmen och Beslut-flikens rad läser båda härifrån.
  *
+ * Kronorna för ett **genomfört** förslag vars byte har ett registrerat sälj räknas på säljets likvid
+ * ([SwitchWatch.proceedsKr]) i stället för förslagets belopp (issue #317) — se [saleProceedsByRecord].
+ * Bevakningarna läses ur [SwitchWatchRepository] (cachen); ändras säljet (#312) följer facit med.
+ *
  * Beräkningen (gruppering av kurshistoriken, utvärdering och summering av varje förslag) körs på
  * [computation] (`@DefaultDispatcher`), aldrig på huvudtråden som samlar in flödet.
  */
@@ -94,6 +108,7 @@ class FacitSummary @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
+    private val switchWatchRepository: SwitchWatchRepository,
     @param:DefaultDispatcher private val computation: CoroutineDispatcher
 ) {
 
@@ -113,7 +128,8 @@ class FacitSummary @Inject constructor(
         // primärnyckeln (fundId, epochDay) och volymen är liten (≈ 250 kurser per fond och år).
         val fromEpochDay = history.minOfOrNull { it.navBaseEpochDay } ?: 0L
 
-        fundPriceRepository.observeHistories(priceKeys, fromEpochDay).map { histories ->
+        combine(fundPriceRepository.observeHistories(priceKeys, fromEpochDay), switchWatchRepository.observeFromSuggestions()) { histories, watches ->
+            val proceedsByRecord = saleProceedsByRecord(watches)
             val metadataByIsin = fundMetadataRepository.cachedMetadataFor(isins)
             // Båda nycklarna för en bevakad fond som en gång varit köpkandidat; fondens egen går före samma dag.
             val historyByIsin = isins.associateWith { isin ->
@@ -124,6 +140,8 @@ class FacitSummary @Inject constructor(
             }
 
             val rows = history.map { record ->
+                val followed = record.followed == true
+                val saleProceedsKr = proceedsByRecord[record.id]?.takeIf { followed }
                 FacitRad(
                     recordId = record.id,
                     kind = record.kind,
@@ -132,12 +150,14 @@ class FacitSummary @Inject constructor(
                     sellFundName = metadataByIsin[record.sellIsin]?.name ?: record.sellIsin,
                     buyFundName = metadataByIsin[record.buyIsin]?.name ?: record.buyIsin,
                     switchValueKr = record.switchValueKr,
-                    followed = record.followed == true,
+                    followed = followed,
                     outcome = SwitchOutcomeCalc.evaluate(
                         record = record,
                         sellHistory = historyByIsin[record.sellIsin].orEmpty(),
-                        buyHistory = historyByIsin[record.buyIsin].orEmpty()
-                    )
+                        buyHistory = historyByIsin[record.buyIsin].orEmpty(),
+                        amountKr = saleProceedsKr ?: record.switchValueKr
+                    ),
+                    saleProceedsKr = saleProceedsKr
                 )
             }
             summarize(rows)
@@ -145,6 +165,23 @@ class FacitSummary @Inject constructor(
     }.flowOn(computation)
 
     companion object {
+        /**
+         * Säljets likvid per förslag (`sourceRecordId`) för bevakningar med ett registrerat sälj
+         * (`sellTransactionId` och `proceedsKr` satta, issue #317). En bevakning utan kopplat sälj
+         * bär bara förslagets belopp eller ett handskrivet och räknas inte som verkligt.
+         *
+         * Har ett förslag flera sådana bevakningar vinner den **senaste** (säljdag, sedan id): en
+         * ny bevakning ur samma förslag startas i praktiken bara när den förra avbrutits eller gått ut, så den
+         * senaste är det byte som faktiskt fullföljde rådet. Att summera dem hade räknat samma råd
+         * två gånger.
+         */
+        fun saleProceedsByRecord(watches: List<SwitchWatch>): Map<Long, Double> = watches
+            .filter { it.sourceRecordId != null && it.sellTransactionId != null && it.proceedsKr != null }
+            .groupBy { it.sourceRecordId!! }
+            .mapValues { (_, linked) ->
+                linked.maxWith(compareBy<SwitchWatch> { it.soldAtEpochDay }.thenBy { it.id }).proceedsKr!!
+            }
+
         /**
          * Summerar [rows] per sort och urval. `byPlanIndex` räknar bara planens rader — den finns
          * för att avgöra om MAX_SWITCHES_PER_PLAN kan höjas, och en avgiftsrad har ingen

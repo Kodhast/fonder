@@ -107,7 +107,7 @@ class BeslutViewModelTest {
             InProgressSwitches(switchWatchRepo, suggestionRepo, preferencesRepository),
             testTargetPortfolioSource(preferencesRepository, transactionRepo, priceRepo)
         ),
-        FacitSummary(suggestionRepo, facitTransactions, priceRepo, metadataRepo, dispatcher),
+        FacitSummary(suggestionRepo, facitTransactions, priceRepo, metadataRepo, switchWatchRepo, dispatcher),
         preferencesRepository,
         RecordTransaction(
             transactionRepo,
