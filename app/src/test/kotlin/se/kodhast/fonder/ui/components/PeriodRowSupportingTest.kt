@@ -34,7 +34,7 @@ class PeriodRowSupportingTest {
                         valueText = "3 av 5 bättre",
                         valueTone = 1.0,
                         supportingLabel = "5 utvärderade av 6",
-                        supportingValue = "+1 240,00 kr"
+                        supportingValue = "+1 240 kr"
                     )
                     PeriodRow(label = "1–6 månader · 2 st", amount = null, fraction = 0.012, supportingValue = "median · 2 av 2 bättre")
                     PeriodRow(label = "Meravkastning", amount = 120.0, fraction = 0.03, stackValue = true, supportingLabel = "mätt till 2025-12-29 · 89 dagar")
@@ -45,7 +45,7 @@ class PeriodRowSupportingTest {
         composeRule.onNodeWithText("Alla förslag").assertExists()
         composeRule.onNodeWithText("5 utvärderade av 6").assertExists()
         composeRule.onNodeWithText("3 av 5 bättre").assertExists()
-        composeRule.onNodeWithText("+1 240,00 kr").assertExists()
+        composeRule.onNodeWithText("+1 240 kr").assertExists()
         composeRule.onNodeWithText("+1,2 %").assertExists()
         composeRule.onNodeWithText("median · 2 av 2 bättre").assertExists()
         composeRule.onNodeWithText("mätt till 2025-12-29 · 89 dagar").assertExists()

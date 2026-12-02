@@ -128,7 +128,7 @@ private fun ImportRowCard(
             onIncludedChange = onIncludedChange,
             fundName = row.fundName,
             supportingText = stringResource(R.string.format_import_row_isin, row.isin),
-            detail = stringResource(R.string.format_transaktion_rad, SwedishNumberFormat.formatShares(row.shares), MoneyFormat.kr(row.averageCostPerShare)),
+            detail = stringResource(R.string.format_transaktion_rad, SwedishNumberFormat.formatShares(row.shares), MoneyFormat.krExact(row.averageCostPerShare)),
             catalogFunds = catalogFunds,
             matchedFund = rowState.matchedFund,
             matchConfidence = rowState.matchConfidence,

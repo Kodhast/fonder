@@ -368,7 +368,7 @@ private fun HandelseDetails(row: TransaktionRad, onCorrectDate: (Long, LocalDate
         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
     ) {
         Text(
-            stringResource(R.string.format_transaktion_rad, SwedishNumberFormat.formatShares(tx.shares), MoneyFormat.kr(tx.pricePerShare)),
+            stringResource(R.string.format_transaktion_rad, SwedishNumberFormat.formatShares(tx.shares), MoneyFormat.krExact(tx.pricePerShare)),
             style = MonoAmountStyle.merge(AppTheme.typography.itemSubtitle),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

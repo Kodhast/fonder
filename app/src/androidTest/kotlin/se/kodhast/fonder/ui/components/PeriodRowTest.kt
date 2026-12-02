@@ -138,12 +138,12 @@ class PeriodRowTest {
                     label = "Handelsbanken Amerika Småbolag Tema Criteria A1 SEK Ackumulerande",
                     amount = null,
                     fraction = null,
-                    valueText = "1 234,00 kr"
+                    valueText = "1 234 kr"
                 )
             }
         }
 
-        composeRule.onNodeWithText("1 234,00 kr", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("1 234 kr", substring = true).assertIsDisplayed()
     }
 
     @Test

@@ -8,11 +8,31 @@ import se.kodhast.fonder.domain.usecase.MoneyFormat
 class MoneyFormatTest {
 
     @Test
-    fun `kr formaterar med tva decimaler komma och kr-suffix`() {
-        val out = MoneyFormat.kr(1234.5)
-        // sv-SE: decimalkomma och kr-suffix (tusentalsavgränsaren kan vara vanligt/hårt blanksteg).
-        assertTrue("fick: $out", out.contains("234,50"))
-        assertTrue("fick: $out", out.trim().endsWith("kr"))
+    fun `kr formaterar under tusen kronor med tva decimaler komma och kr-suffix`() {
+        val out = MoneyFormat.kr(834.5)
+        assertEquals("834,50 kr", out)
+    }
+
+    @Test
+    fun `kr visar hela kronor fran tusen kronor`() {
+        // sv-SE: tusentalsavgränsaren kan vara vanligt eller hårt blanksteg.
+        fun kr(amount: Double) = MoneyFormat.kr(amount).replace('\u00A0', ' ').replace('\u202F', ' ')
+        assertEquals("1 235 kr", kr(1234.5))
+        assertEquals("412 860 kr", kr(412_860.0))
+        assertEquals("1 000 kr", kr(1000.0))
+        assertEquals("999,99 kr", kr(999.99))
+        // Gränsen gäller beloppet avrundat till ören: aldrig "1 000,00 kr".
+        assertEquals("1 000 kr", kr(999.996))
+        assertEquals("-2 140 kr", kr(-2140.0))
+        assertEquals("-50,00 kr", kr(-50.0))
+        // Kronorna avrundas från det exakta beloppet, inte från det örenavrundade.
+        assertEquals("1 234 kr", kr(1234.495))
+        assertEquals("NaN kr", MoneyFormat.kr(Double.NaN))
+    }
+
+    @Test
+    fun `krExact behaller oren aven over tusen kronor`() {
+        assertEquals("1 234,50 kr", MoneyFormat.krExact(1234.5).replace('\u00A0', ' ').replace('\u202F', ' '))
     }
 
     @Test
@@ -24,7 +44,7 @@ class MoneyFormatTest {
 
     @Test
     fun `krSigned ger plus for inflode och akta minustecken for utflode`() {
-        assertEquals("+2 140,00 kr", MoneyFormat.krSigned(2140.0).replace('\u00A0', ' ').replace('\u202F', ' '))
+        assertEquals("+2 140 kr", MoneyFormat.krSigned(2140.0).replace('\u00A0', ' ').replace('\u202F', ' '))
         assertEquals("−50,00 kr", MoneyFormat.krSigned(-50.0).replace('\u00A0', ' ').replace('\u202F', ' '))
     }
 

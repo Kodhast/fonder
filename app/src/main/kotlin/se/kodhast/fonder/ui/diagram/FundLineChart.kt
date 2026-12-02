@@ -249,12 +249,12 @@ fun FundLineChart(
                 R.string.format_fond_chart_description,
                 stringResource(periodLabelRes(period)),
                 described.size,
-                MoneyFormat.kr(described.minOf { it.second }),
-                MoneyFormat.kr(described.maxOf { it.second })
+                MoneyFormat.krExact(described.minOf { it.second }),
+                MoneyFormat.krExact(described.maxOf { it.second })
             )
             // Snittlinjen nämns med sitt senaste värde (ANA-14) — linjen får inte bara finnas i bilden (UI-3).
             if (showMovingAverage) {
-                stringResource(R.string.format_fond_chart_description_with_average, base, MoneyFormat.kr(windowedAverage.last().second))
+                stringResource(R.string.format_fond_chart_description_with_average, base, MoneyFormat.krExact(windowedAverage.last().second))
             } else {
                 base
             }
@@ -324,13 +324,13 @@ fun FundLineChart(
                         label = stringResource(R.string.fond_chart_legend_price),
                         color = seriesColors[0],
                         symbol = LegendSymbol.LINE,
-                        value = MoneyFormat.kr(visibleSeries.first().first.last().second)
+                        value = MoneyFormat.krExact(visibleSeries.first().first.last().second)
                     ),
                     LegendEntry(
                         label = stringResource(R.string.fond_chart_legend_moving_average),
                         color = ChartSeriesColors.movingAverage,
                         symbol = LegendSymbol.DOTTED_LINE,
-                        value = MoneyFormat.kr(windowedAverage.last().second)
+                        value = MoneyFormat.krExact(windowedAverage.last().second)
                     )
                 ),
                 indexed = false,
