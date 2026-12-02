@@ -178,6 +178,25 @@ interface SwitchWatchDao {
     @Query("SELECT EXISTS(SELECT 1 FROM switch_watches WHERE sellTransactionId = :sellTransactionId AND closedAtEpochDay IS NULL)")
     suspend fun hasOpenForTransaction(sellTransactionId: Long): Boolean
 
+    /**
+     * Sant om transaktionen är sälj- eller köptransaktion i **någon** bevakning, öppen eller stängd
+     * (TRX-10, issue #312) — då är dess datum låst: säljdagen är kandidaternas nollpunkt och
+     * köpdagen bevakningens stängningsdag.
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM switch_watches WHERE sellTransactionId = :transactionId OR buyTransactionId = :transactionId)")
+    suspend fun isLinkedToTransaction(transactionId: Long): Boolean
+
+    /**
+     * Följer en ändrad säljtransaktion (TRX-10, issue #312): likviden i bevakningen som säljet
+     * startade sätts till [proceedsKr] (belopp − avgift) — även en **stängd**: transaktionen är
+     * sanningen om hur mycket, och en ändring är en rättelse av vad som hände. Säljdagen och
+     * allt annat rörs inte.
+     *
+     * @return antal träffade bevakningar (0 när säljet inte hör till någon).
+     */
+    @Query("UPDATE switch_watches SET proceedsKr = :proceedsKr WHERE sellTransactionId = :sellTransactionId")
+    suspend fun updateProceedsForSale(sellTransactionId: Long, proceedsKr: Double): Int
+
     @Insert
     suspend fun insertWatch(watch: SwitchWatchEntity): Long
 

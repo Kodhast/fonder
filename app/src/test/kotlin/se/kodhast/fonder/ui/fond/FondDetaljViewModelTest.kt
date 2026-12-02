@@ -36,6 +36,7 @@ import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
+import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
@@ -100,7 +101,8 @@ class FondDetaljViewModelTest {
 
     private fun transaction(epochDay: Long) = Transaction(fundId = fund.fundId, type = TransactionType.KOP, epochDay = epochDay, shares = 1.0, pricePerShare = 100.0)
 
-    private val fakeTransactionRepo = object : TransactionRepository {
+    // Skrivvägarna FondDetalj inte använder (ändra, rätta datum, radera, töm) går till den delade fake:n.
+    private val fakeTransactionRepo = object : TransactionRepository by FakeTransactionRepository() {
         override fun observeFunds(): Flow<List<Fund>> = funds
         override fun observeTransactions(): Flow<List<Transaction>> = allTransactions
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactionsForFund
@@ -109,9 +111,6 @@ class FondDetaljViewModelTest {
             funds.value = funds.value.map { if (it.fundId == fund.fundId) fund else it }
         }
         override suspend fun addTransaction(tx: Transaction): Long = 0
-        override suspend fun correctDate(id: Long, epochDay: Long) {}
-        override suspend fun deleteTransaction(id: Long) {}
-        override suspend fun clearAll() {}
     }
 
     private val fakePriceRepo = object : FundPriceRepository by FakeCachedPriceRepository() {

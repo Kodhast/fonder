@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -21,10 +22,13 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
 
 /**
  * Verifierar [TransactionRepository.clearAll] (SET-1, töm databasen) och att [TransactionRepository.upsertFund]
- * slår ihop mot lagrad rad i stället för att skriva över den, samt [TransactionRepository.correctDate] (IMP-2, #222).
+ * slår ihop mot lagrad rad i stället för att skriva över den, samt [TransactionRepository.correctDate] (IMP-2, #222)
+ * och [TransactionRepository.updateTransaction] (TRX-10, issue #312).
  */
 @RunWith(AndroidJUnit4::class)
 class RoomTransactionRepositoryTest {
@@ -192,5 +196,113 @@ class RoomTransactionRepositoryTest {
         // En annan rad rörs inte.
         assertEquals(19_100L, all.getValue(other).epochDay)
         assertEquals(true, all.getValue(other).dateEstimated)
+    }
+
+    // --- Ändra en transaktion på plats (TRX-10, issue #312) ---
+
+    private fun watch(sellTransactionId: Long?, buyTransactionId: Long? = null, closed: Boolean = false) = SwitchWatchEntity(
+        sellIsin = "SE0000582033", sellFundName = "Fond A", soldAtEpochDay = 19_200,
+        proceedsKr = 1.0, targetLevel = 4, sourceRecordId = null,
+        closedAtEpochDay = if (closed) 19_210 else null, boughtIsin = if (closed) "SE0001466368" else null,
+        closeReason = if (closed) "KOPT" else null,
+        sellTransactionId = sellTransactionId, buyTransactionId = buyTransactionId
+    )
+
+    @Test
+    fun updateTransaction_behaller_id_och_ror_bara_sin_rad() = runTest {
+        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
+        val edited = db.transactionDao().insert(
+            TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 12.5, pricePerShare = 101.25, fee = 9.0)
+        )
+        val other = db.transactionDao().insert(
+            TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 19_100, shares = 2.0, pricePerShare = 110.0, fee = 1.0)
+        )
+
+        val written = repository.updateTransaction(
+            Transaction(id = edited, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_001, shares = 10.0, pricePerShare = 99.5, fee = 0.0)
+        )
+
+        assertTrue(written)
+        val all = repository.observeTransactions().first().associateBy { it.id }
+        assertEquals(setOf(edited, other), all.keys)
+        val stored = all.getValue(edited)
+        assertEquals(Transaction(id = edited, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_001, shares = 10.0, pricePerShare = 99.5, fee = 0.0), stored)
+        assertEquals(Transaction(id = other, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_100, shares = 2.0, pricePerShare = 110.0, fee = 1.0), all.getValue(other))
+    }
+
+    @Test
+    fun updateTransaction_ror_aldrig_fond_eller_typ() = runTest {
+        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
+        val id = db.transactionDao().insert(TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 1.0, pricePerShare = 100.0))
+
+        repository.updateTransaction(Transaction(id = id, fundId = "ANNAN", type = TransactionType.SALJ, epochDay = 19_000, shares = 2.0, pricePerShare = 100.0))
+
+        val stored = repository.getTransaction(id)!!
+        assertEquals("SHB0000442", stored.fundId)
+        assertEquals(TransactionType.KOP, stored.type)
+        assertEquals(2.0, stored.shares, 1e-9)
+    }
+
+    @Test
+    fun updateTransaction_pa_ett_id_som_inte_finns_skapar_ingen_rad() = runTest {
+        val written = repository.updateTransaction(Transaction(id = 9_999, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_000, shares = 1.0, pricePerShare = 100.0))
+
+        assertFalse(written)
+        assertTrue(repository.observeTransactions().first().isEmpty())
+        assertNull(repository.getTransaction(9_999))
+    }
+
+    @Test
+    fun updateTransaction_rensar_uppskattat_datum_bara_nar_dagen_andras() = runTest {
+        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
+        val id = db.transactionDao().insert(
+            TransactionEntity(fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 1.0, pricePerShare = 100.0, dateEstimated = true)
+        )
+        val base = repository.getTransaction(id)!!
+
+        // Indatans markering läses inte — bara datumet avgör.
+        repository.updateTransaction(base.copy(fee = 5.0, dateEstimated = false))
+        assertEquals(true, repository.getTransaction(id)!!.dateEstimated)
+
+        repository.updateTransaction(base.copy(fee = 5.0, epochDay = 18_990, dateEstimated = true))
+        val stored = repository.getTransaction(id)!!
+        assertEquals(false, stored.dateEstimated)
+        assertEquals(18_990L, stored.epochDay)
+    }
+
+    @Test
+    fun updateTransaction_synkar_likviden_i_saljets_bevakningar_aven_stangda() = runTest {
+        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
+        val saleId = db.transactionDao().insert(TransactionEntity(fundId = "SHB0000442", type = "SALJ", epochDay = 19_200, shares = 3.0, pricePerShare = 50.0))
+        val otherSaleId = db.transactionDao().insert(TransactionEntity(fundId = "SHB0000442", type = "SALJ", epochDay = 19_200, shares = 1.0, pricePerShare = 50.0))
+        val openWatch = db.switchWatchDao().insertWatch(watch(sellTransactionId = saleId))
+        val closedWatch = db.switchWatchDao().insertWatch(watch(sellTransactionId = saleId, closed = true))
+        val otherWatch = db.switchWatchDao().insertWatch(watch(sellTransactionId = otherSaleId))
+        // En bevakning där transaktionen är köpet får aldrig en likvid ur den.
+        val buyWatch = db.switchWatchDao().insertWatch(watch(sellTransactionId = null, buyTransactionId = saleId, closed = true))
+
+        repository.updateTransaction(repository.getTransaction(saleId)!!.copy(shares = 4.0, pricePerShare = 52.0, fee = 8.0))
+
+        suspend fun watchById(id: Long) = db.switchWatchDao().getById(id)!!.toDomain()
+        assertEquals(4.0 * 52.0 - 8.0, watchById(openWatch).proceedsKr!!, 1e-9)
+        val closed = watchById(closedWatch)
+        assertEquals(4.0 * 52.0 - 8.0, closed.proceedsKr!!, 1e-9)
+        assertFalse(closed.isOpen)
+        assertEquals(saleId, closed.sellTransactionId)
+        assertEquals(19_200L, closed.soldAtEpochDay)
+        assertEquals(1.0, watchById(otherWatch).proceedsKr!!, 1e-9)
+        assertEquals(1.0, watchById(buyWatch).proceedsKr!!, 1e-9)
+    }
+
+    @Test
+    fun isLinkedToTransaction_galler_salj_och_kop_i_oppna_och_stangda_bevakningar() = runTest {
+        val dao = db.switchWatchDao()
+        dao.insertWatch(watch(sellTransactionId = 1))
+        dao.insertWatch(watch(sellTransactionId = 2, buyTransactionId = 3, closed = true))
+
+        assertTrue(dao.isLinkedToTransaction(1))
+        assertTrue(dao.isLinkedToTransaction(2))
+        assertTrue(dao.isLinkedToTransaction(3))
+        assertFalse(dao.isLinkedToTransaction(4))
     }
 }

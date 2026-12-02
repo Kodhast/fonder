@@ -18,6 +18,32 @@ interface TransactionDao {
     @Insert
     suspend fun insert(tx: TransactionEntity): Long
 
+    /** En enskild transaktion som ett engångssvar — ändringens läsning före skrivningen (TRX-10). Null när den inte finns. */
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun getById(id: Long): TransactionEntity?
+
+    /**
+     * Ändrar en transaktion på plats (TRX-10, issue #312): handelsdag, antal, kurs och avgift
+     * skrivs om på raden med samma id, så en bevaknings koppling till den
+     * (`sellTransactionId`/`buyTransactionId`) ligger kvar. Fond och typ rörs aldrig — fel fond
+     * eller typ rättas med radera och registrera om.
+     *
+     * [TransactionEntity.dateEstimated] rensas **bara** när dagen faktiskt ändras (IMP-2, #222):
+     * en ändrad avgift på ett importerat köp gör inte det uppskattade datumet känt. Villkoret
+     * står i SQL (`SET` läser radens värden före uppdateringen), så det gäller oavsett anropare.
+     *
+     * @return antal ändrade rader: 1, eller 0 när id:t inte finns — ingen rad skapas.
+     */
+    @Query(
+        """
+        UPDATE transactions
+        SET epochDay = :epochDay, shares = :shares, pricePerShare = :pricePerShare, fee = :fee,
+            dateEstimated = CASE WHEN epochDay = :epochDay THEN dateEstimated ELSE 0 END
+        WHERE id = :id
+        """
+    )
+    suspend fun update(id: Long, epochDay: Long, shares: Double, pricePerShare: Double, fee: Double): Int
+
     /**
      * Rättar handelsdagen och rensar [TransactionEntity.dateEstimated] i samma uppdatering (IMP-2,
      * #222) — ett datum användaren själv satt är inte längre en uppskattning. Returnerar antalet

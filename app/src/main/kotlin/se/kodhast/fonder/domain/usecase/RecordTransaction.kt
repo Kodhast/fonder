@@ -17,7 +17,8 @@ import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.worker.FundPriceRefreshScheduler
 
 /**
- * Den **enda skrivvägen** för transaktioner (BYT-2, issue #143/#144): formuläret (TRX-1),
+ * Den **enda skrivvägen** för transaktioner (BYT-2, issue #143/#144), även för en ändring
+ * ([update], TRX-10, issue #312): formuläret (TRX-1),
  * PDF-importen (IMP-6) och Excel-importen (IMP-5) går alla hit i stället för till
  * [TransactionRepository.addTransaction] direkt. Varje transaktion bär sitt svar på
  * bytesväljaren ([Entry.decision], [SwitchDecision]) — användaren har svarat, appen gissar
@@ -237,6 +238,70 @@ class RecordTransaction internal constructor(
         if (SwitchWatchCalc.isExpired(watch, today, ttl) || SwitchWatchCalc.isExpired(watch.copy(soldAtEpochDay = sale.epochDay), today, ttl)) return null
         val linked = switchWatchRepository.linkSellTransaction(watchId, sale.id, sale.amount - sale.fee, soldAtEpochDay = sale.epochDay)
         return if (linked) watchId else null
+    }
+
+    /** Utfallet av [update]. */
+    sealed interface UpdateResult {
+        /** Ändringen skrevs: samma id, bytets koppling ligger kvar, planen räknas om. */
+        data object Updated : UpdateResult
+
+        /** Inget fält skilde sig från den lagrade raden — inget skrevs och planen räknas inte om. */
+        data object Unchanged : UpdateResult
+
+        /** Transaktionen finns inte längre (raderad medan formuläret var öppet). Ingen rad skapas. */
+        data object NotFound : UpdateResult
+
+        /** Datumet ändrades på en transaktion som hör till ett byte, öppet eller stängt — det är låst. */
+        data object DateLocked : UpdateResult
+
+        /**
+         * Ändringen ger negativt innehav: säljet på [epochDay] säljer [overshootShares] andelar fler
+         * än som fanns då ([TransactionFormValidator.firstNegativeHolding]).
+         */
+        data class NegativeHolding(val epochDay: Long, val overshootShares: Double) : UpdateResult
+    }
+
+    /**
+     * Ändrar en sparad transaktion på plats (TRX-10, issue #312) — samma skrivväg som nya (BYT-2).
+     * Antal, kurs, avgift och datum går att ändra; id:t står kvar, så bevakningens koppling
+     * (`sellTransactionId`/`buyTransactionId`) ligger kvar och är säljet en bevaknings följer
+     * likviden med ([TransactionRepository.updateTransaction]), även i en stängd bevakning.
+     *
+     * Prövas i ordning mot den **lagrade** raden:
+     * 1. finns den inte längre → [UpdateResult.NotFound];
+     * 2. ändrad fond eller typ är ett programmeringsfel ([IllegalArgumentException]) — de rättas
+     *    med radera och registrera om, formuläret låser dem;
+     * 3. ingen skillnad i datum, antal, kurs eller avgift → [UpdateResult.Unchanged], utan skrivning;
+     * 4. ändrat datum på en transaktion i ett byte → [UpdateResult.DateLocked]: säljdagen är
+     *    kandidaternas nollpunkt och köpdagen bevakningens stängningsdag;
+     * 5. fondens hela historik med den ändrade raden får inte bli översåld någonstans
+     *    ([TransactionFormValidator.firstNegativeHolding]) → annars [UpdateResult.NegativeHolding].
+     *
+     * Efter skrivningen begärs **en** omräkning av planen (BYT-3): innehaven eller likviden på väg
+     * har ändrats. [Transaction.dateEstimated] i [transaction] läses inte — markeringen rensas bara
+     * när datumet ändras (IMP-2).
+     */
+    suspend fun update(transaction: Transaction): UpdateResult {
+        val stored = transactionRepository.getTransaction(transaction.id) ?: return UpdateResult.NotFound
+        require(transaction.fundId == stored.fundId && transaction.type == stored.type) {
+            "Fond och typ ändras inte på en sparad transaktion — radera och registrera om."
+        }
+        val dateChanged = transaction.epochDay != stored.epochDay
+        val unchanged = !dateChanged &&
+            transaction.shares == stored.shares &&
+            transaction.pricePerShare == stored.pricePerShare &&
+            transaction.fee == stored.fee
+        if (unchanged) return UpdateResult.Unchanged
+        if (dateChanged && switchWatchRepository.isLinkedToTransaction(transaction.id)) return UpdateResult.DateLocked
+
+        val history = transactionRepository.observeTransactionsForFund(stored.fundId).first()
+        TransactionFormValidator.firstNegativeHolding(history, transaction)?.let { negative ->
+            return UpdateResult.NegativeHolding(negative.epochDay, negative.overshootShares)
+        }
+
+        if (!transactionRepository.updateTransaction(transaction)) return UpdateResult.NotFound
+        scheduler.triggerSwitchPlanScan(force = false)
+        return UpdateResult.Updated
     }
 
     /**

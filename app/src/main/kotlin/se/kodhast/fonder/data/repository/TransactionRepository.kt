@@ -40,10 +40,33 @@ interface TransactionRepository {
      */
     suspend fun addTransaction(tx: Transaction): Long
 
+    /** Den lagrade transaktionen med [id], null när den inte finns (raderad under tiden). */
+    suspend fun getTransaction(id: Long): Transaction?
+
+    /**
+     * Ändrar transaktionen [tx] på plats, med samma id (TRX-10, issue #312): handelsdag, antal,
+     * kurs och avgift. Fond och typ rörs aldrig. Skärmar går via
+     * [se.kodhast.fonder.domain.usecase.RecordTransaction.update] (BYT-2), som prövar ändringen
+     * och begär omräkningen av planen — det här är bara skrivningen.
+     *
+     * I **en** databastransaktion: raden skrivs, och är den säljet i en bevakning (öppen eller
+     * stängd) sätts bevakningens likvid till det nya beloppet minus avgiften — en likvid som inte
+     * följer med hade visat det gamla beloppet på Beslut och räknat fel pengar på väg (BYT-3).
+     * [Transaction.dateEstimated] i [tx] läses inte: markeringen rensas bara när dagen faktiskt
+     * ändras (IMP-2, #222).
+     *
+     * @return sant när raden skrevs; falskt när den inte finns längre — ingen rad skapas och ingen bevakning rörs.
+     */
+    suspend fun updateTransaction(tx: Transaction): Boolean
+
     /**
      * Rättar transaktionens handelsdag till [epochDay] och markerar den som **känd**
      * ([Transaction.dateEstimated] = falskt) i en och samma uppdatering (IMP-2, #222). Övriga fält
      * rörs inte. Ett id som inte finns är ingen ändring — ingen rad skapas.
+     *
+     * På väg bort (issue #312): datumrättningen ska gå via [updateTransaction] genom
+     * `RecordTransaction.update`, som också låser datumet på en transaktion i ett byte och räknar
+     * om planen. Ligger kvar tills Händelsers anrop flyttats.
      */
     suspend fun correctDate(id: Long, epochDay: Long)
 
@@ -96,6 +119,15 @@ class RoomTransactionRepository @Inject constructor(
     }
 
     override suspend fun addTransaction(tx: Transaction): Long = transactionDao.insert(TransactionEntity.fromDomain(tx))
+
+    override suspend fun getTransaction(id: Long): Transaction? = transactionDao.getById(id)?.toDomain()
+
+    override suspend fun updateTransaction(tx: Transaction): Boolean = database.withTransaction {
+        val updated = transactionDao.update(tx.id, tx.epochDay, tx.shares, tx.pricePerShare, tx.fee) == 1
+        // Synken går på länken, inte på tx.type: bara ett sälj kan vara en bevaknings säljtransaktion.
+        if (updated) switchWatchDao.updateProceedsForSale(tx.id, tx.amount - tx.fee)
+        updated
+    }
 
     override suspend fun correctDate(id: Long, epochDay: Long) {
         transactionDao.correctDate(id, epochDay)
