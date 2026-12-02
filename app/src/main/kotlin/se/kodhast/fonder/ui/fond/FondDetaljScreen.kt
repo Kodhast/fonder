@@ -28,12 +28,14 @@ import java.time.format.DateTimeFormatter
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
+import se.kodhast.fonder.domain.usecase.ManualFee
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.TaxCalc
 import se.kodhast.fonder.ui.components.AnalysisGuidanceCard
 import se.kodhast.fonder.ui.components.AnalysisStatusBanner
 import se.kodhast.fonder.ui.components.ApproxTaxRow
+import se.kodhast.fonder.ui.components.EtfBadge
 import se.kodhast.fonder.ui.components.ExpandableInfoRow
 import se.kodhast.fonder.ui.components.PeriodRow
 import se.kodhast.fonder.ui.components.RiskBadge
@@ -45,13 +47,16 @@ import se.kodhast.fonder.ui.diagram.ComparisonChart
 import se.kodhast.fonder.ui.diagram.FundLineChart
 import se.kodhast.fonder.ui.navigation.TransactionFormKey
 import se.kodhast.ui.components.AppButton
+import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.AppDivider
 import se.kodhast.ui.components.AppTextField
 import se.kodhast.ui.components.ButtonVariant
+import se.kodhast.ui.components.ConfirmDialog
 import se.kodhast.ui.components.EmptyState
 import se.kodhast.ui.components.EntityDetailScreen
 import se.kodhast.ui.components.Foldout
 import se.kodhast.ui.components.GroupLabel
+import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionHeader
@@ -107,6 +112,7 @@ fun FondDetaljScreen(
         onFollowFee = { recordId -> onOpenTransactionForm(TransactionFormKey.follow(fundId, recordId)) },
         onStartSwitchWatch = { viewModel.onEvent(FondDetaljEvent.StartSwitchWatch(it)) },
         onRetry = { viewModel.onEvent(FondDetaljEvent.Retry) },
+        onFeeEvent = viewModel::onEvent,
         modifier = modifier
     )
 }
@@ -127,8 +133,11 @@ fun FondDetaljContent(
     onFollow: (SwitchPlanResolver.Suggestion) -> Unit = {},
     onFollowFee: (Long) -> Unit = {},
     onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit = {},
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    /** Avgiftsradens och dialogens händelser (POR-11): [FondDetaljEvent.FeeDialogOpened], `FeeTextChanged`, `FeeSaved`, `FeeDialogDismissed`. */
+    onFeeEvent: (FondDetaljEvent) -> Unit = {}
 ) {
+    state.feeDialog?.let { dialog -> FeeDialog(dialog, onFeeEvent) }
     EntityDetailScreen(
         state = state.fund,
         // Inget centrerat huvud: namnet står i den lilla toppraden, och märkningarna (status,
@@ -162,7 +171,8 @@ fun FondDetaljContent(
                 onSuggestionExpand = onSuggestionExpand,
                 onFollow = onFollow,
                 onFollowFee = onFollowFee,
-                onStartSwitchWatch = onStartSwitchWatch
+                onStartSwitchWatch = onStartSwitchWatch,
+                onFeeEvent = onFeeEvent
             )
         }
     }
@@ -177,7 +187,8 @@ private fun ColumnScope.FondDetaljSections(
     onSuggestionExpand: (String) -> Unit,
     onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
     onFollowFee: (Long) -> Unit,
-    onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit
+    onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit,
+    onFeeEvent: (FondDetaljEvent) -> Unit
 ) {
     // remember: listan är redan sorterad (fallande) av ViewModel:en, så det här är en ren
     // omvändning + mappning — men utan remember kördes den vid varje recomposition, och
@@ -188,19 +199,24 @@ private fun ColumnScope.FondDetaljSections(
         fund.prices.sortedBy { it.epochDay }.map { it.epochDay to it.nav }
     }
     FundHeader(state = state)
+    state.feeStatus?.let { FeeRow(status = it, onChange = { onFeeEvent(FondDetaljEvent.FeeDialogOpened) }) }
     if (fund.analysis != null) {
         AnalysisStatusBanner(analysis = fund.analysis)
         AnalysisGuidanceCard(analysis = fund.analysis)
     }
-    SwitchDecisionSection(
-        state = state,
-        chartPoints = chartPoints,
-        onSuggestionExpand = onSuggestionExpand,
-        onFollow = onFollow,
-        onFollowFee = onFollowFee,
-        onStartSwitchWatch = onStartSwitchWatch
-    )
-    AppDivider()
+    // En börshandlad fond jämförs inte mot billigare alternativ (POR-11) – avsnittet står bara kvar om
+    // riskprofilens bytesplan nämner den.
+    if (!fund.etf || state.switchPlan.isNotEmpty()) {
+        SwitchDecisionSection(
+            state = state,
+            chartPoints = chartPoints,
+            onSuggestionExpand = onSuggestionExpand,
+            onFollow = onFollow,
+            onFollowFee = onFollowFee,
+            onStartSwitchWatch = onStartSwitchWatch
+        )
+        AppDivider()
+    }
     FundLineChart(
         points = chartPoints,
         purchaseEpochDays = fund.purchaseEpochDays,
@@ -224,13 +240,74 @@ private fun ColumnScope.FondDetaljSections(
         expanded = glossaryExpanded,
         onToggle = { glossaryExpanded = !glossaryExpanded }
     ) {
-        AnalysisGlossary()
+        AnalysisGlossary(etf = fund.etf)
     }
     if (fund.isin == null) {
         IsinInput(
             suggestedIsin = fund.suggestedIsin,
             onConfirm = onIsinConfirm,
             modifier = Modifier.padding(bottom = Spacing.s)
+        )
+    }
+    if (fund.etf) {
+        ItemRowText(title = null, subtitle = stringResource(R.string.fond_etf_note), modifier = Modifier.padding(bottom = Spacing.s))
+    }
+}
+
+/**
+ * Avgiftsraden (POR-11, issue #304) för en fond där källan saknar avgift: "Avgift okänd" med "Ange avgift",
+ * eller den angivna avgiften med årskostnaden och "Ändra". Saknas värdet utelämnas kronorna.
+ */
+@Composable
+private fun FeeRow(status: ManualFee.Status, onChange: () -> Unit) {
+    val manual = status as? ManualFee.Status.Manual
+    val annualFeeKr = manual?.annualFeeKr
+    AppCard {
+        ItemRow(
+            title = manual?.let { stringResource(R.string.format_fond_fee_manual_title, MoneyFormat.feePercent(it.percent)) }
+                ?: stringResource(R.string.fond_fee_unknown_title),
+            subtitle = when {
+                manual == null -> stringResource(R.string.fond_fee_unknown_body)
+                annualFeeKr != null -> stringResource(R.string.format_fond_fee_manual_body_kr, MoneyFormat.krWhole(annualFeeKr))
+                else -> stringResource(R.string.fond_fee_manual_body)
+            },
+            trailing = {
+                if (manual == null) {
+                    AppButton(text = stringResource(R.string.fond_fee_set), onClick = onChange, variant = ButtonVariant.Secondary)
+                } else {
+                    AppButton(
+                        text = stringResource(R.string.fond_fee_change),
+                        onClick = onChange,
+                        variant = ButtonVariant.Text,
+                        contentDescription = stringResource(R.string.fond_fee_change_a11y)
+                    )
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Dialogen "Ange avgift" (POR-11): android-ui:s [ConfirmDialog] med ett decimalfält. Texten och prövningen
+ * ligger i ViewModeln ([FondDetaljEvent.FeeSaved]) – ett orimligt värde ger fälttexten och dialogen står kvar.
+ */
+@Composable
+private fun FeeDialog(dialog: FeeDialogState, onEvent: (FondDetaljEvent) -> Unit) {
+    ConfirmDialog(
+        title = stringResource(R.string.fond_fee_set),
+        message = stringResource(R.string.fond_fee_dialog_body),
+        confirmLabel = stringResource(R.string.save),
+        onConfirm = { onEvent(FondDetaljEvent.FeeSaved) },
+        onDismiss = { onEvent(FondDetaljEvent.FeeDialogDismissed) },
+        dismissLabel = stringResource(R.string.cancel)
+    ) {
+        AppTextField(
+            value = dialog.text,
+            onValueChange = { onEvent(FondDetaljEvent.FeeTextChanged(it)) },
+            label = stringResource(R.string.fond_fee_dialog_label),
+            error = if (dialog.invalid) stringResource(R.string.fond_fee_dialog_error) else null,
+            suffix = "%",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
         )
     }
 }
@@ -246,6 +323,7 @@ private fun FundHeader(state: FondDetaljUiState, modifier: Modifier = Modifier) 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             content.analysis?.status?.let { status -> StatusDot(status) }
             RiskBadge(level = state.riskLevel)
+            if (content.etf) EtfBadge()
         }
         val firstPurchaseEpochDay = content.firstPurchaseEpochDay
         val netInvested = content.netInvested
@@ -710,10 +788,11 @@ private fun SignalRow(level: FundAnalysisCalc.SignalLevel, label: String, explan
  * utfällbar. Rubriken sätts av den hopfällda sektionen runt omkring (ANA-10), inte här.
  */
 @Composable
-private fun AnalysisGlossary(modifier: Modifier = Modifier) {
+private fun AnalysisGlossary(etf: Boolean, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         val terms = listOf(
-            R.string.analys_glossary_nav_term to R.string.analys_glossary_nav_def,
+            // En börshandlad fond har en börskurs, inget NAV (POR-11).
+            if (etf) R.string.analys_glossary_kurs_term to R.string.analys_glossary_kurs_def else R.string.analys_glossary_nav_term to R.string.analys_glossary_nav_def,
             R.string.analys_glossary_gav_term to R.string.analys_glossary_gav_def,
             R.string.analys_glossary_cagr_term to R.string.analys_glossary_cagr_def,
             R.string.analys_glossary_sma_term to R.string.analys_glossary_sma_def,

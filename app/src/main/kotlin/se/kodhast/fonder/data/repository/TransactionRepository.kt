@@ -15,6 +15,7 @@ import se.kodhast.fonder.data.room.daos.TransactionDao
 import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.Transaction
 
 /** Kontrakt för fonder och deras transaktioner (single source of truth = Room). */
@@ -30,8 +31,22 @@ interface TransactionRepository {
      * magra katalog-/sökträffen i handen. Utan sammanslagningen raderade ett andra "Lägg till"
      * från Fondsök ett bekräftat ISIN och därmed kurskedjan för fonden. Samma princip som
      * [se.kodhast.fonder.data.repository.FundMetadataRepository]s `toEntityPreservingDerivedState`.
+     *
+     * Av samma skäl (issue #304): [Fund.manualFeePercent] bevaras när det inkommande värdet är null —
+     * den sätts och rensas bara av [setManualFeePercent] — och [Fund.instrumentType] bevaras när det
+     * inkommande är standardvärdet [InstrumentType.FUND]. En sökträff eller importrad bär alltid
+     * standardvärdena och får inte radera användarens avgift eller göra en ETF till en vanlig fond.
+     * Läsningen och skrivningen sker i en transaktion, så en samtidig [setManualFeePercent] inte tappas.
      */
     suspend fun upsertFund(fund: Fund)
+
+    /**
+     * Sätter ([percent]) eller rensar (null) avgiften användaren angett för fonden (issue #304), i
+     * procent som [Fund.manualFeePercent]: 0,20 % är `0.2`. Bara det fältet skrivs; en fond som inte
+     * finns är ingen ändring — ingen rad skapas. Att värdet är rimligt prövas av anroparen;
+     * ett värde utanför 0–100 (eller NaN) är ett programmeringsfel och kastar [IllegalArgumentException].
+     */
+    suspend fun setManualFeePercent(fundId: String, percent: Double?)
 
     /**
      * Skriver raden — **bara** raden. Skärmar och importer ska inte anropa den här direkt utan gå
@@ -96,15 +111,15 @@ class RoomTransactionRepository @Inject constructor(
     override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactionDao.observeForFund(fundId).map { list -> list.map(TransactionEntity::toDomain) }
 
     override suspend fun upsertFund(fund: Fund) {
-        val stored = fundDao.getByFundId(fund.fundId)
-        fundDao.upsert(
-            FundEntity.fromDomain(
-                fund.copy(
-                    isin = fund.isin ?: stored?.isin,
-                    fondlistaFundId = fund.fondlistaFundId ?: stored?.fondlistaFundId
-                )
-            )
-        )
+        database.withTransaction {
+            val stored = fundDao.getByFundId(fund.fundId)?.toDomain()
+            fundDao.upsert(FundEntity.fromDomain(fund.mergedOver(stored)))
+        }
+    }
+
+    override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
+        requireManualFeePercent(percent)
+        fundDao.setManualFeePercent(fundId, percent)
     }
 
     override suspend fun addTransaction(tx: Transaction): Long = transactionDao.insert(TransactionEntity.fromDomain(tx))
@@ -138,4 +153,22 @@ class RoomTransactionRepository @Inject constructor(
             fundDao.deleteAll()
         }
     }
+}
+
+/**
+ * Den inkommande fonden sammanslagen med den lagrade raden ([stored], null om ny) enligt
+ * [TransactionRepository.upsertFund]: ett ifyllt värde vinner, ett tomt (null, eller standardvärdet
+ * [InstrumentType.FUND]) behåller det lagrade. Ren funktion, så regeln kan testas utan Room och den
+ * delade fake:n följer samma regel.
+ */
+internal fun Fund.mergedOver(stored: Fund?): Fund = copy(
+    isin = isin ?: stored?.isin,
+    fondlistaFundId = fondlistaFundId ?: stored?.fondlistaFundId,
+    instrumentType = if (instrumentType == InstrumentType.FUND) stored?.instrumentType ?: InstrumentType.FUND else instrumentType,
+    manualFeePercent = manualFeePercent ?: stored?.manualFeePercent
+)
+
+/** Kontraktet för [TransactionRepository.setManualFeePercent]: null eller en procentsiffra 0–100 (NaN nekas). */
+internal fun requireManualFeePercent(percent: Double?) {
+    require(percent == null || percent in 0.0..100.0) { "Avgiften ska vara null eller en procentsiffra 0–100" }
 }

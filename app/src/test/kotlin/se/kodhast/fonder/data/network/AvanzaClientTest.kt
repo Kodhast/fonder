@@ -57,4 +57,16 @@ class AvanzaClientTest {
             url
         )
     }
+
+    @Test
+    fun `instrumentSearchBody soker alla typer pa forsta sidan och escapar fragan`() {
+        assertEquals(
+            """{"query":"IE00BMFKG444","searchFilter":{"types":[]},"pagination":{"from":0,"size":10}}""",
+            AvanzaClient.instrumentSearchBody("IE00BMFKG444")
+        )
+        assertEquals(
+            """{"query":"a\"b","searchFilter":{"types":[]},"pagination":{"from":0,"size":10}}""",
+            AvanzaClient.instrumentSearchBody("a\"b")
+        )
+    }
 }

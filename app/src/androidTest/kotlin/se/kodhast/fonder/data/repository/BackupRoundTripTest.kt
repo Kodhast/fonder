@@ -34,6 +34,7 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DownturnReaction
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.RiskProfileAnswers
@@ -97,7 +98,18 @@ class BackupRoundTripTest {
 
     private suspend fun seed() {
         db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"))
-        db.fundDao().upsert(FundEntity(fundId = "LU0055631609", name = "Fond B", currency = "USD", isin = null, fondlistaFundId = null))
+        // Issue #304: en börshandlad fond med avgiften angiven av användaren (0,20 % lagras som 0.2).
+        db.fundDao().upsert(
+            FundEntity(
+                fundId = "LU0055631609",
+                name = "Fond B",
+                currency = "USD",
+                isin = null,
+                fondlistaFundId = null,
+                instrumentType = "ETF",
+                manualFeePercent = 0.2
+            )
+        )
         db.transactionDao().insert(
             TransactionEntity(id = 11, fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 12.5, pricePerShare = 178.25, fee = 25.0, dateEstimated = true)
         )
@@ -244,6 +256,9 @@ class BackupRoundTripTest {
         assertEquals("SHB0000442", funds[1].fondlistaFundId)
         assertNull(funds[0].isin)
         assertEquals("USD", funds[0].currency)
+        // Instrumenttypen och den angivna avgiften (issue #304) — i båda lägena.
+        assertEquals(listOf(InstrumentType.ETF, InstrumentType.FUND), funds.map { it.toDomain().instrumentType })
+        assertEquals(listOf(0.2, null), funds.map { it.manualFeePercent })
 
         val txs = db.transactionDao().getAll().sortedBy { it.id }
         assertEquals(listOf(11L, 12L), txs.map { it.id })

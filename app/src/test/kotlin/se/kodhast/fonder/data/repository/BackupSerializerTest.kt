@@ -14,6 +14,7 @@ import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DownturnReaction
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.RiskProfileAnswers
@@ -46,7 +47,17 @@ class BackupSerializerTest {
         switchWatchTtlDays = 60L,
         funds = listOf(
             Fund(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"),
-            Fund(fundId = "LU0055631609", name = "Fond utan koder", currency = "USD", isin = null, fondlistaFundId = null)
+            // Issue #304: en börshandlad fond med avgiften angiven av användaren (0,20 %). Fond A har
+            // standardvärdena, så båda lägena finns i filen.
+            Fund(
+                fundId = "LU0055631609",
+                name = "Fond utan koder",
+                currency = "USD",
+                isin = null,
+                fondlistaFundId = null,
+                instrumentType = InstrumentType.ETF,
+                manualFeePercent = 0.2
+            )
         ),
         transactions = listOf(
             Transaction(id = 7, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_000, shares = 12.5, pricePerShare = 178.25, fee = 25.0, dateEstimated = true),
@@ -237,7 +248,7 @@ class BackupSerializerTest {
             root.getValue("suggestionDismissals").jsonArray.first().jsonObject.keys
         )
         assertEquals(
-            setOf("fundId", "name", "currency", "isin", "fondlistaFundId"),
+            setOf("fundId", "name", "currency", "isin", "fondlistaFundId", "instrumentType", "manualFeePercent"),
             root.getValue("funds").jsonArray.first().jsonObject.keys
         )
         assertEquals(
@@ -335,6 +346,30 @@ class BackupSerializerTest {
         assertTrue(old.transactions.none { it.dateEstimated })
         assertEquals(listOf(19_000L, 19_500L), old.transactions.map { it.epochDay })
         assertEquals(BackupPayload.FORMAT_VERSION, old.formatVersion)
+    }
+
+    @Test
+    fun `instrumenttypen och den angivna avgiften overlever och en aldre fil utan dem lases som fonder utan avgift`() {
+        // Issue #304: avgiften är användarens egen inmatning och går inte att hämta igen; typen avgör
+        // texter och uppslag. Avgiften lagras i procent (0,20 % = 0.2), som källans totalFee.
+        val restored = BackupSerializer.decode(BackupSerializer.encode(fullPayload())).getOrThrow()
+        assertEquals(listOf(InstrumentType.FUND, InstrumentType.ETF), restored.funds.map { it.instrumentType })
+        assertEquals(listOf(null, 0.2), restored.funds.map { it.manualFeePercent })
+
+        // En fil från före #304 saknar nycklarna: samma formatversion, vanliga fonder utan
+        // angiven avgift — aldrig en avvisad fil, aldrig en påhittad avgift.
+        val utanFalten = BackupSerializer.encode(fullPayload())
+            .replace(Regex(",\\s*\"instrumentType\": \"[A-Z]+\""), "")
+            .replace(Regex(",\\s*\"manualFeePercent\": ([0-9.]+|null)"), "")
+        assertFalse(utanFalten.contains("instrumentType") || utanFalten.contains("manualFeePercent"))
+        val old = BackupSerializer.decode(utanFalten).getOrThrow()
+        assertEquals(fullPayload().utanInstrumentfalten(), old)
+        assertEquals(BackupPayload.FORMAT_VERSION, old.formatVersion)
+
+        // Den incheckade filen från en tidigare version (#253) läses likadant.
+        val fil = checkNotNull(javaClass.getResource("/backup/fore-paketbytet-253.json")).readText()
+        val fromFile = BackupSerializer.decode(fil).getOrThrow().funds
+        assertTrue(fromFile.all { it.instrumentType == InstrumentType.FUND && it.manualFeePercent == null })
     }
 
     @Test
@@ -529,9 +564,27 @@ class BackupSerializerTest {
     @Test
     fun `en fil fran fore paketbytet lases utan att nagot tappas`() {
         val text = checkNotNull(javaClass.getResource("/backup/fore-paketbytet-253.json")).readText()
+        // Filen är äldre än fondens instrumenttyp och angivna avgift (#304): de läses som standardvärden,
+        // och de nycklarna är de enda som skiljer dagens kodning från filen.
+        val expected = fullPayload().utanInstrumentfalten()
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
-        assertEquals(fullPayload(), BackupSerializer.decode(text).getOrThrow())
-        assertEquals(Json.parseToJsonElement(text), Json.parseToJsonElement(BackupSerializer.encode(fullPayload())))
+        assertEquals(expected, BackupSerializer.decode(text).getOrThrow())
+        assertEquals(
+            Json.parseToJsonElement(text),
+            Json.parseToJsonElement(BackupSerializer.encode(expected)).jsonObject.utanFondnycklar(INSTRUMENT_KEYS)
+        )
+    }
+
+    /** [fullPayload] som den läses ur en fil från före #304: fonderna med standardvärdena för de nya fälten. */
+    private fun BackupPayload.utanInstrumentfalten() = copy(funds = funds.map { it.copy(instrumentType = InstrumentType.FUND, manualFeePercent = null) })
+
+    private fun JsonObject.utanFondnycklar(keys: Set<String>) = JsonObject(
+        this + ("funds" to JsonArray(getValue("funds").jsonArray.map { fund -> JsonObject(fund.jsonObject.filterKeys { it !in keys }) }))
+    )
+
+    private companion object {
+        /** Fondens nycklar som tillkom i issue #304 – saknas i filer skrivna före den. */
+        val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
     }
 }

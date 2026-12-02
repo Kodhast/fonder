@@ -38,8 +38,15 @@ class FakeTransactionRepository(
 
     override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactions.map { all -> all.filter { it.fundId == fundId } }
 
+    /** Samma sammanslagning mot lagrad rad som [RoomTransactionRepository] ([mergedOver]). */
     override suspend fun upsertFund(fund: Fund) {
-        funds.value = funds.value.filterNot { it.fundId == fund.fundId } + fund
+        val stored = funds.value.firstOrNull { it.fundId == fund.fundId }
+        funds.value = funds.value.filterNot { it.fundId == fund.fundId } + fund.mergedOver(stored)
+    }
+
+    override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
+        requireManualFeePercent(percent)
+        funds.value = funds.value.map { if (it.fundId == fundId) it.copy(manualFeePercent = percent) else it }
     }
 
     override suspend fun addTransaction(tx: Transaction): Long {

@@ -22,6 +22,7 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 
@@ -142,6 +143,38 @@ class RoomTransactionRepositoryTest {
         repository.upsertFund(fund.copy(isin = "SE0000582033"))
 
         assertEquals("SE0000582033", repository.observeFunds().first().single().isin)
+    }
+
+    @Test
+    fun upsertFund_behaller_angiven_avgift_och_etf_markering_mot_en_mager_soktraff() = runTest {
+        // Issue #304: en sökträff eller importrad bär standardvärdena (FUND, ingen avgift) och får
+        // inte radera användarens avgift eller göra en ETF till en vanlig fond.
+        val etf = Fund(fundId = "IE00BMFKG444", name = "Testindex ETF", isin = "IE00BMFKG444", instrumentType = InstrumentType.ETF)
+        repository.upsertFund(etf)
+        repository.setManualFeePercent(etf.fundId, 0.2)
+
+        repository.upsertFund(Fund(fundId = etf.fundId, name = "Testindex ETF"))
+
+        val stored = repository.observeFunds().first().single()
+        assertEquals(InstrumentType.ETF, stored.instrumentType)
+        assertEquals(0.2, stored.manualFeePercent!!, 1e-12)
+        assertEquals("IE00BMFKG444", stored.isin)
+    }
+
+    @Test
+    fun setManualFeePercent_satter_och_rensar_bara_avgiften() = runTest {
+        val fund = Fund(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "FL-442")
+        repository.upsertFund(fund)
+
+        repository.setManualFeePercent(fund.fundId, 0.35)
+        assertEquals(fund.copy(manualFeePercent = 0.35), repository.observeFunds().first().single())
+
+        repository.setManualFeePercent(fund.fundId, null)
+        assertEquals(fund, repository.observeFunds().first().single())
+
+        // En fond som inte finns är ingen ändring — ingen rad skapas.
+        repository.setManualFeePercent("SE0000000000", 0.5)
+        assertEquals(1, db.fundDao().getAll().size)
     }
 
     @Test

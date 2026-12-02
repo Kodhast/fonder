@@ -32,12 +32,21 @@ import se.kodhast.fonder.domain.model.FundCatalog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
+import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.usecase.FundMetadataFreshness
 import se.kodhast.fonder.domain.usecase.FundNameKey
+import se.kodhast.fonder.testing.XNAS_SEARCH_HITS
 
 private class FakeAvanzaSource(var response: String = """{"fundListViews":[],"totalNoFunds":0,"filterCounts":{}}""") : AvanzaSource {
     var lastRequestBody: String? = null
     var fetchFundListCallCount = 0
+
+    /** ETF-sökningens och detaljvyns svar (issue #304) — kastar när de är null, som ett nätverksfel. */
+    var instrumentSearchResponse: String? = """{"hits":[]}"""
+    var etfDetailsResponse: String? = "{}"
+    var instrumentSearchCount = 0
+    var etfDetailsCount = 0
+    var lastEtfDetailsOrderbookId: String? = null
     private val queue = ArrayDeque<String>()
 
     /** Köar svar som returneras i turordning, ett per anrop — [response] används när kön är tom. */
@@ -53,6 +62,16 @@ private class FakeAvanzaSource(var response: String = """{"fundListViews":[],"to
         fetchFundListCallCount++
         return if (queue.isNotEmpty()) queue.removeFirst() else response
     }
+    override suspend fun searchInstruments(query: String): String {
+        instrumentSearchCount++
+        return instrumentSearchResponse ?: throw IOException("nätverksfel")
+    }
+    override suspend fun fetchEtf(orderbookId: String): String = ""
+    override suspend fun fetchEtfDetails(orderbookId: String): String {
+        etfDetailsCount++
+        lastEtfDetailsOrderbookId = orderbookId
+        return etfDetailsResponse ?: throw IOException("nätverksfel")
+    }
 }
 
 private class FailingAvanzaSource : AvanzaSource {
@@ -60,6 +79,9 @@ private class FailingAvanzaSource : AvanzaSource {
     override suspend fun fetchGuide(orderbookId: String): String = ""
     override suspend fun fetchChart(orderbookId: String, from: LocalDate, to: LocalDate): String = ""
     override suspend fun fetchFundList(requestBody: String): String = throw IOException("nätverksfel")
+    override suspend fun searchInstruments(query: String): String = throw IOException("nätverksfel")
+    override suspend fun fetchEtf(orderbookId: String): String = throw IOException("nätverksfel")
+    override suspend fun fetchEtfDetails(orderbookId: String): String = throw IOException("nätverksfel")
 }
 
 private class FakeFundMetadataDao : FundMetadataDao {
@@ -137,7 +159,10 @@ class FundMetadataRepositoryTest {
     @After
     fun tearDown() = unmockkStatic(Log::class)
 
-    private fun repo(source: AvanzaSource, fundPriceRepository: FundPriceRepository = FakeFundPriceRepository()) = AvanzaFundMetadataRepository(source, dao, preferencesRepository, fundPriceRepository)
+    /** Bevakade fonder — en ETF här styr ETF-vägen (issue #304). */
+    private val transactionRepository = FakeTransactionRepository()
+
+    private fun repo(source: AvanzaSource, fundPriceRepository: FundPriceRepository = FakeFundPriceRepository()) = AvanzaFundMetadataRepository(source, dao, preferencesRepository, fundPriceRepository, transactionRepository)
 
     private fun fundListJson(totalNoFunds: Int, funds: List<Triple<String, String, String>>): String {
         val views = funds.joinToString(",") { (isin, name, region) ->
@@ -718,6 +743,191 @@ class FundMetadataRepositoryTest {
         // samma totalNoFunds som baslinjen ska tolkas som "källan ignorerar filtret" och
         // besvaras ur cachen — bara möjligt om baslinjen fortfarande är 1499, inte 1.
         assertBaselineIntact(source, repository)
+    }
+
+    // --- ETF:er (issue #304) ---
+
+    private val etfIsin = "IE00BMFKG444"
+
+    /** Bevakad ETF — fundId är ISIN:et, som för varje fond tillagd via ISIN-uppslaget. */
+    private val etfFund = Fund(fundId = etfIsin, name = "Xtrackers NASDAQ 100 UCITS ETF 1C", isin = etfIsin, instrumentType = InstrumentType.ETF)
+
+    private val etfSearchHits = XNAS_SEARCH_HITS
+
+    /** Trimmat utdrag av `market-etf/2143396/details` (verifierat live 2026-12-02). */
+    private val etfDetails = """{"assetCategory":"Aktier","category":"Aktieindex","subCategory":"Nasdaq-100","issuer":"DWS","riskScore":"FIVE","holdingPeriod":"UNDEFINED","introDate":"2025-08-20","portfolioDate":"2026-10-31"}"""
+
+    private fun etfSource() = FakeAvanzaSource().apply {
+        instrumentSearchResponse = etfSearchHits
+        etfDetailsResponse = etfDetails
+    }
+
+    @Test
+    fun `metadataFor ger en bevakad ETF en rad med risk ur detaljvyn utan att fraga fondlistan`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val source = etfSource()
+
+        val metadata = repo(source).metadataFor(listOf(etfIsin))[etfIsin]
+
+        assertEquals(5, metadata?.risk)
+        assertEquals("DWS", metadata?.companyName)
+        assertEquals("Aktieindex, Nasdaq-100", metadata?.category)
+        assertNull(metadata?.totalFee)
+        assertEquals("2143396", source.lastEtfDetailsOrderbookId)
+        assertEquals(0, source.fetchFundListCallCount)
+        // Raden är cachad: nästa läsning ur samma TTL-period kostar inga anrop.
+        assertEquals(5, dao.stored[etfIsin]?.risk)
+        assertEquals(LocalDate.now().toEpochDay(), dao.stored[etfIsin]?.fetchedAtEpochDay)
+    }
+
+    @Test
+    fun `metadataFor slar upp en ETF en gang per TTL-period, inte per anrop`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val source = etfSource()
+        val repository = repo(source)
+
+        repository.metadataFor(listOf(etfIsin))
+        repository.metadataFor(listOf(etfIsin))
+
+        assertEquals(1, source.instrumentSearchCount)
+        assertEquals(1, source.etfDetailsCount)
+    }
+
+    @Test
+    fun `metadataFor hamtar om en inaktuell ETF-rad och bevarar det harledda tillstandet`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val today = LocalDate.now()
+        dao.stored[etfIsin] = fundMetadataEntity(isin = etfIsin, name = "Xtrackers NASDAQ 100 UCITS ETF 1C").copy(
+            totalFee = null,
+            risk = 4,
+            fetchedAtEpochDay = today.minusDays(FundMetadataFreshness.FEE_TTL_DAYS + 1).toEpochDay(),
+            comparisonResolvedAtEpochDay = today.minusDays(2).toEpochDay()
+        )
+        val source = etfSource()
+
+        val metadata = repo(source).metadataFor(listOf(etfIsin))[etfIsin]
+
+        assertEquals(5, metadata?.risk)
+        assertEquals(1, source.etfDetailsCount)
+        assertEquals(today.minusDays(2).toEpochDay(), metadata?.comparisonResolvedAtEpochDay)
+    }
+
+    @Test
+    fun `metadataFor gor inget ETF-anrop for en fond som finns i fondlistan`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val source = etfSource().apply { response = fullListJson(1, listOf(fundView("SE1", "Fond Ett", totalFee = 0.5, indexFund = false, tags = emptyList()))) }
+
+        val result = repo(source).metadataFor(listOf("SE1"))
+
+        assertEquals(0.5, result["SE1"]?.totalFee ?: -1.0, 1e-9)
+        assertEquals(0, source.instrumentSearchCount)
+        assertEquals(0, source.etfDetailsCount)
+    }
+
+    @Test
+    fun `metadataFor gor inget ETF-anrop for en okand isin som inte ar en bevakad ETF`() = runTest {
+        val source = etfSource().apply { response = fullListJson(0, emptyList()) }
+
+        val result = repo(source).metadataFor(listOf(etfIsin))
+
+        assertTrue(result.isEmpty())
+        assertEquals(0, source.instrumentSearchCount)
+    }
+
+    @Test
+    fun `metadataFor nar ETF-kallan felar skrivs ingen rad och inget kraschar`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val source = etfSource().apply { etfDetailsResponse = null }
+
+        val result = repo(source).metadataFor(listOf(etfIsin))
+
+        assertTrue(result.isEmpty())
+        assertNull(dao.stored[etfIsin])
+    }
+
+    @Test
+    fun `metadataFor nar ETF-sokningen felar behalls den inaktuella raden`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        dao.stored[etfIsin] = fundMetadataEntity(isin = etfIsin, name = "Xtrackers NASDAQ 100 UCITS ETF 1C").copy(totalFee = null, risk = 4, fetchedAtEpochDay = 0)
+        val source = etfSource().apply { instrumentSearchResponse = null }
+
+        val metadata = repo(source).metadataFor(listOf(etfIsin))[etfIsin]
+
+        assertEquals(4, metadata?.risk)
+        assertEquals(0L, dao.stored[etfIsin]?.fetchedAtEpochDay)
+    }
+
+    @Test
+    fun `metadataFor for en ETF utan notering i kronor skriver ingen rad och fragar inte detaljvyn`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val source = etfSource().apply {
+            instrumentSearchResponse = """{"hits":[{"type":"EXCHANGE_TRADED_FUND","title":"X (XNAS)","orderBookId":"1233192","price":{"currency":"EUR"}}]}"""
+        }
+
+        val result = repo(source).metadataFor(listOf(etfIsin))
+
+        assertTrue(result.isEmpty())
+        assertEquals(0, source.etfDetailsCount)
+        assertNull(dao.stored[etfIsin])
+    }
+
+    @Test
+    fun `en cachad ETF-rad blir aldrig kandidat i offline-fragorna`() = runTest {
+        // Issue #304: ETF-raden ligger i samma cache som offline-frågorna läser. Den saknar avgift,
+        // 12-månadersavkastning och taggar, så den får aldrig föreslås som köpkandidat, billigare
+        // alternativ eller referensfond – inte ens på sin egen risknivå och som "indexfond".
+        transactionRepository.funds.value = listOf(etfFund)
+        repo(etfSource()).metadataFor(listOf(etfIsin))
+        val etfRow = dao.stored.getValue(etfIsin)
+        assertEquals(5, etfRow.risk)
+        assertTrue(etfRow.indexFund)
+        dao.stored["SE_FOND"] = fundMetadataEntity(
+            isin = "SE_FOND",
+            name = "Vanlig Fond",
+            availableAtHandelsbanken = true,
+            availabilityResolvedAtEpochDay = LocalDate.now().toEpochDay()
+        ).copy(
+            totalFee = 0.4,
+            risk = 5,
+            indexFund = true,
+            developmentOneYear = 0.1,
+            tagsJson = """[{"title":"Aktiefond","category":"TYPE"},{"title":"Global","category":"COMMON_REGION"}]"""
+        )
+        val fundPriceRepo = FakeFundPriceRepository()
+        val offline = repo(FailingAvanzaSource(), fundPriceRepo)
+
+        // Referensfondens frågor (IndexBenchmarkSelector) kräver fondtypstaggar.
+        assertEquals(listOf("SE_FOND"), offline.query(FundScreenQuery(fundType = listOf("Aktiefond"), region = listOf("Global"))).map { it.isin })
+        // Avgiftsjämförelsens kandidatfråga har alltid ett avgiftstak.
+        assertEquals(listOf("SE_FOND"), offline.query(FundScreenQuery(maxTotalFee = 1.0)).map { it.isin })
+        // Bytesplanens och bevakningens pool kräver avgift och 12-månadersavkastning.
+        for (indexOnly in listOf(false, true)) {
+            val search = offline.searchSwitchCandidates(level = 5, excludeIsins = emptySet(), indexOnly = indexOnly)
+            assertEquals(listOf("SE_FOND"), search.candidates.map { it.metadata.isin })
+        }
+        assertEquals("ingen köpbarhet prövades för ETF-raden", 0, fundPriceRepo.lookupIsinCallCount)
+    }
+
+    @Test
+    fun `suggestCheaperAlternatives for en ETF ger null utan natanrop`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        val source = etfSource()
+        val fundPriceRepo = FakeFundPriceRepository()
+
+        assertNull(repo(source, fundPriceRepo).suggestCheaperAlternatives(etfIsin, 300_000.0))
+        assertEquals(0, source.fetchFundListCallCount)
+        assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
+    }
+
+    @Test
+    fun `resolveHandelsbankenAvailability provar aldrig en ETF mot fondlista-katalogen`() = runTest {
+        transactionRepository.funds.value = listOf(etfFund)
+        dao.stored[etfIsin] = fundMetadataEntity(isin = etfIsin, name = "Xtrackers NASDAQ 100 UCITS ETF 1C")
+        val fundPriceRepo = FakeFundPriceRepository()
+
+        assertNull(repo(FakeAvanzaSource(), fundPriceRepo).resolveHandelsbankenAvailability(etfIsin))
+        assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
+        assertNull(dao.stored[etfIsin]?.availabilityResolvedAtEpochDay)
     }
 
     // --- knownRiskLevels (SET-3, issue #68) ---

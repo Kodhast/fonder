@@ -435,6 +435,30 @@ class HemScreenTest {
     }
 
     @Test
+    fun avgiftsrad_markerar_en_avgift_angiven_av_anvandaren() {
+        // HEM-5, POR-11 (issue #304): avgiften är användarens, inte källans – det sägs på raden.
+        val etf = Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF")
+        val state = HemUiState(
+            portfolio = DetailUiState.Content(
+                HemPortfolio(
+                    hasHoldings = true,
+                    feeSummary = PortfolioFeeCalc.Result(
+                        totalAnnualFeeKr = 39.0,
+                        byHolding = listOf(PortfolioFeeCalc.HoldingFee(etf, annualFeeKr = 39.0, feeIsManual = true)),
+                        unknownFeeCount = 0
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            FonderTheme { HemContent(state = state) }
+        }
+
+        composeRule.onNodeWithText("Avgift angiven av dig").assertExists()
+    }
+
+    @Test
     fun avgiftsrad_visar_ingen_text_alls_for_ett_aldrig_sokt_innehav() {
         val dyr = Fund(fundId = "DYR", name = "Dyr Fond")
         val state = HemUiState(

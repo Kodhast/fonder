@@ -395,7 +395,12 @@ private fun FeeHoldingRow(holdingFee: PortfolioFeeCalc.HoldingFee, onClick: () -
         modifier = Modifier.copyableFundName(holdingFee.fund.name),
         subtitle = when {
             savings != null && savings > 0 -> stringResource(R.string.format_hem_fee_holding_savings, MoneyFormat.kr(savings))
+
             holdingFee.wasCompared -> stringResource(R.string.fee_comparison_none_cheaper)
+
+            // Avgiften är användarens, inte källans (HEM-5, POR-11) – sägs ut på raden.
+            holdingFee.feeIsManual -> stringResource(R.string.hem_fee_manual)
+
             else -> null
         },
         trailing = { Text(MoneyFormat.kr(holdingFee.annualFeeKr), style = MonoAmountStyle.merge(AppTheme.typography.body)) },

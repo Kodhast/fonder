@@ -123,6 +123,7 @@ class TransactionFormViewModelTest {
             transactions.value = transactions.value.map { if (it.id == tx.id) tx else it }
             return true
         }
+        override suspend fun setManualFeePercent(fundId: String, percent: Double?) {}
         override suspend fun deleteTransaction(id: Long) {}
         override suspend fun clearAll() {}
     }

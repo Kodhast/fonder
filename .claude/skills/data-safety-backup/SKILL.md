@@ -41,7 +41,8 @@ ett `File` eller ett Drive-anrop i `BackupRepository` — den I/O:n ligger i sk�
 
 ## Vad som ingår — och vad som medvetet inte gör det
 
-**Ingår** (fälten i `BackupPayload`, `formatVersion = 1`): fonder, transaktioner, samtliga
+**Ingår** (fälten i `BackupPayload`, `formatVersion = 1`): fonder (inkl. `instrumentType` och den av
+användaren angivna avgiften `manualFeePercent`, #304), transaktioner, samtliga
 inspelade förslag (`SuggestionRecord`, inkl. `followed`, `switchValueKr`, `batchEpochMillis`,
 `kind`, `navEpochDay` och de inbäddade köpkandidaterna `candidates`, #239), pågående och avslutade byten (`switchWatches`, ANA-12, #114), avstådda bytesförslag
 (`suggestionDismissals`, HEM-14), riskprofil (SET-3, inkl.

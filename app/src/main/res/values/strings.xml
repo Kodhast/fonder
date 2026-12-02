@@ -77,6 +77,7 @@
     <!-- Samlad besparingspotential (HEM-6, issue #61) -->
     <string name="format_hem_fee_savings">Möjlig besparing %1$s/år (%2$d av %3$d fonder genomsökta)</string>
     <string name="format_hem_fee_holding_savings">Kan spara %1$s/år</string>
+    <string name="hem_fee_manual">Avgift angiven av dig</string>
 
     <!-- Period-förändring (dag/vecka/månad), delad mellan Hem och Portfölj -->
     <string name="period_day">En dag</string>
@@ -236,6 +237,19 @@
     <string name="fond_history_empty_body">Ingen kurshistorik hämtad än för den här fonden.</string>
     <string name="fond_isin_label">ISIN</string>
     <string name="fond_isin_missing_body">Ange fondens ISIN för att hämta kurshistorik för hela innehavstiden, inte bara senaste året.</string>
+    <!-- Fonddetalj – avgift angiven av användaren (POR-11, HEM-5, issue #304) -->
+    <string name="fond_fee_unknown_title">Avgift okänd</string>
+    <string name="fond_fee_unknown_body">Räknas inte in i avgifterna på Översikt.</string>
+    <string name="fond_fee_set">Ange avgift</string>
+    <string name="format_fond_fee_manual_title">Avgift %1$s</string>
+    <string name="fond_fee_manual_body">Angiven av dig</string>
+    <string name="format_fond_fee_manual_body_kr">Angiven av dig · ca %1$s per år</string>
+    <string name="fond_fee_change">Ändra</string>
+    <string name="fond_fee_change_a11y">Ändra avgift</string>
+    <string name="fond_fee_dialog_body">Den årliga avgiften står i fondens faktablad, ofta som TER eller ”förvaltningsavgifter och andra kostnader”.</string>
+    <string name="fond_fee_dialog_label">Årlig avgift</string>
+    <string name="fond_fee_dialog_error" formatted="false">Ange en avgift mellan 0 och 100 %.</string>
+    <string name="fond_etf_note">Kursen är dagens slutkurs på börsen. Billigare alternativ jämförs inte för börshandlade fonder.</string>
     <string name="fond_isin_suggested_body">Föreslaget ISIN utifrån fondens namn — kontrollera innan du sparar.</string>
     <string name="fond_chart_description_empty">Kursdiagram utan data för vald period</string>
     <string name="format_fond_chart_description">Kursdiagram, %1$s, %2$d kurspunkter mellan %3$s och %4$s</string>
@@ -348,6 +362,8 @@
     <!-- Ordlista "Så funkar analysen" -->
     <string name="analys_glossary_title">Så funkar analysen</string>
     <string name="analys_glossary_nav_term">NAV (fondkurs)</string>
+    <string name="analys_glossary_kurs_term">Kurs (slutkurs)</string>
+    <string name="analys_glossary_kurs_def">Den börshandlade fondens pris när börsen stänger en handelsdag. All utveckling i appen bygger på hur kursen ändras över tid.</string>
     <string name="analys_glossary_nav_def">Fondandelens pris, som räknas fram en gång per handelsdag. All utveckling i appen bygger på hur NAV ändras över tid.</string>
     <string name="analys_glossary_gav_term">GAV (anskaffningsvärde)</string>
     <string name="analys_glossary_gav_def">Ditt genomsnittliga inköpspris per andel, uträknat på dina köp. Aktuell kurs över GAV = du ligger plus; under = minus.</string>
@@ -379,6 +395,21 @@
     <string name="fondsok_added">Tillagd</string>
     <string name="fondsok_company_label">Fondbolag</string>
     <string name="fondsok_company_all">Alla fondbolag</string>
+    <!-- Fondsök – börshandlade fonder hos Avanza (POR-11, issue #304) -->
+    <string name="fondsok_group_catalog">Fondkatalogen</string>
+    <string name="fondsok_group_etf">Börshandlade fonder hos Avanza</string>
+    <string name="format_fondsok_catalog_no_hits">Inga träffar på ”%1$s”.</string>
+    <string name="fondsok_etf_explain">En börshandlad fond följs med dagens slutkurs. Avgiften finns inte hos källan, så den anger du själv på fondens sida.</string>
+    <string name="fondsok_etf_traded_in_sek">handlas i kronor</string>
+    <string name="format_fondsok_etf_other_currency_at">Handlas bara i %1$s på %2$s. Appen följer börshandlade fonder som handlas i kronor, så den här går inte att lägga till.</string>
+    <string name="format_fondsok_etf_other_currency">Handlas bara i %1$s. Appen följer börshandlade fonder som handlas i kronor, så den här går inte att lägga till.</string>
+    <string name="currency_eur">euro</string>
+    <string name="currency_usd">dollar</string>
+    <string name="currency_nok">norska kronor</string>
+    <string name="currency_dkk">danska kronor</string>
+    <string name="currency_gbp">pund</string>
+    <string name="etf_badge_label">ETF</string>
+    <string name="etf_badge_description">Börshandlad fond</string>
 
     <!-- Inställningar -->
     <string name="settings_title">Inställningar</string>

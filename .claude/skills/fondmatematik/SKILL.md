@@ -158,6 +158,11 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
 - Avgift i kronor per år = avgift % × aktuellt värde (`FeeComparisonCalc.annualFeeKr`). Över en
   horisont ränta-på-ränta: skillnaden i slutvärde efter n år är värde × ((1 + r − a₁)ⁿ − (1 + r − a₂)ⁿ),
   där a₁ är den lägre avgiften och den antagna avkastningen r står i texten.
+- Portföljens avgiftssumma (`PortfolioFeeCalc`, HEM-5) tar källans `totalFee`; saknas den används
+  avgiften användaren angett (`Fund.manualFeePercent`, samma enhet: 0,20 % = `0.2`, issue #304).
+  Källans går alltid före. En angiven avgift räknas in i totalen, märks (`HoldingFee.feeIsManual`)
+  och räknas inte som okänd – men inte heller som jämförbar (`comparableCount`), eftersom
+  billigare-alternativ-jämförelsen (ANA-9/HEM-6) kräver källans avgift och taggar.
 - Underlag för att lyfta billigare alternativ: dyrare fonder ger inte bättre avkastning
   (Pensionsmyndigheten 2022), och de flesta aktiva fonder slår inte sitt index (SPIVA Europe 2025).
 
