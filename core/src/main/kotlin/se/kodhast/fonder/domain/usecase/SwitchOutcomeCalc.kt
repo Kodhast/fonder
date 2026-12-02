@@ -62,10 +62,10 @@ object SwitchOutcomeCalc {
      * kurs är [excessReturn] null och raden är **ej utvärderad** — aldrig 0, som skulle läsas som
      * "bytet var en nollsumma" (samma princip som ANA-4:s otillräckliga data).
      *
-     * @param excessKr [excessReturn] omräknat till kronor på det belopp förslaget avsåg. Null
-     *   även för en utvärderad rad om [SuggestionRecord.switchValueKr] saknas — rader inspelade
-     *   före issue #75 vet inte vilket belopp bytet gällde, och ett påhittat belopp vore värre
-     *   än inget.
+     * @param excessKr [excessReturn] omräknat till kronor på bytets belopp: förslagets
+     *   [SuggestionRecord.switchValueKr], eller säljets likvid när anroparen känner den (issue
+     *   #317). Null även för en utvärderad rad om beloppet saknas — rader inspelade före issue #75
+     *   vet inte vilket belopp bytet gällde, och ett påhittat belopp vore värre än inget.
      * @param measuredAtEpochDay mätdagen: den senaste dag båda fonderna har en kurs.
      */
     data class Outcome(
@@ -161,10 +161,17 @@ object SwitchOutcomeCalc {
      * Utvärderar ett förslag mot kurshistoriken för de två fonderna: mätdagen är den senaste dag
      * båda har en kurs, tidigast förslagsdagen och senare än förslagets NAV-dag. En mätning på
      * själva NAV-dagen hade varit noll dagar — inget utfall, men räknat som "inte bättre".
+     *
+     * @param amountKr beloppet kronorna räknas på — förslagets belopp om inget annat anges.
      */
-    fun evaluate(record: SuggestionRecord, sellHistory: List<FundPrice>, buyHistory: List<FundPrice>): Outcome {
+    fun evaluate(
+        record: SuggestionRecord,
+        sellHistory: List<FundPrice>,
+        buyHistory: List<FundPrice>,
+        amountKr: Double? = record.switchValueKr
+    ): Outcome {
         val from = maxOf(record.suggestedAtEpochDay, record.navBaseEpochDay + 1)
-        return evaluate(record, latestCommonNav(sellHistory, buyHistory, from))
+        return evaluate(record, latestCommonNav(sellHistory, buyHistory, from), amountKr)
     }
 
     /**
@@ -172,8 +179,12 @@ object SwitchOutcomeCalc {
      *
      * Ett NAV-utgångsläge på noll eller mindre kan inte ge någon avkastning och behandlas som
      * saknad data i stället för att divideras med — det vore en oändlighet, inte ett utfall.
+     *
+     * @param amountKr beloppet kronorna räknas på (belopp × meravkastning) — förslagets belopp om
+     *   inget annat anges, säljets likvid för ett genomfört byte med registrerat sälj (issue #317).
+     *   Procenten beror aldrig på beloppet.
      */
-    fun evaluate(record: SuggestionRecord, nav: SameDayNav?): Outcome {
+    fun evaluate(record: SuggestionRecord, nav: SameDayNav?, amountKr: Double? = record.switchValueKr): Outcome {
         if (nav == null || record.sellNavAtSuggestion <= 0.0 || record.buyNavAtSuggestion <= 0.0) return Outcome(record = record)
         val sellReturn = nav.sellNav / record.sellNavAtSuggestion - 1.0
         val buyReturn = nav.buyNav / record.buyNavAtSuggestion - 1.0
@@ -183,7 +194,7 @@ object SwitchOutcomeCalc {
             sellReturn = sellReturn,
             buyReturn = buyReturn,
             excessReturn = excess,
-            excessKr = record.switchValueKr?.let { it * excess },
+            excessKr = amountKr?.let { it * excess },
             measuredAtEpochDay = nav.epochDay
         )
     }

@@ -80,6 +80,19 @@ class SwitchOutcomeCalcTest {
     }
 
     @Test
+    fun `kronorna raknas pa ett angivet belopp, procenten ar densamma`() {
+        // Issue #317: ett genomfört byte med registrerat sälj räknas på säljets likvid.
+        // +7 pp × 29 981 kr = 2 098,67 kr; utan belopp alls (även förslagets null) inget kronbelopp.
+        val actual = SwitchOutcomeCalc.evaluate(record(), nav(sellNav = 105.0, buyNav = 224.0), amountKr = 29_981.0)
+        val none = SwitchOutcomeCalc.evaluate(record(), nav(sellNav = 105.0, buyNav = 224.0), amountKr = null)
+
+        assertEquals(0.07, actual.excessReturn!!, 1e-9)
+        assertEquals(2_098.67, actual.excessKr!!, 1e-9)
+        assertEquals(0.07, none.excessReturn!!, 1e-9)
+        assertNull(none.excessKr)
+    }
+
+    @Test
     fun `utan belopp visas procent men inget kronbelopp`() {
         // Rader inspelade före issue #75 vet inte vilket belopp bytet gällde — ett påhittat
         // belopp vore värre än inget.

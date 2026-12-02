@@ -43,7 +43,8 @@ class SwitchWatchDaoTest {
         soldAtEpochDay: Long = 19_900,
         closedAtEpochDay: Long? = null,
         sellTransactionId: Long? = null,
-        targetLevel: Int? = 4
+        targetLevel: Int? = 4,
+        sourceRecordId: Long? = null
     ): Long = dao.insertWatch(
         SwitchWatchEntity(
             sellIsin = sellIsin,
@@ -51,7 +52,7 @@ class SwitchWatchDaoTest {
             soldAtEpochDay = soldAtEpochDay,
             proceedsKr = 10_000.0,
             targetLevel = targetLevel,
-            sourceRecordId = null,
+            sourceRecordId = sourceRecordId,
             closedAtEpochDay = closedAtEpochDay,
             boughtIsin = null,
             closeReason = null,
@@ -157,6 +158,19 @@ class SwitchWatchDaoTest {
         val closed = dao.observeClosedSince(19_886).first().map { it.toDomain() }
 
         assertEquals(listOf("SE_NY", "SE_GRANS"), closed.map { it.sellIsin })
+    }
+
+    @Test
+    fun observeFromSuggestions_ger_bevakningar_ur_forslag_oppna_som_stangda() = runTest {
+        // Issue #317: Facit läser likviden för förslagets byte även när bevakningen stängts.
+        insertWatch(sellIsin = "SE_FRISTAENDE", sellTransactionId = 41)
+        insertWatch(sellIsin = "SE_OPPEN", sourceRecordId = 7)
+        insertWatch(sellIsin = "SE_STANGD", sourceRecordId = 8, sellTransactionId = 42, closedAtEpochDay = 19_905)
+
+        val fromSuggestions = dao.observeFromSuggestions().first().map { it.toDomain() }
+
+        assertEquals(listOf("SE_OPPEN", "SE_STANGD"), fromSuggestions.map { it.sellIsin })
+        assertEquals(listOf(7L, 8L), fromSuggestions.map { it.sourceRecordId })
     }
 
     @Test
