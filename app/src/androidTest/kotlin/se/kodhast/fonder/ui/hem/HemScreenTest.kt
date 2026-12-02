@@ -199,6 +199,8 @@ class HemScreenTest {
 
         // Tre perioder – totalkortets årsavkastning säger "Visas efter ett år", inte "Otillräcklig data" (HEM-1).
         composeRule.onAllNodesWithText("Otillräcklig data").assertCountEquals(3)
+        // Årsraden ligger under "Mer om resultatet" (HEM-1, mockup steg 3).
+        composeRule.onNodeWithText("Mer om resultatet").performClick()
         composeRule.onNodeWithText("Visas efter ett år").assertExists()
     }
 
@@ -633,7 +635,7 @@ class HemScreenTest {
     @Test
     fun riskkortet_visar_ingen_bytesplan_den_ligger_pa_beslut() {
         // Sedan 0.61.0 visas bytesplanen på Beslut (NAV-9); riskkortet visar bara fördelningen,
-        // och Översikten säger bara hur många förslag som väntar (HEM-13).
+        // och Översikten visar ett råd med en länk till Beslut (HEM-13).
         val state = HemUiState(
             portfolio = DetailUiState.Content(
                 HemPortfolio(
@@ -649,7 +651,7 @@ class HemScreenTest {
             FonderTheme { HemContent(state = state) }
         }
 
-        composeRule.onNodeWithText("1 föreslaget").assertExists()
+        composeRule.onNodeWithText("Byt Dyr fond till Billig fond").assertExists()
 
         composeRule.onNodeWithText("Bytesplan").assertDoesNotExist()
         composeRule.onNodeWithText("Sälj Dyr fond", substring = true).assertDoesNotExist()
