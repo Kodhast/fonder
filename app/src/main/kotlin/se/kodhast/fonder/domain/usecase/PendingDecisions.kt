@@ -145,7 +145,10 @@ class PendingDecisionsSource @Inject constructor(
     /**
      * Med en målportfölj (SET-12) töms bytesplanen och de billigare alternativen, även de avstådda, och
      * [PendingDecisions.targetAdvice] sätts – räknat ur cachen ([TargetPortfolioSource], aldrig nätet).
-     * Tas målet bort kommer förslagen tillbaka, eftersom de fortfarande läses och spelas in.
+     * Med ett mål spelas inga förslag in, och planen som spelades in före målet görs inaktuell när målet
+     * tas bort ([se.kodhast.fonder.data.datastore.PreferencesRepository.clearTargetPortfolio]). Tas målet bort
+     * kommer förslagen därför tillbaka först med nästa omräkning (som Ändra andelar begär), aldrig som den
+     * gamla planen. Billigare alternativ som spelades in före målet visas igen inom sin färskhetsgräns.
      */
     fun observe(): Flow<PendingDecisions> = preferencesRepository.switchWatchTtlDays.flatMapLatest { ttlDays ->
         val closedSince = LocalDate.now().minusDays(ttlDays).toEpochDay()

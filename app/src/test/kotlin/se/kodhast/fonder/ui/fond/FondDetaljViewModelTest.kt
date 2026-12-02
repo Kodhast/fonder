@@ -856,6 +856,29 @@ class FondDetaljViewModelTest {
             val withWatch = awaitItemSkipping { it.switchPlan.isEmpty() }
             assertTrue(withWatch.switchPlan.single().inProgress)
             assertNull(withWatch.feeComparison)
+            assertTrue(withWatch.hasTarget)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+        // Jämförelsen startas inte ens – den hade bara kostat nätverk för ett resultat som inte visas.
+        assertNull(suggestCheaperAlternativesCall)
+    }
+
+    @Test
+    fun `med en malportfolj raknas inga avstadda forslag`() = runTest(dispatcher) {
+        // SET-12/NAV-9: Beslut visar inga avstådda förslag med ett mål – fondkortet säger inte "1 avstått förslag".
+        setUpSwitchPlan()
+        fakeDismissalRepo.dismiss("SE0004297927", "SE0000581434", SuggestionKind.RISK_PLAN, LocalDate.now())
+        preferencesRepository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("F1", 1.0))))
+
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItemSkipping { it.loading }
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertTrue(state.hasTarget)
+            assertEquals(0, state.dismissedPlanCount)
+            assertEquals(0, state.dismissedCount)
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()

@@ -26,6 +26,7 @@ import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
+import se.kodhast.fonder.worker.FundPriceRefreshScheduler
 import se.kodhast.ui.common.EditorEvents
 import se.kodhast.ui.common.EditorLoader
 import se.kodhast.ui.common.EditorState
@@ -109,7 +110,8 @@ sealed interface AndraMalportfoljEvent {
 @HiltViewModel
 class AndraMalportfoljViewModel @Inject constructor(
     private val preferences: PreferencesRepository,
-    targetPortfolioSource: TargetPortfolioSource
+    targetPortfolioSource: TargetPortfolioSource,
+    private val scheduler: FundPriceRefreshScheduler
 ) : ViewModel() {
 
     private val editor = EditorState(
@@ -160,9 +162,18 @@ class AndraMalportfoljViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Tar bort målet och begär en ny bytesplan: planen som spelades in före målet är inaktuell
+     * ([PreferencesRepository.clearTargetPortfolio]), så förslagen kommer tillbaka med omräkningen.
+     */
     private fun delete() {
         viewModelScope.launch {
-            editor.run { suspendRunCatching({ DataError.Unknown }) { preferences.clearTargetPortfolio() } }
+            editor.run {
+                suspendRunCatching({ DataError.Unknown }) {
+                    preferences.clearTargetPortfolio()
+                    scheduler.triggerSwitchPlanScan(force = false)
+                }
+            }
         }
     }
 }

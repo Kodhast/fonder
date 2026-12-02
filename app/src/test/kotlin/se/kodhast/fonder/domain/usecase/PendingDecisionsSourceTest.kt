@@ -79,12 +79,15 @@ class PendingDecisionsSourceTest {
     private suspend fun TestScope.decisions(
         emptiedAt: Long? = null,
         target: TargetPortfolio? = null,
+        /** Målet tas bort igen innan källan läses – som "Ta bort" i Ändra andelar. */
+        removeTarget: Boolean = false,
         until: (PendingDecisions) -> Boolean = { it.switchPlan.size + it.dismissedSuggestions.size == 2 }
     ): PendingDecisions {
         val preferences = testPreferencesRepository(dispatcher, tempFolder, "pending_${System.nanoTime()}")
         preferences.setAccountType(AccountType.ISK_KF)
         emptiedAt?.let { preferences.setSwitchPlanEmptiedAt(it) }
         target?.let { preferences.setTargetPortfolio(it) }
+        if (removeTarget) preferences.clearTargetPortfolio()
         val source = PendingDecisionsSource(
             preferences,
             records,
@@ -129,6 +132,19 @@ class PendingDecisionsSourceTest {
         // Bara det sålda bytet väntar – rådet mot målet är inget beslut och syns inte i märket.
         assertEquals(1, decisions.count)
         assertEquals("Tillväxtmarknader Index", decisions.targetAdvice!!.nextFundName)
+    }
+
+    @Test
+    fun `en plan inspelad fore malet kommer inte tillbaka nar malet tas bort`() = runTest(dispatcher) {
+        // SET-12: med ett mål räknas ingen plan, så körningen ovan fryser. Tas målet bort visas den inte –
+        // förslagen kommer tillbaka först med nästa omräkning.
+        records.records.value = listOf(record(1, 0), record(2, 1))
+
+        val decisions = decisions(target = TestTargetPortfolio.target, removeTarget = true) { true }
+
+        assertNull(decisions.targetAdvice)
+        assertTrue(decisions.switchPlan.isEmpty())
+        assertEquals(0, decisions.count)
     }
 
     @Test

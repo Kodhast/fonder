@@ -831,8 +831,13 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             val batchEpochMillis = clock()
             if (preferencesRepository.accountType.first() != AccountType.ISK_KF) return@withLock
             // Med en målportfölj (SET-12) visas inga planförslag (NAV-9) – ett förslag som aldrig visats
-            // spelas inte in i Facit (SET-5). Den inspelade planen och tom-markören lämnas orörda.
-            if (preferencesRepository.targetPortfolio.first() != null) return@withLock
+            // spelas inte in i Facit (SET-5). Planen som spelades in före målet visas aldrig igen – den görs
+            // inaktuell när målet tas bort (PreferencesRepository.clearTargetPortfolio) – men facit gallras
+            // som vanligt, annars växte det obegränsat så länge målet finns.
+            if (preferencesRepository.targetPortfolio.first() != null) {
+                suggestionRecordRepository.prune(today)
+                return@withLock
+            }
             val riskProfile = preferencesRepository.riskProfile.first() ?: return@withLock
             val targetAllocation = riskProfile.effectiveAllocation
             if (targetAllocation.isEmpty()) return@withLock

@@ -188,7 +188,10 @@ class LocalBackupRepository @Inject constructor(
                 ?: preferences.clearSwitchWatchTtlDays()
             // Och för målportföljen (issue #306): en fil utan mål tar bort ett befintligt, och ett mål
             // som inte går att spara (en fil från en nyare app eller ändrad för hand) blir inget mål
-            // i stället för att fälla återställningen efter att databasen redan skrivits.
+            // i stället för att fälla återställningen efter att databasen redan skrivits. Tom-markören som
+            // clearTargetPortfolio sätter nollställs nedan: enhetens egen frusna plan är redan ersatt av filens,
+            // och filens plan gäller tills nästa skanning – med ett mål i filen döljs den ändå, och tas målet
+            // bort sedan sätts markören igen.
             payload.targetPortfolio
                 ?.takeIf { it.isValid }
                 ?.let { preferences.setTargetPortfolio(it) }

@@ -27,6 +27,7 @@ import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
+import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
 
 /**
  * Ändra andelar (SET-12): förifyllt med innehaven första gången, Spara bara när summan är 100 %,
@@ -48,6 +49,7 @@ class AndraMalportfoljViewModelTest {
         transactions = MutableStateFlow(TestTargetPortfolio.transactions())
     )
     private val prices = FakeCachedPriceRepository(MutableStateFlow(TestTargetPortfolio.prices()))
+    private val scheduler = FakeFundPriceRefreshScheduler()
 
     @Before
     fun setUp() {
@@ -57,7 +59,7 @@ class AndraMalportfoljViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = AndraMalportfoljViewModel(preferences, testTargetPortfolioSource(preferences, transactions, prices))
+    private fun viewModel() = AndraMalportfoljViewModel(preferences, testTargetPortfolioSource(preferences, transactions, prices), scheduler)
 
     @Test
     fun `forsta gangen forifylls raderna med innehaven utan vikter`() = runTest(dispatcher) {
@@ -131,11 +133,15 @@ class AndraMalportfoljViewModelTest {
             // Oförändrat: Spara är släckt tills något ändrats (UI-15).
             assertFalse(state.editor.canSave)
 
+            assertEquals(0, scheduler.switchPlanScans)
             vm.onEvent(AndraMalportfoljEvent.Delete)
             awaitItemSkipping { !it.editor.done }
             cancelAndIgnoreRemainingEvents()
         }
         assertNull(preferences.targetPortfolio.first())
+        // Planen från före målet är inaktuell – en ny begärs, så förslagen kommer tillbaka med omräkningen.
+        assertEquals(1, scheduler.switchPlanScans)
+        assertEquals(0, scheduler.forcedSwitchPlanScans)
     }
 
     @Test

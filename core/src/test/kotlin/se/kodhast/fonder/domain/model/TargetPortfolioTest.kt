@@ -86,4 +86,14 @@ class TargetPortfolioTest {
         assertEquals(listOf(71, 29), portfolio("FOND1" to 0.71, "FOND2" to 0.29).wholePercents())
         assertEquals(listOf(70, 15, 15), portfolio("FOND1" to 0.7, "FOND2" to 0.15, "FOND3" to 0.15).wholePercents())
     }
+
+    @Test
+    fun `hela procent ger en liten positiv vikt minst 1 procent tagen fran den storsta raden`() {
+        // 0,4 % ur en säkerhetskopia hade avrundats till 0, och Spara hade tagit bort fonden.
+        val small = portfolio("FOND1" to 0.6, "FOND2" to 0.004, "FOND3" to 0.396)
+        assertTrue(small.isValid)
+        assertEquals(listOf(59, 1, 40), small.wholePercents())
+        // Två små vikter tar var sin procentenhet från den största raden.
+        assertEquals(listOf(1, 98, 1), portfolio("FOND1" to 0.003, "FOND2" to 0.994, "FOND3" to 0.003).wholePercents())
+    }
 }

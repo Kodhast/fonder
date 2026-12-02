@@ -1257,6 +1257,8 @@ class FundPriceUpdateWorkerTest {
         runScans(refreshSucceeded = true, scanComparisons = true, scanSwitchPlan = true, suggestionRepo = suggestionRepo)
 
         assertTrue(suggestionRepo.recorded.isEmpty())
+        // Facit gallras ändå – annars växte det så länge målet finns.
+        assertEquals(testDay, suggestionRepo.prunedAt)
         // Jämförelsen räknas och sparas ändå, och den öppna bevakningens kandidat får sin kurs.
         assertEquals(listOf("SE_HELD"), suggestCheaperAlternativesCalls.map { it.first })
         assertTrue("SE_A" in refreshSinceCalls.map { it.second })

@@ -558,7 +558,7 @@ class BeslutScreenTest {
 
         composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertIsDisplayed()
         composeRule.onNodeWithText("Den ligger längst under målet. Du behöver inte sälja något.").assertIsDisplayed()
-        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den kommer de tillbaka.").assertExists()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den räknas de fram på nytt.").assertExists()
         composeRule.onNodeWithText("Ändra mål").assertDoesNotExist()
         composeRule.onNodeWithText("Inga byten att besluta om").assertDoesNotExist()
         // Det sålda bytet står kvar.

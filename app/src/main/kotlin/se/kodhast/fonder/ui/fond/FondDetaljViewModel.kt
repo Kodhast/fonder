@@ -173,7 +173,9 @@ data class FondDetaljUiState(
      */
     val feeStatus: ManualFee.Status? = null,
     /** Dialogen "Ange avgift" är öppen; null = stängd. */
-    val feeDialog: FeeDialogState? = null
+    val feeDialog: FeeDialogState? = null,
+    /** En målportfölj finns (SET-12): bytesavsnittet säger att förslagen inte visas, som Beslut (ANA-10, NAV-9). */
+    val hasTarget: Boolean = false
 ) {
     val loading: Boolean get() = fund is DetailUiState.Loading
 
@@ -508,8 +510,10 @@ class FondDetaljViewModel @AssistedInject constructor(
             riskLevel = state.content.isin?.let { plan.metadataByIsin[it]?.risk },
             // Med en målportfölj bara pågående byten (sålda, väntar på köp) – samma som Beslut (NAV-9).
             switchPlan = (if (plan.hasTarget) fundPlan.filter { it.inProgress } else fundPlan).toImmutableList(),
-            dismissedPlanCount = dismissedPlan.size,
-            dismissedFeeCount = dismissedFeeCount,
+            // Med ett mål finns inga förslag att ha avstått från – samma som Beslut (NAV-9).
+            dismissedPlanCount = if (plan.hasTarget) 0 else dismissedPlan.size,
+            dismissedFeeCount = if (plan.hasTarget) 0 else dismissedFeeCount,
+            hasTarget = plan.hasTarget,
             comparisons = comparisonsByIsin.toImmutableMap(),
             recordedFeeSwitches = recordedFee.toImmutableMap(),
             watchedSellIsins = watchState.watchedSellIsins.toImmutableSet(),
@@ -775,6 +779,8 @@ class FondDetaljViewModel @AssistedInject constructor(
             if (loaded.analysis == null) return@launch
             // En börshandlad fond jämförs inte (POR-11): källan har varken dess avgift eller taggar.
             if (loaded.etf) return@launch
+            // Med en målportfölj visas inga billigare alternativ (SET-12, ANA-10) – uppslaget kostar nätverk i onödan.
+            if (preferencesRepository.targetPortfolio.first() != null) return@launch
 
             val isin = loaded.isin
             val holdingValue = loaded.holdingValue

@@ -52,6 +52,10 @@ data class TargetPortfolio(
      * går till raderna med störst rest (vid lika rest den största vikten, sedan den första), så att t.ex.
      * tre fonder med en tredjedel var blir 34 + 33 + 33 och inte 33 + 33 + 33 = 99. Bara meningsfull för
      * ett giltigt mål ([isValid]).
+     *
+     * Varje positiv vikt får **minst 1 %**, taget från den största raden (den första vid lika): en liten
+     * giltig vikt (0,4 % ur en säkerhetskopia) hade annars blivit 0, och Spara tar bort rader med 0 – fonden
+     * hade försvunnit ur målet utan att användaren rört den. Summan är fortfarande 100.
      */
     fun wholePercents(): List<Int> {
         val exact = weights.map { it.weight * 100.0 }
@@ -61,6 +65,13 @@ data class TargetPortfolio(
             .sortedWith(compareByDescending<Int> { exact[it] - floors[it] }.thenByDescending { exact[it] }.thenBy { it })
             .take(missing.coerceIn(0, floors.size))
             .forEach { floors[it] += 1 }
+        for (index in floors.indices) {
+            if (floors[index] > 0 || weights[index].weight <= 0.0) continue
+            val largest = floors.indices.maxByOrNull { floors[it] } ?: break
+            if (floors[largest] <= 1) break
+            floors[largest] -= 1
+            floors[index] = 1
+        }
         return floors
     }
 

@@ -224,6 +224,16 @@ class FondDetaljContentTest {
     }
 
     @Test
+    fun `med en malportfolj sager bytesavsnittet att forslagen inte visas i stallet for att sta tomt`() {
+        // SET-12/ANA-4: samma besked som Beslut, inte rubrik och förklaring följt av ingenting.
+        composeRule.setContent {
+            FonderTheme { FondDetaljContent(state = content.copy(switchPlan = persistentListOf(), feeComparison = null, hasTarget = true)) }
+        }
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj", substring = true).assertExists()
+        composeRule.onNodeWithText("Riskprofilens bytesplan föreslår inget", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `depa utan kant varde sager att planen bara ges i ISK och visar ingen skatt`() {
         composeRule.setContent { FonderTheme { FondDetaljContent(state = depaContent.copy(switchTax = null, depa = true)) } }
         composeRule.onNodeWithText("Riskprofilens bytesplan ges bara i ISK/KF.").assertExists()

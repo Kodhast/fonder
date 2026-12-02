@@ -159,6 +159,29 @@ class PreferencesRepositoryTest {
         assertNull(dataStore.data.first()[targetPortfolioKey])
     }
 
+    @Test
+    fun `att ta bort malet gor den inspelade bytesplanen inaktuell`() = runTest {
+        // SET-12: med ett mål räknas ingen plan, så den senast inspelade (körning 1 000) fryser – den får
+        // inte visas när målet tas bort. Att spara målet rör inte markören (ett pågående byte ur planen visas).
+        repository.setSwitchPlanEmptiedAt(1_000)
+        repository.setTargetPortfolio(target)
+        assertEquals(1_000L, repository.switchPlanEmptiedAtEpochMillis.first())
+
+        val beforeClear = System.currentTimeMillis()
+        repository.clearTargetPortfolio()
+
+        assertTrue(repository.switchPlanEmptiedAtEpochMillis.first()!! >= beforeClear)
+    }
+
+    @Test
+    fun `att ta bort ett mal som inte finns ror inte bytesplanen`() = runTest {
+        repository.setSwitchPlanEmptiedAt(1_000)
+
+        repository.clearTargetPortfolio()
+
+        assertEquals(1_000L, repository.switchPlanEmptiedAtEpochMillis.first())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `en ogiltig malportfolj sparas aldrig`() = runTest {
         repository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("FOND1", 0.5))))

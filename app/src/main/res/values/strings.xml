@@ -828,7 +828,7 @@
     <string name="malportfolj_pick_close">Stäng</string>
     <string name="malportfolj_pick_empty">Alla fonder i appen finns redan i målet. Bevaka en fond först för att lägga till en ny.</string>
     <string name="malportfolj_delete_title">Ta bort målportföljen?</string>
-    <string name="malportfolj_delete_message">Förslag på fondbyten visas igen på Beslut.</string>
+    <string name="malportfolj_delete_message">Förslag på fondbyten räknas fram på nytt och visas på Beslut.</string>
     <string name="nya_pengar_title">Nya pengar</string>
     <string name="nya_pengar_amount_label">Belopp att sätta in</string>
     <string name="unit_kr">kr</string>
@@ -862,5 +862,5 @@
     <string name="target_no_funds_title">Fonderna i målet finns inte längre.</string>
     <string name="target_no_funds_body">Ändra andelarna och välj fonder som finns i appen.</string>
     <string name="target_no_funds_action">Ändra andelar</string>
-    <string name="beslut_target_switches_hidden">Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den kommer de tillbaka.</string>
+    <string name="beslut_target_switches_hidden">Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den räknas de fram på nytt.</string>
 </resources>

@@ -434,6 +434,9 @@ private fun SwitchDecisionSection(
             // Depå utan känt värde: ingen skatt att visa, men aldrig "planen föreslår inget" — planen ges inte alls där.
             state.depa -> SwitchMessage(stringResource(R.string.switch_depa_no_plan))
 
+            // Med en målportfölj ges inga bytesförslag – samma besked som Beslut (SET-12, NAV-9), aldrig ett tomt avsnitt.
+            state.hasTarget -> SwitchMessage(stringResource(R.string.beslut_target_switches_hidden))
+
             content.analysis == null -> SwitchMessage(stringResource(R.string.switch_none_not_a_holding))
 
             state.switchPlan.isEmpty() && state.feeComparison == null -> Unit

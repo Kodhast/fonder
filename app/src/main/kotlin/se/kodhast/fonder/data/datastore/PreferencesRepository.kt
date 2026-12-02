@@ -180,6 +180,9 @@ class PreferencesRepository @Inject constructor(
      * markören ([clearSwitchPlanEmptiedAt]): den hör till den här enhetens egen skanning, och en
      * markör som råkar vara nyare än den återställda planens körning hade annars dolt en plan som
      * aldrig räknats bort — planen gäller tills nästa skanning säger något annat.
+     *
+     * Sätts också när en målportfölj tas bort (SET-12, [clearTargetPortfolio]): med ett mål räknas ingen
+     * plan, och den senast inspelade får inte komma tillbaka när målet tas bort.
      */
     val switchPlanEmptiedAtEpochMillis: Flow<Long?> = preferences.map { prefs -> prefs[switchPlanEmptiedAtKey] }
 
@@ -227,9 +230,22 @@ class PreferencesRepository @Inject constructor(
         dataStore.edit { it[targetPortfolioKey] = Json.encodeToString(TargetPortfolio.serializer(), portfolio) }
     }
 
-    /** Tar bort målportföljen — "ingen målportfölj" lagras som en saknad nyckel, aldrig som en tom lista. */
+    /**
+     * Tar bort målportföljen — "ingen målportfölj" lagras som en saknad nyckel, aldrig som en tom lista.
+     *
+     * Med ett mål räknas ingen bytesplan (SET-12), så den senast inspelade planen fryser. Fanns ett mål
+     * görs den därför inaktuell i samma skrivning ([switchPlanEmptiedAtEpochMillis] = nu): en plan räknad
+     * före eller under målet får aldrig visas efteråt, och förslagen kommer tillbaka först med nästa
+     * omräkning, som anroparen begär. Här och inte i anroparna, så att varje väg – Ändra andelar och
+     * återställningen – får med det. Inte när målet sparas: medan målet finns döljs förslagen ändå, och
+     * den frusna planen behövs för att Fonddetalj ska kunna visa ett pågående byte ur den (ANA-10, BYT-1).
+     */
     suspend fun clearTargetPortfolio() {
-        dataStore.edit { it.remove(targetPortfolioKey) }
+        dataStore.edit {
+            if (targetPortfolioKey !in it) return@edit
+            it.remove(targetPortfolioKey)
+            it[switchPlanEmptiedAtKey] = System.currentTimeMillis()
+        }
     }
 
     /**
