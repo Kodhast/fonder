@@ -72,8 +72,9 @@ fun PortfoljScreen(
 
 /**
  * Tillståndsdriven, testbar del av [PortfoljScreen] — inget ViewModel/Hilt-beroende (issue #14). Fliken står
- * på android-ui:s listram i flikläge (#266 F3): Kodhäst-sidhuvudet med antalet fonder, totalkortet och
- * exponeringskortet överst och innehaven som listgruppen "Fonder", en rad per fond. Laddning, tomt läge med
+ * på android-ui:s listram i flikläge (#266 F3): Kodhäst-sidhuvudet med antalet fonder och totalvärdet, innehaven
+ * först som listgruppen "Fonder", en rad per fond, och totalkortet och exponeringskortet i listans fot (POR-12).
+ * Laddning, tomt läge med
  * vägarna framåt, "Ny transaktion" och "Importera avräkningsnota" (POR-10), och läsfel med "Försök igen"
  * (NFR-6) är ramens. Bakgrundshämtningen syns bara som sidhuvudets prickar (NAV-6).
  */

@@ -44,8 +44,8 @@ class PortfoljScreenTest {
     private val fond = Fund(fundId = "SHB0000442", name = "Fond A")
 
     /**
-     * Innehaven är riktiga lazy-rader under totalkortet och exponeringskortet (listramen, #266 F3); i
-     * emulatorns fönster (320×640) är raden inte komponerad förrän listan rullats dit.
+     * Innehaven är riktiga lazy-rader överst i listramen (#266 F3, POR-12); rullningen gör testerna oberoende
+     * av emulatorns fönsterhöjd (320×640).
      */
     private fun scrollToHolding(name: String = fond.name) {
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name, substring = true))
@@ -63,6 +63,8 @@ class PortfoljScreenTest {
         }
 
         composeRule.onNodeWithText("Inga innehav ännu").assertExists()
+        // Ramen ritar foten även i tomt läge; utan innehav finns inget totalvärde att visa (POR-12).
+        composeRule.onNodeWithText("Totalt värde").assertDoesNotExist()
     }
 
     @Test
@@ -209,11 +211,12 @@ class PortfoljScreenTest {
             FonderTheme { PortfoljContent(state = state, onFundClick = {}) }
         }
 
-        // Totalkortet står i listans huvud och är inte klickbart; innehavsraden är det (den öppnar Fonddetalj).
+        // Innehavsraden är klickbar (den öppnar Fonddetalj); totalkortet i listans fot är det inte (POR-12).
         val asOf = hasText("Värde per 2026-07-10")
-        composeRule.onNode(asOf and !hasAnyAncestor(hasClickAction()), useUnmergedTree = true).assertExists()
         scrollToHolding()
         composeRule.onNode(asOf and hasAnyAncestor(hasClickAction()), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Totalt värde"))
+        composeRule.onNode(asOf and !hasAnyAncestor(hasClickAction()), useUnmergedTree = true).assertExists()
     }
 
     private fun keyFigures(gavFraction: Double? = 0.6) = FundAnalysisCalc.KeyFigures(
@@ -312,6 +315,7 @@ class PortfoljScreenTest {
         }
 
         // Varje andel är en ShareBar som läses som en enhet: "etikett, andel".
+        scrollToExposure()
         composeRule.onNodeWithContentDescription("Aktiefond, 80,0 %").assertExists()
         composeRule.onNodeWithContentDescription("Räntefond, 20,0 %").assertExists()
         composeRule.onNodeWithContentDescription("Sverige, 100,0 %").assertExists()
