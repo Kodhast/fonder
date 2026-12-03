@@ -257,14 +257,37 @@ object SwitchPlanCalc {
         metadataByIsin: Map<String, FundMetadata>,
         today: LocalDate,
         ttlDays: Long
-    ): Map<Int, Double> {
+    ): Map<Int, Double> = pendingProceeds(watches, transactions, funds, buyIsinByRecordId, metadataByIsin, today, ttlDays)
+        .groupingBy { it.level }
+        .fold(0.0) { sum, pending -> sum + pending.remainingKr }
+
+    /**
+     * En bevaknings likvid som väntar på köp (BYT-3): det som återstår av [SwitchWatch.proceedsKr] efter
+     * köpen som förbrukat den, på bevakningens målnivå [level].
+     */
+    data class PendingProceeds(val watch: SwitchWatch, val level: Int, val remainingKr: Double)
+
+    /**
+     * Likviden som väntar på köp **per bevakning**, äldst först – samma regel som
+     * [pendingProceedsByLevel] (som summerar den här per nivå), så att flyttöversikten (HEM-19)
+     * och bytesplanen aldrig räknar olika belopp som "på väg". Bara bevakningar med något kvar.
+     */
+    fun pendingProceeds(
+        watches: List<SwitchWatch>,
+        transactions: List<Transaction>,
+        funds: List<Fund>,
+        buyIsinByRecordId: Map<Long, String>,
+        metadataByIsin: Map<String, FundMetadata>,
+        today: LocalDate,
+        ttlDays: Long
+    ): List<PendingProceeds> {
         val transactionIds = transactions.mapTo(mutableSetOf()) { it.id }
         val isinByFundId = funds.associate { it.fundId to it.isin }
         val purchases = transactions
             .filter { it.type == TransactionType.KOP }
             .sortedWith(compareBy({ it.epochDay }, { it.id }))
         val consumed = watches.mapNotNullTo(mutableSetOf()) { it.buyTransactionId }
-        val result = mutableMapOf<Int, Double>()
+        val result = mutableListOf<PendingProceeds>()
 
         watches
             .filter { it.isOpen && !SwitchWatchCalc.isExpired(it, today, ttlDays) }
@@ -285,7 +308,7 @@ object SwitchPlanCalc {
                     consumed += purchase.id
                     remaining -= purchase.amount + purchase.fee
                 }
-                if (remaining > 0.0) result[level] = (result[level] ?: 0.0) + remaining
+                if (remaining > 0.0) result += PendingProceeds(watch, level, remaining)
             }
         return result
     }

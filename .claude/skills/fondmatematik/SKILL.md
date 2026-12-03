@@ -192,6 +192,13 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
   listar fonderna och inget räknas – aldrig värdet 0.
 - I appen: `NewMoneyCalc` (`:core`, ANA-16). Golden: `new_money` i `fondmatte.py golden` (fixtur
   `nyapengar.json`; L räknas där med aktiv mängd, i appen med sortering), `NewMoneyCalcTest`.
+- **Flytten** (HEM-19, #309): flyttat = Σ värdet av innehaven i målets fonder (hela värdet, även för en
+  fond över målet), kvar att sälja = Σ värdet av innehaven utanför målet, på väg = likviden per
+  bevakning enligt BYT-3 (`SwitchPlanCalc.pendingProceeds`, samma regel som planen). Andelen flyttat =
+  ⌊flyttat / (flyttat + kvar att sälja) × 100⌋ i hela procent, nedåt så att 100 % betyder att inget är
+  kvar; på väg ingår inte, och båda 0 ger ingen andel. Ett innehav utan kurs räknas inte och nämns.
+  Samma fond hos två banker räknas som flyttad – appen vet inte var andelarna ligger. Ren summa, ingen
+  golden behövs; `MoveProgressCalcTest`.
 
 ## Genomlysning och överlapp
 

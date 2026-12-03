@@ -1,0 +1,116 @@
+package se.kodhast.fonder.domain.usecase
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.Holding
+import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TargetWeight
+
+/**
+ * Flytten (HEM-19, issue #309): flyttat = innehaven i målet, kvar att sälja = innehaven utanför, på väg =
+ * likviden per bevakning. Mockupens påhittade portfölj: 84 200 kr i målet, 51 600 kr utanför, 12 000 kr
+ * på väg → 62 %.
+ */
+class MoveProgressCalcTest {
+
+    private val target = TargetPortfolio(listOf(TargetWeight("GLOBAL", 0.8), TargetWeight("SMA", 0.2)))
+
+    private fun holding(fundId: String, value: Double?) = Holding(fund = Fund(fundId = fundId, name = "Fond $fundId"), netShares = 1.0, netInvested = 0.0, currentValue = value)
+
+    private fun pending(id: Long, fundName: String, kr: Double, soldAt: Long) = SwitchPlanCalc.PendingProceeds(
+        watch = SwitchWatch(id = id, sellIsin = "SE$id", sellFundName = fundName, soldAtEpochDay = soldAt, proceedsKr = kr, targetLevel = 4),
+        level = 4,
+        remainingKr = kr
+    )
+
+    private val midway = listOf(
+        holding("GLOBAL", 70_000.0),
+        holding("SMA", 14_200.0),
+        holding("RANTA", 5_000.0),
+        holding("TILLV", 21_900.0),
+        holding("SVSMA", 24_700.0)
+    )
+
+    @Test
+    fun `utan mal finns ingen flytt`() {
+        assertNull(MoveProgressCalc.compute(null, midway, listOf(pending(1, "Europa Aktiefond", 12_000.0, 20_600))))
+    }
+
+    @Test
+    fun `mitt i flytten - flyttat kvar och pa vag`() {
+        val result = MoveProgressCalc.compute(target, midway, listOf(pending(1, "Europa Aktiefond", 12_000.0, 20_600)))!!
+
+        assertEquals(84_200.0, result.movedKr, 1e-9)
+        assertEquals(51_600.0, result.leftKr, 1e-9)
+        assertEquals(12_000.0, result.onTheWayKr, 1e-9)
+        // 84 200 / 135 800 = 62,0 %; det som är på väg ingår inte i nämnaren.
+        assertEquals(62, result.movedPercent)
+        assertEquals(listOf("Fond RANTA", "Fond TILLV", "Fond SVSMA"), result.left.map { it.fund.name })
+        assertEquals(listOf(MoveProgressCalc.OnTheWay("Europa Aktiefond", 12_000.0, 20_600)), result.onTheWay)
+        assertTrue(result.inProgress)
+        assertTrue(result.missingPriceFundNames.isEmpty())
+    }
+
+    @Test
+    fun `procenten avrundas nedat sa att 100 betyder att inget ar kvar`() {
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 140_300.0), holding("RANTA", 5_000.0)), emptyList())!!
+
+        // 140 300 / 145 300 = 96,56 % → 96, inte 97.
+        assertEquals(96, result.movedPercent)
+        assertEquals(99, MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 99_999.0), holding("RANTA", 1.0)), emptyList())!!.movedPercent)
+    }
+
+    @Test
+    fun `allt flyttat och inget pa vag - flytten ar klar`() {
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 120_000.0), holding("SMA", 30_000.0)), emptyList())!!
+
+        assertEquals(100, result.movedPercent)
+        assertEquals(0.0, result.leftKr, 0.0)
+        assertFalse(result.inProgress)
+    }
+
+    @Test
+    fun `salj utan kop star som pa vag aldst forst - flytten ar inte klar`() {
+        val pendings = listOf(pending(2, "Sverige Småbolag", 3_000.0, 20_610), pending(1, "Europa Aktiefond", 12_000.0, 20_600))
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 120_000.0)), pendings)!!
+
+        assertEquals(listOf("Europa Aktiefond", "Sverige Småbolag"), result.onTheWay.map { it.fundName })
+        assertEquals(15_000.0, result.onTheWayKr, 1e-9)
+        assertEquals(100, result.movedPercent)
+        assertTrue(result.inProgress)
+    }
+
+    @Test
+    fun `allt pa vag - ingen andel att visa`() {
+        val result = MoveProgressCalc.compute(target, emptyList(), listOf(pending(1, "Europa Aktiefond", 12_000.0, 20_600)))!!
+
+        assertNull(result.movedPercent)
+        assertTrue(result.inProgress)
+    }
+
+    @Test
+    fun `fond utan kurs raknas inte in men namns - utanfor malet star den kvar att salja`() {
+        val holdings = listOf(holding("GLOBAL", null), holding("SMA", 20_000.0), holding("RANTA", null), holding("TILLV", 20_000.0))
+        val result = MoveProgressCalc.compute(target, holdings, emptyList())!!
+
+        assertEquals(20_000.0, result.movedKr, 1e-9)
+        assertEquals(20_000.0, result.leftKr, 1e-9)
+        assertEquals(50, result.movedPercent)
+        assertEquals(listOf("Fond RANTA", "Fond TILLV"), result.left.map { it.fund.name })
+        assertEquals(listOf("Fond GLOBAL", "Fond RANTA"), result.missingPriceFundNames)
+    }
+
+    @Test
+    fun `en fond i malet som ska minskas raknas som flyttad med hela vardet`() {
+        // SMA har målet 20 % men är 75 % av målfonderna – den ligger över målet men är ändå flyttad.
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 10_000.0), holding("SMA", 30_000.0), holding("RANTA", 10_000.0)), emptyList())!!
+
+        assertEquals(40_000.0, result.movedKr, 1e-9)
+        assertEquals(80, result.movedPercent)
+    }
+}

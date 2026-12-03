@@ -881,8 +881,15 @@
     <string name="target_on_target">På målet</string>
     <string name="malportfolj_explain">Strecket visar målet. Du behöver inte sälja något: nästa insättning kan gå till fonderna som ligger under.</string>
     <string name="malportfolj_new_money">Räkna på nya pengar</string>
-    <string name="malportfolj_outside_title">Utanför målet</string>
-    <string name="malportfolj_outside_body">Innehaven ingår inte i målportföljen och räknas inte mot målet.</string>
+    <!-- Flytten (HEM-19, issue #309) -->
+    <string name="move_title">Flytten</string>
+    <string name="move_moved_caption">flyttat</string>
+    <string name="move_moved">Flyttat</string>
+    <string name="move_left">Kvar att sälja</string>
+    <string name="move_on_the_way">På väg</string>
+    <string name="format_move_on_the_way_body">Sålt men inte köpt för än: %1$s, %2$s den %3$s.</string>
+    <string name="format_move_missing_price">Kurs saknas för %1$s, så det räknas inte in än.</string>
+    <string name="move_explain">Flyttat är det som ligger i målportföljen. Kvar att sälja är det som ligger utanför. Äger du samma fond hos båda bankerna räknas den som flyttad.</string>
     <string name="malportfolj_removed_fund">Fonden finns inte längre</string>
     <string name="format_malportfolj_removed_body">Mål %1$s · räknas inte</string>
     <string name="format_malportfolj_target">Mål %1$s</string>

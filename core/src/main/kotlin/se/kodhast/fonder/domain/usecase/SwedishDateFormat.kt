@@ -21,6 +21,9 @@ object SwedishDateFormat {
         return "${date.dayOfMonth} $short"
     }
 
+    /** 2026-12-01 → "1 december" — ett datum i en mening, där det korta namnet läses som en förkortning (HEM-19). */
+    fun dayMonthLong(date: LocalDate): String = "${date.dayOfMonth} ${months[date.monthValue - 1]}"
+
     /** 2026-11-28 → "28 nov 2026" — ett datum i löptext där året behövs, t.ex. i ett felmeddelande (TRX-10). */
     fun dayMonthYear(date: LocalDate): String = "${dayMonth(date)} ${date.year}"
 
