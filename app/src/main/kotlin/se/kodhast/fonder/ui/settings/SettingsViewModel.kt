@@ -31,6 +31,7 @@ import se.kodhast.fonder.data.repository.DriveResult
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.RestoreSummary
+import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
@@ -182,7 +183,8 @@ class SettingsViewModel @Inject constructor(
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
     private val driveBackupRepository: DriveBackupRepository,
-    private val backupStatusRepository: BackupStatusRepository
+    private val backupStatusRepository: BackupStatusRepository,
+    private val tradingPlatformSwitch: TradingPlatformSwitch
 ) : ViewModel() {
 
     private val databaseCleared = MutableStateFlow(false)
@@ -385,17 +387,14 @@ class SettingsViewModel @Inject constructor(
      * (HEM-8), vars kandidater också prövas mot banken. Samma bank igen kostar ingenting, men valet sparas
      * ändå: ett uttryckligt val av förvalet ska stå kvar om förvalet en dag ändras.
      *
-     * Stegen körs [NonCancellable]: lämnar användaren skärmen mitt i får banken inte stå sparad medan
-     * jämförelserna mot den gamla banken ligger kvar.
+     * Bankvalet och tömningen görs under [TradingPlatformSwitch]s lås, så att ingen jämförelse mot den gamla
+     * banken hinner sparas efter tömningen. Stegen körs [NonCancellable]: lämnar användaren skärmen mitt i får
+     * banken inte stå sparad utan att bytesplanen räknas om.
      */
     private fun setTradingPlatform(platform: TradingPlatform) {
         viewModelScope.launch {
             withContext(NonCancellable) {
-                val previous = preferences.tradingPlatform.first()
-                preferences.setTradingPlatform(platform)
-                if (previous == platform) return@withContext
-                fundMetadataRepository.clearComparisons()
-                fundPriceRefreshScheduler.triggerSwitchPlanScan()
+                if (tradingPlatformSwitch.switchTo(platform)) fundPriceRefreshScheduler.triggerSwitchPlanScan()
             }
         }
     }

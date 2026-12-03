@@ -93,7 +93,7 @@ class BackupRoundTripTest {
             db.suggestionRecordDao(),
             db.switchWatchDao(),
             db.suggestionDismissalDao(),
-            db.fundMetadataDao(),
+            TradingPlatformSwitch(preferences, db.fundMetadataDao()),
             preferences
         )
         transactions = RoomTransactionRepository(
@@ -551,7 +551,7 @@ class BackupRoundTripTest {
             db.suggestionRecordDao(),
             db.switchWatchDao(),
             db.suggestionDismissalDao(),
-            failingDao,
+            TradingPlatformSwitch(preferences, failingDao),
             preferences
         )
         preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)

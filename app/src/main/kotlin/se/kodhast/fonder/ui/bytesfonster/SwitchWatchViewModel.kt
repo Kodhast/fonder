@@ -511,9 +511,9 @@ class SwitchWatchViewModel @AssistedInject constructor(
             }
             val owned = transactionRepository.observeFunds().first().mapNotNull { it.isin }.toSet()
             val watched = watch.candidates.map { it.isin }
-            // Samma läsning som sökningen gör: tomlägets bank är den köpbarheten prövades mot.
-            searchedPlatform.value = preferencesRepository.tradingPlatform.first()
             val search = fundMetadataRepository.searchSwitchCandidates(level, owned + watch.sellIsin + watched, watch.indexOnly)
+            // Banken sökningen faktiskt prövade köpbarheten mot – tomlägets "gick att köpa hos …".
+            searchedPlatform.value = search.platform
             val candidates = search.candidates
                 .take(missing)
                 .mapIndexed { index, candidate ->

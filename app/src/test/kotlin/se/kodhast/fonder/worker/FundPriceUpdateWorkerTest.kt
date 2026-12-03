@@ -345,8 +345,8 @@ class FundPriceUpdateWorkerTest {
         }
         override suspend fun resolveAvailability(isin: String): Boolean? = null
 
-        // Som DAO:ns fråga (SET-13): varje sparad jämförelse blir "aldrig jämförd".
-        override suspend fun clearComparisons() {
+        // Som bankbytet (TradingPlatformSwitch, SET-13): varje sparad jämförelse blir "aldrig jämförd".
+        fun clearComparisons() {
             metadataByIsin.replaceAll { _, row ->
                 row.copy(cheapestAlternativeIsin = null, cheapestAlternativeFee = null, shownAlternativeIsins = emptyList(), comparisonResolvedAtEpochDay = null)
             }

@@ -255,12 +255,13 @@ class SwitchWatchViewModelTest {
     }
 
     @Test
-    fun `tomlaget bar banken anvandaren handlar hos`() = runTest(dispatcher) {
-        // SET-13, issue #308: "gick att köpa hos <bank>" – Handelsbanken som förval, Avanza när det valts.
+    fun `tomlaget bar banken sokningen provade kopbarheten mot`() = runTest(dispatcher) {
+        // SET-13, issue #308: "gick att köpa hos <bank>" – banken repositoryt säger att sökningen använde, inte
+        // inställningen (här fortfarande förvalet Handelsbanken).
         val watchId = startWatch(targetLevel = 5)
         assertEquals(TradingPlatform.HANDELSBANKEN, settledState(viewModel(watchId)).content.tradingPlatform)
 
-        preferences.setTradingPlatform(TradingPlatform.AVANZA)
+        metadataRepo.switchSearchPlatform = TradingPlatform.AVANZA
         val state = settledState(viewModel(watchId))
 
         assertEquals(SwitchWatchEmptyReason.NONE_AVAILABLE, state.content.emptyReason)

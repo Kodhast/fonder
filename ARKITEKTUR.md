@@ -84,6 +84,7 @@ data/
 ├── repository/   TransactionRepository (Room) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
 │                 FundMetadataRepository (fondmetadata + köpbarhet hos vald bank, SET-13 + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
+│                 TradingPlatformSwitch (bankbytet och sparade jämförelser under ett lås, SET-13) ·
 │                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·

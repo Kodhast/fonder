@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.flowOf
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundScreenQuery
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 
@@ -28,13 +29,6 @@ open class FakeFundMetadataRepository(
     override suspend fun query(query: FundScreenQuery): List<FundMetadata> = emptyList()
 
     override suspend fun resolveAvailability(isin: String): Boolean? = null
-
-    /** Antal [clearComparisons]-anrop — driver att ett byte av bank gör jämförelserna inaktuella (SET-13). */
-    var clearComparisonsCount = 0
-
-    override suspend fun clearComparisons() {
-        clearComparisonsCount++
-    }
 
     override fun observeFilterVocabulary(): Flow<FundFilterVocabulary> = flowOf(FundFilterVocabulary())
 
@@ -68,6 +62,9 @@ open class FakeFundMetadataRepository(
     /** Sant spelar "köpbarheten gick inte att kontrollera" i [searchSwitchCandidates] (issue #149). */
     var switchLookupFailed: Boolean = false
 
+    /** Banken [searchSwitchCandidates] säger att den prövade köpbarheten mot (SET-13). */
+    var switchSearchPlatform: TradingPlatform = TradingPlatform.DEFAULT
+
     override suspend fun findSwitchCandidates(level: Int, excludeIsins: Set<String>): List<SwitchPlanCalc.Candidate> {
         switchCandidateCalls += level to excludeIsins
         return switchCandidates.filterNot { it.metadata.isin in excludeIsins }
@@ -84,6 +81,6 @@ open class FakeFundMetadataRepository(
         if (switchSearchDelayMs > 0) delay(switchSearchDelayMs)
         switchSearchIndexOnly += indexOnly
         val found = findSwitchCandidates(level, excludeIsins).filter { !indexOnly || it.metadata.indexFund }
-        return SwitchPlanCalc.CandidateSearch(found, lookupFailed = switchLookupFailed)
+        return SwitchPlanCalc.CandidateSearch(found, lookupFailed = switchLookupFailed, platform = switchSearchPlatform)
     }
 }

@@ -6,6 +6,7 @@ import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 
@@ -58,9 +59,14 @@ object SwitchPlanCalc {
      * Utfallet av en kandidatsökning på en nivå (issue #149) — [candidates] är de verifierat
      * köpbara, [lookupFailed] sant när minst en prövad kandidats köpbarhet inte gick att avgöra
      * (katalogen kunde inte hämtas). Skiljer en tom lista som betyder "inga köpbara" från en
-     * som betyder "vi vet inte" — två olika besked till användaren.
+     * som betyder "vi vet inte" — två olika besked till användaren. [platform] är banken köpbarheten
+     * prövades mot (SET-13, issue #308) — Pågående bytes tomläge nämner den, inte den aktuella inställningen.
      */
-    data class CandidateSearch(val candidates: List<Candidate>, val lookupFailed: Boolean)
+    data class CandidateSearch(
+        val candidates: List<Candidate>,
+        val lookupFailed: Boolean,
+        val platform: TradingPlatform = TradingPlatform.DEFAULT
+    )
 
     /**
      * Ett enskilt föreslaget byte: sälj [sellValueKr] ur [sellFund]s position, köp [buyIsin] för

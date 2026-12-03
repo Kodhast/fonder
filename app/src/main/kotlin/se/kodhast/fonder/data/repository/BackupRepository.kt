@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.merge
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundDao
-import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.daos.SuggestionDismissalDao
 import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
 import se.kodhast.fonder.data.room.daos.SwitchWatchDao
@@ -84,7 +83,7 @@ class LocalBackupRepository @Inject constructor(
     private val suggestionRecordDao: SuggestionRecordDao,
     private val switchWatchDao: SwitchWatchDao,
     private val suggestionDismissalDao: SuggestionDismissalDao,
-    private val fundMetadataDao: FundMetadataDao,
+    private val tradingPlatformSwitch: TradingPlatformSwitch,
     private val preferences: PreferencesRepository
 ) : BackupRepository {
 
@@ -207,17 +206,10 @@ class LocalBackupRepository @Inject constructor(
                 ?.let { preferences.setFundSearchChoice(FundSearchChoice.decode(it)) }
                 ?: preferences.clearFundSearchChoice()
             // "Handlar hos" (SET-13, issue #308): samma sak – en fil utan valet ger förvalet Handelsbanken, ett okänt
-            // värde likaså. Byter återställningen bank gjordes cachens jämförelser mot fel utbud: de görs om
-            // (samma regel som bytet i Inställningar).
-            val platformBefore = preferences.tradingPlatform.first()
-            payload.tradingPlatform
-                ?.let { preferences.setTradingPlatform(TradingPlatform.decode(it)) }
-                ?: preferences.clearTradingPlatform()
-            // Jämförelserna är härledd cache: ett fel när de töms får inte göra en lyckad återställning till ett
-            // misslyckande eller hoppa över stegen efter. I värsta fall visas gamla jämförelser tills de räknas om.
-            if (TradingPlatform.decode(payload.tradingPlatform) != platformBefore) {
-                runCatching { fundMetadataDao.clearComparisons() }
-            }
+            // värde likaså. Byter återställningen bank gjordes cachens jämförelser mot fel utbud: de görs om, under
+            // samma lås och med samma regel som bytet i Inställningar. Ett fel i den härledda cachen loggas där och
+            // fäller inte återställningen.
+            tradingPlatformSwitch.switchTo(payload.tradingPlatform?.let(TradingPlatform::decode))
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()

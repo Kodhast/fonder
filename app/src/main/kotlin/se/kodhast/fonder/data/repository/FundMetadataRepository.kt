@@ -66,13 +66,6 @@ interface FundMetadataRepository {
      */
     suspend fun resolveAvailability(isin: String): Boolean?
 
-    /**
-     * Gör varje sparad jämförelse mot billigare alternativ till "aldrig jämförd" (SET-13, issue #308): efter ett
-     * byte av bank prövades alternativen mot fel utbud. Nästa jämförelse (Fonddetalj, bakgrundsskanningen) görs
-     * mot den nya banken.
-     */
-    suspend fun clearComparisons()
-
     /** Senast kända filtervokabulär, se [se.kodhast.fonder.data.datastore.PreferencesRepository.fundFilterVocabulary]. */
     fun observeFilterVocabulary(): Flow<FundFilterVocabulary>
 
@@ -83,7 +76,9 @@ interface FundMetadataRepository {
      * (netShares × senaste NAV), används för att räkna årsbesparingen i kronor.
      *
      * Null om [isin] inte kan slås upp i källans universum eller saknar känd avgift —
-     * inget att jämföra med (UI visar "kunde inte jämföras"). Tom lista om inga
+     * inget att jämföra med (UI visar "kunde inte jämföras"). Null också när ingen kandidat
+     * verifierades och minst en kandidats köpbarhet var okänd (källan svarade inte), och när
+     * banken (SET-13) byttes medan jämförelsen pågick: inget av det sparas. Tom lista om inga
      * kvalificerade, köpbara alternativ hittades. Köpbarheten verifieras budgeterat (ett
      * fåtal kandidater visas, ett begränsat antal prövas) och kan därför ta flera
      * nätverksanrop — körs asynkront, blockerar aldrig UI.
@@ -183,13 +178,26 @@ interface FundMetadataRepository {
 }
 
 @Singleton
-class AvanzaFundMetadataRepository @Inject constructor(
+class AvanzaFundMetadataRepository internal constructor(
     private val source: AvanzaSource,
     private val dao: FundMetadataDao,
     private val preferencesRepository: PreferencesRepository,
     private val fundPriceRepository: FundPriceRepository,
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    private val platformSwitch: TradingPlatformSwitch,
+    /** Dagens datum – fast i testerna, så att "hämtad i dag" och TTL:erna inte beror på klockan. */
+    private val today: () -> LocalDate
 ) : FundMetadataRepository {
+
+    @Inject
+    constructor(
+        source: AvanzaSource,
+        dao: FundMetadataDao,
+        preferencesRepository: PreferencesRepository,
+        fundPriceRepository: FundPriceRepository,
+        transactionRepository: TransactionRepository,
+        platformSwitch: TradingPlatformSwitch
+    ) : this(source, dao, preferencesRepository, fundPriceRepository, transactionRepository, platformSwitch, LocalDate::now)
 
     /**
      * ISIN för de bevakade fonder som är ETF:er (issue #304) — läses ur fonderna vid behov, aldrig
@@ -269,7 +277,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
      */
     private suspend fun FundMetadata.toEntityPreservingDerivedState(): FundMetadataEntity {
         val existing = dao.getByIsin(isin)
-        return FundMetadataEntity.fromDomain(this, fetchedAtEpochDay = LocalDate.now().toEpochDay()).copy(
+        return FundMetadataEntity.fromDomain(this, fetchedAtEpochDay = today().toEpochDay()).copy(
             availableAtHandelsbanken = existing?.availableAtHandelsbanken,
             availabilityResolvedAtEpochDay = existing?.availabilityResolvedAtEpochDay,
             cheapestAlternativeIsin = existing?.cheapestAlternativeIsin,
@@ -290,12 +298,10 @@ class AvanzaFundMetadataRepository @Inject constructor(
         TradingPlatform.AVANZA -> resolveAvanzaAvailability(isin)
     }
 
-    override suspend fun clearComparisons() = dao.clearComparisons()
-
     /** Avanza: en rad som Avanza gett i dag är en fond Avanza säljer — se [resolveAvailability]. Inget nätanrop. */
     private suspend fun resolveAvanzaAvailability(isin: String): Boolean? {
         val cached = dao.getByIsin(isin) ?: return null
-        return true.takeIf { cached.fetchedAtEpochDay == LocalDate.now().toEpochDay() }
+        return true.takeIf { cached.fetchedAtEpochDay == today().toEpochDay() }
     }
 
     private suspend fun resolveHandelsbankenAvailability(isin: String): Boolean? {
@@ -303,7 +309,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
 
         val resolvedAt = cached.availabilityResolvedAtEpochDay
         if (cached.availableAtHandelsbanken != null && resolvedAt != null &&
-            !FundMetadataFreshness.isStale(resolvedAt, LocalDate.now())
+            !FundMetadataFreshness.isStale(resolvedAt, today())
         ) {
             return cached.availableAtHandelsbanken
         }
@@ -318,7 +324,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
         dao.upsert(
             cached.copy(
                 availableAtHandelsbanken = available,
-                availabilityResolvedAtEpochDay = LocalDate.now().toEpochDay()
+                availabilityResolvedAtEpochDay = today().toEpochDay()
             )
         )
         return available
@@ -366,16 +372,27 @@ class AvanzaFundMetadataRepository @Inject constructor(
         val ranked = FeeComparisonCalc.rank(held, candidates, holdingValue)
 
         val verified = mutableListOf<FeeComparisonCalc.Alternative>()
+        var unknown = false
         for (alternative in ranked.take(MAX_VERIFICATION_ATTEMPTS)) {
             if (verified.size >= MAX_VERIFIED_ALTERNATIVES) break
-            if (resolveAvailability(alternative.candidate.isin, platform) == true) {
-                verified += alternative
+            when (resolveAvailability(alternative.candidate.isin, platform)) {
+                true -> verified += alternative
+                null -> unknown = true
+                false -> Unit
             }
         }
-        // Bytte användaren bank medan jämförelsen pågick gäller den fel utbud: den sparas inte (SET-13), så den
-        // tömda jämförelsen görs om mot den nya banken.
-        if (preferencesRepository.tradingPlatform.first() == platform) persistComparisonResult(isin, verified)
-        return verified
+        // Ingen verifierad och minst en okänd: köpbarheten gick inte att kontrollera (källan eller katalogen
+        // svarade inte). Det är "kunde inte jämföras", inte "redan bland de billigaste" – och sparas inte, så
+        // nästa körning försöker igen i stället för att låsa fast ett påhittat svar (samma regel som
+        // lookupFailed i searchSwitchCandidates).
+        if (verified.isEmpty() && unknown) return null
+        // Bytte användaren bank medan jämförelsen pågick gäller den fel utbud (SET-13): den sparas inte och
+        // returneras inte, så bakgrundsskanningen inte spelar in den gamla bankens alternativ i Facit. Kontrollen
+        // och skrivningen sker under bankbytets lås, så inget byte hinner emellan.
+        return platformSwitch.whileStill(platform) {
+            persistComparisonResult(isin, verified)
+            verified
+        }
     }
 
     /**
@@ -402,7 +419,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
                 cheapestAlternativeIsin = best?.candidate?.isin,
                 cheapestAlternativeFee = best?.candidateFeePercent,
                 shownAlternativeIsinsJson = FundAlternativeIsinsCodec.encode(shown.map { it.candidate.isin }),
-                comparisonResolvedAtEpochDay = LocalDate.now().toEpochDay()
+                comparisonResolvedAtEpochDay = today().toEpochDay()
             )
         )
     }
@@ -432,13 +449,13 @@ class AvanzaFundMetadataRepository @Inject constructor(
     }
 
     override suspend fun metadataFor(isins: List<String>): Map<String, FundMetadata> {
-        val today = LocalDate.now()
+        val currentDay = today()
         val result = mutableMapOf<String, FundMetadata>()
         // Läses först när en rad behöver hämtas — en helt färsk cache rör inte fonderna.
         var etfIsins: Set<String>? = null
         for (isin in isins.distinct()) {
             val cached = dao.getByIsin(isin)
-            val metadata = if (cached != null && !FundMetadataFreshness.isStale(cached.fetchedAtEpochDay, today, FundMetadataFreshness.FEE_TTL_DAYS)) {
+            val metadata = if (cached != null && !FundMetadataFreshness.isStale(cached.fetchedAtEpochDay, currentDay, FundMetadataFreshness.FEE_TTL_DAYS)) {
                 cached.toDomain()
             } else if (isin in (etfIsins ?: etfIsins().also { etfIsins = it })) {
                 // Fondlistan har inga ETF:er (verifierat 2026-12-02) — ett anrop dit vore bortkastat.
@@ -569,7 +586,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
         // En avbruten bläddring som inte gav fulla förslag säger "gick inte att kontrollera" (Försök
         // igen), aldrig tyst "inga köpbara indexfonder".
         if (pagingCut && verified.size < MAX_SWITCH_CANDIDATES) lookupFailed = true
-        return SwitchPlanCalc.CandidateSearch(verified, lookupFailed)
+        return SwitchPlanCalc.CandidateSearch(verified, lookupFailed, platform)
     }
 
     /**

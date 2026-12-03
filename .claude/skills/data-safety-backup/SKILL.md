@@ -54,7 +54,8 @@ fond (`targetPortfolio`, #306: vikter per `fundId`, null = inget mål; en ogilti
 tar bort ett befintligt mål vid återställning) samt valet Sök hos i Fondsök (`fundSearchChoice`, #327: strängformen
 av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet, okänd form likaså) och valet Handlar hos
 (`tradingPlatform`, #308: `TradingPlatform.name`, null = inget val → Handelsbanken; saknad i filen ger förvalet, okänt
-värde likaså; byter en återställning bank töms cachens sparade jämförelser, `FundMetadataDao.clearComparisons`).
+värde likaså; byter en återställning bank töms cachens sparade jämförelser via `TradingPlatformSwitch.switchTo`, där
+ett fel i den härledda cachen loggas och inte fäller återställningen).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata` och fondernas innehavsdata
 `fund_exposures`/`fund_exposure_fetches` (bolag, länder och branscher ur Avanza, #307). Härledd cache som

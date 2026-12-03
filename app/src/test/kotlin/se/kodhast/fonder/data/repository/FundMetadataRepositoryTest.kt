@@ -24,8 +24,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.network.AvanzaSource
-import se.kodhast.fonder.data.room.daos.FundMetadataDao
-import se.kodhast.fonder.data.room.daos.FundNameRisk
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
@@ -86,27 +84,8 @@ private class FailingAvanzaSource : AvanzaSource {
     override suspend fun fetchEtfDetails(orderbookId: String): String = throw IOException("nätverksfel")
 }
 
-private class FakeFundMetadataDao : FundMetadataDao {
-    val stored = mutableMapOf<String, FundMetadataEntity>()
-    override suspend fun getAll(): List<FundMetadataEntity> = stored.values.toList()
-    override suspend fun getByIsin(isin: String): FundMetadataEntity? = stored[isin]
-    override suspend fun getByIsins(isins: List<String>): List<FundMetadataEntity> = isins.mapNotNull { stored[it] }
-    override suspend fun getKnownRisks(): List<FundNameRisk> = stored.values.mapNotNull { row -> row.risk?.let { FundNameRisk(row.name, it) } }
-    override suspend fun upsert(row: FundMetadataEntity) {
-        stored[row.isin] = row
-    }
-    override suspend fun upsertAll(rows: List<FundMetadataEntity>) {
-        rows.forEach { stored[it.isin] = it }
-    }
-    override suspend fun deleteAll() {
-        stored.clear()
-    }
-    override suspend fun clearComparisons() {
-        stored.replaceAll { _, row ->
-            row.copy(cheapestAlternativeIsin = null, cheapestAlternativeFee = null, shownAlternativeIsinsJson = "[]", comparisonResolvedAtEpochDay = null)
-        }
-    }
-}
+/** Dagens datum i testerna – fast, så att "hämtad i dag" och TTL:erna inte beror på klockan (regel 2). */
+private val TODAY = LocalDate.of(2026, 12, 3)
 
 /**
  * En katalog som hämtades men inte innehåller testets fonder — ett riktigt "finns inte". En **tom**
@@ -169,7 +148,7 @@ class FundMetadataRepositoryTest {
     /** Bevakade fonder — en ETF här styr ETF-vägen (issue #304). */
     private val transactionRepository = FakeTransactionRepository()
 
-    private fun repo(source: AvanzaSource, fundPriceRepository: FundPriceRepository = FakeFundPriceRepository()) = AvanzaFundMetadataRepository(source, dao, preferencesRepository, fundPriceRepository, transactionRepository)
+    private fun repo(source: AvanzaSource, fundPriceRepository: FundPriceRepository = FakeFundPriceRepository()) = AvanzaFundMetadataRepository(source, dao, preferencesRepository, fundPriceRepository, transactionRepository, TradingPlatformSwitch(preferencesRepository, dao)) { TODAY }
 
     private fun fundListJson(totalNoFunds: Int, funds: List<Triple<String, String, String>>): String {
         val views = funds.joinToString(",") { (isin, name, region) ->
@@ -206,7 +185,7 @@ class FundMetadataRepositoryTest {
     }
 
     /** En redan cachad metadatarad — för cache-bara läsvägar (SET-5, issue #80). */
-    private fun cachedEntity(isin: String, name: String, fetchedAtEpochDay: Long = LocalDate.now().toEpochDay()) = FundMetadataEntity(
+    private fun cachedEntity(isin: String, name: String, fetchedAtEpochDay: Long = TODAY.toEpochDay()) = FundMetadataEntity(
         isin = isin, name = name, orderbookId = isin, totalFee = 0.2, managementFee = 0.2,
         category = null, fundType = null, companyName = null, risk = 4, indexFund = false,
         startDateEpochDay = null, minimumBuy = null, tagsJson = "[]",
@@ -344,7 +323,7 @@ class FundMetadataRepositoryTest {
             isin = "SE1",
             name = "Fond Ett",
             availableAtHandelsbanken = true,
-            availabilityResolvedAtEpochDay = LocalDate.now().toEpochDay()
+            availabilityResolvedAtEpochDay = TODAY.toEpochDay()
         )
         val source = FakeAvanzaSource(fundListJson(1499, listOf(Triple("SE1", "Fond Ett", "Sverige"))))
         val repository = repo(source)
@@ -455,7 +434,7 @@ class FundMetadataRepositoryTest {
             isin = "SE1",
             name = "Fond",
             availableAtHandelsbanken = true,
-            availabilityResolvedAtEpochDay = LocalDate.now().toEpochDay()
+            availabilityResolvedAtEpochDay = TODAY.toEpochDay()
         )
         val fundPriceRepo = FakeFundPriceRepository()
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
@@ -472,7 +451,7 @@ class FundMetadataRepositoryTest {
             isin = "SE1",
             name = "Länsförsäkringar Sverige Index",
             availableAtHandelsbanken = false,
-            availabilityResolvedAtEpochDay = LocalDate.now().minusDays(40).toEpochDay()
+            availabilityResolvedAtEpochDay = TODAY.minusDays(40).toEpochDay()
         )
         val fundPriceRepo = FakeFundPriceRepository(
             catalog = catalogOf(LF_SVERIGE_INDEX_X1),
@@ -514,7 +493,7 @@ class FundMetadataRepositoryTest {
         val stored = dao.stored["SE_HELD"]
         assertEquals("SE_CAND", stored?.cheapestAlternativeIsin)
         assertEquals(0.21, stored?.cheapestAlternativeFee ?: -1.0, 1e-9)
-        assertEquals(LocalDate.now().toEpochDay(), stored?.comparisonResolvedAtEpochDay)
+        assertEquals(TODAY.toEpochDay(), stored?.comparisonResolvedAtEpochDay)
         // Hela den visade listan sparas (issue #93), inte bara det billigaste — facit ska kunna
         // spela in varje *givet* råd, och alternativen är varandras alternativ.
         assertEquals(listOf("SE_CAND"), stored?.toDomain()?.shownAlternativeIsins)
@@ -534,7 +513,7 @@ class FundMetadataRepositoryTest {
         // Datumet är satt (sökningen gjordes) men isinet är null (inget billigare hittades) —
         // den distinktionen är precis vad som skiljer "genomsökt utan träff" från "aldrig sökt".
         assertNull(stored?.cheapestAlternativeIsin)
-        assertEquals(LocalDate.now().toEpochDay(), stored?.comparisonResolvedAtEpochDay)
+        assertEquals(TODAY.toEpochDay(), stored?.comparisonResolvedAtEpochDay)
         assertEquals(emptyList<String>(), stored?.toDomain()?.shownAlternativeIsins)
     }
 
@@ -656,7 +635,7 @@ class FundMetadataRepositoryTest {
 
     @Test
     fun `metadataFor svarar ur cachen for farska rader utan natanrop`() = runTest {
-        val today = LocalDate.now()
+        val today = TODAY
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Fond Ett")
             .copy(totalFee = 0.73, fetchedAtEpochDay = today.toEpochDay())
         val source = FakeAvanzaSource()
@@ -670,7 +649,7 @@ class FundMetadataRepositoryTest {
 
     @Test
     fun `metadataFor hamtar om en rad som ar aldre an FEE_TTL_DAYS`() = runTest {
-        val today = LocalDate.now()
+        val today = TODAY
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Fond Ett")
             .copy(totalFee = 0.73, fetchedAtEpochDay = today.minusDays(FundMetadataFreshness.FEE_TTL_DAYS + 1).toEpochDay())
         val source = FakeAvanzaSource(fullListJson(1, listOf(fundView("SE1", "Fond Ett", totalFee = 0.21, indexFund = false, tags = emptyList()))))
@@ -687,7 +666,7 @@ class FundMetadataRepositoryTest {
         // Regression: omhämtningen returnerade livesvaret rakt av, och källan känner inte till
         // appens härledda fält — jämförelsen fanns kvar i databasen men försvann på vägen ut,
         // så HEM-6 rapporterade "0 av N jämförda" och besparingen nollades trots färsk data.
-        val today = LocalDate.now()
+        val today = TODAY
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Fond Ett").copy(
             totalFee = 0.73,
             fetchedAtEpochDay = today.minusDays(FundMetadataFreshness.FEE_TTL_DAYS + 1).toEpochDay(),
@@ -784,7 +763,7 @@ class FundMetadataRepositoryTest {
         assertEquals(0, source.fetchFundListCallCount)
         // Raden är cachad: nästa läsning ur samma TTL-period kostar inga anrop.
         assertEquals(5, dao.stored[etfIsin]?.risk)
-        assertEquals(LocalDate.now().toEpochDay(), dao.stored[etfIsin]?.fetchedAtEpochDay)
+        assertEquals(TODAY.toEpochDay(), dao.stored[etfIsin]?.fetchedAtEpochDay)
     }
 
     @Test
@@ -803,7 +782,7 @@ class FundMetadataRepositoryTest {
     @Test
     fun `metadataFor hamtar om en inaktuell ETF-rad och bevarar det harledda tillstandet`() = runTest {
         transactionRepository.funds.value = listOf(etfFund)
-        val today = LocalDate.now()
+        val today = TODAY
         dao.stored[etfIsin] = fundMetadataEntity(isin = etfIsin, name = "Xtrackers NASDAQ 100 UCITS ETF 1C").copy(
             totalFee = null,
             risk = 4,
@@ -892,7 +871,7 @@ class FundMetadataRepositoryTest {
             isin = "SE_FOND",
             name = "Vanlig Fond",
             availableAtHandelsbanken = true,
-            availabilityResolvedAtEpochDay = LocalDate.now().toEpochDay()
+            availabilityResolvedAtEpochDay = TODAY.toEpochDay()
         ).copy(
             totalFee = 0.4,
             risk = 5,
@@ -1276,7 +1255,7 @@ class FundMetadataRepositoryTest {
     @Test
     fun `Avanza - en rad som inte hamtats i dag eller saknas ar okand, inte kopbar`() = runTest {
         preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
-        val today = LocalDate.now().toEpochDay()
+        val today = TODAY.toEpochDay()
         dao.stored["SE_FARSK"] = cachedEntity("SE_FARSK", "Färsk", fetchedAtEpochDay = today)
         dao.stored["SE_GAMMAL"] = cachedEntity("SE_GAMMAL", "Gammal", fetchedAtEpochDay = today - 1)
         val fundPriceRepo = FakeFundPriceRepository()
@@ -1292,7 +1271,7 @@ class FundMetadataRepositoryTest {
     fun `Avanza - kandidater ur en gammal cache nar kallan inte svarar sager att kontrollen misslyckades`() = runTest {
         preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
         // Hämtad i går: källan svarar inte i dag, så cachen kan inte säga att Avanza fortfarande säljer fonden.
-        dao.stored["SE_CAND"] = cachedEntity("SE_CAND", "Kandidatfond", fetchedAtEpochDay = LocalDate.now().toEpochDay() - 1)
+        dao.stored["SE_CAND"] = cachedEntity("SE_CAND", "Kandidatfond", fetchedAtEpochDay = TODAY.toEpochDay() - 1)
             .copy(risk = 3, developmentOneYear = 0.12)
 
         val search = repo(FailingAvanzaSource()).searchSwitchCandidates(level = 3, excludeIsins = emptySet())
@@ -1328,7 +1307,8 @@ class FundMetadataRepositoryTest {
     @Test
     fun `en jamforelse dar banken bytts medan den pagick sparas inte`() = runTest {
         // Handelsbanken när jämförelsen börjar; Avanza väljs medan kandidaterna hämtas. Resultatet prövades mot
-        // Handelsbanken och gäller fel utbud — det sparas inte, så den tömda jämförelsen görs om.
+        // Handelsbanken och gäller fel utbud — det sparas inte, så den tömda jämförelsen görs om, och det returneras
+        // inte, så bakgrundsskanningen inte spelar in den gamla bankens alternativ i Facit.
         val heldTags = listOf("Aktiefond" to "TYPE", "Sverige" to "COMMON_REGION", "Index" to "INDEX")
         val source = FakeAvanzaSource()
         source.enqueue(
@@ -1340,8 +1320,8 @@ class FundMetadataRepositoryTest {
         val result = repo(switchingBankAfter(source, afterCalls = 2, TradingPlatform.AVANZA), fundPriceRepo)
             .suggestCheaperAlternatives("SE_HELD", holdingValue = 300_000.0)
 
+        assertNull(result)
         // Hela jämförelsen prövades mot banken den började med (fondlista-katalogen).
-        assertEquals(listOf("SE_CAND"), result?.map { it.candidate.isin })
         assertEquals(1, fundPriceRepo.fetchFundCatalogCallCount)
         val stored = dao.stored.getValue("SE_HELD")
         assertNull(stored.comparisonResolvedAtEpochDay)
@@ -1359,11 +1339,27 @@ class FundMetadataRepositoryTest {
 
         assertEquals(listOf("SE_CAND"), search.candidates.map { it.metadata.isin })
         assertEquals("ingen fråga mot fondlista – banken var Avanza när sökningen började", 0, fundPriceRepo.fetchFundCatalogCallCount)
+        assertEquals("svaret säger vilken bank som prövades (Pågående bytes tomläge)", TradingPlatform.AVANZA, search.platform)
     }
 
     @Test
-    fun `clearComparisons gor sparade jamforelser till aldrig jamforda men ror inte kopbarheten`() = runTest {
-        val today = LocalDate.now().toEpochDay()
+    fun `Avanza - en jamforelse ur en gammal cache nar kallan inte svarar ar okand och sparas inte`() = runTest {
+        // Källan svarar inte: innehavet och kandidaten tas ur gårdagens cache, och ingen kandidats köpbarhet går
+        // att avgöra. Det är "kunde inte jämföras" – inte "redan bland de billigaste" i 30 dygn.
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        val yesterday = TODAY.toEpochDay() - 1
+        dao.stored["SE_HELD"] = cachedEntity("SE_HELD", "Innehavet", fetchedAtEpochDay = yesterday).copy(totalFee = 0.73, managementFee = 0.73)
+        dao.stored["SE_CAND"] = cachedEntity("SE_CAND", "Kandidatfond", fetchedAtEpochDay = yesterday).copy(totalFee = 0.21, managementFee = 0.21)
+
+        val result = repo(FailingAvanzaSource()).suggestCheaperAlternatives("SE_HELD", holdingValue = 300_000.0)
+
+        assertNull(result)
+        assertNull(dao.stored.getValue("SE_HELD").comparisonResolvedAtEpochDay)
+    }
+
+    @Test
+    fun `ett bankbyte gor sparade jamforelser till aldrig jamforda men ror inte kopbarheten`() = runTest {
+        val today = TODAY.toEpochDay()
         dao.stored["SE_HELD"] = cachedEntity("SE_HELD", "Innehavet").copy(
             availableAtHandelsbanken = true,
             availabilityResolvedAtEpochDay = today,
@@ -1373,7 +1369,7 @@ class FundMetadataRepositoryTest {
             comparisonResolvedAtEpochDay = today
         )
 
-        repo(FakeAvanzaSource()).clearComparisons()
+        assertTrue(TradingPlatformSwitch(preferencesRepository, dao).switchTo(TradingPlatform.AVANZA))
 
         val row = dao.stored.getValue("SE_HELD").toDomain()
         assertNull(row.cheapestAlternativeIsin)
