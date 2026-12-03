@@ -87,6 +87,12 @@ object MoneyFormat {
     /** Formaterar en osignerad procentandel, t.ex. 0.182 → "18,2 %" — för mått som aldrig är negativa (volatilitet). */
     fun percent(fraction: Double): String = String.format(locale, "%.1f %%", fraction * 100.0)
 
+    /**
+     * Formaterar en andel i hela procent, t.ex. 0.62 → "62 %", 0.025 → "3 %" (avrundat halvt uppåt) –
+     * för andelar där en decimal är falsk precision: genomlysningens länder, branscher och överlapp (POR-13, POR-14).
+     */
+    fun percentWhole(fraction: Double): String = java.math.BigDecimal.valueOf(fraction * 100.0).setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " %"
+
     /** Formaterar ett rent decimaltal med två decimaler och äkta minustecken, t.ex. 0.83 → "0,83", -0.4 → "−0,40" (Sharpe-kvot). */
     fun decimal(value: Double): String {
         val sign = if (value < 0.0) "−" else "" // äkta minustecken

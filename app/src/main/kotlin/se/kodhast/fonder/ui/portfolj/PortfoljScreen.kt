@@ -1,6 +1,7 @@
 package se.kodhast.fonder.ui.portfolj
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -120,6 +123,7 @@ fun PortfoljContent(
                     navEpochDay = state.navEpochDay
                 )
                 ExposureCard(exposure = state.exposure, fetching = state.metadataWorking)
+                LookThroughCard(status = state.lookThrough, stale = state.lookThroughStale)
             }
         },
         // Dra ned uppdaterar (UI-11) — bara med innehav: utan dem finns ingen kurs att hämta.
@@ -195,19 +199,35 @@ private fun ExposureCard(exposure: PortfolioExposureCalc.Result, fetching: Boole
 }
 
 @Composable
-private fun DimensionTitle(title: String) {
+internal fun DimensionTitle(title: String) {
     Text(title, style = AppTheme.typography.itemTitle, modifier = Modifier.padding(top = Spacing.m))
 }
 
-/** En andel i exponeringskortet: android-ui:s [ShareBar] med Fonders procentformat. */
+/**
+ * En andel i exponeringskortet och genomlysningen: android-ui:s [ShareBar] med Fonders procentformat.
+ *
+ * @param value den visade andelen; standard [MoneyFormat.percent] (en decimal).
+ * @param barFraction stapelns längd när den inte är andelen själv – genomlysningen skalar staplarna mot
+ *   listans största post så att små bolagsandelar syns. Då läses raden bara som "etikett, värde": stapelns
+ *   förlopp är dekor och får inte läsas upp som en andel.
+ */
 @Composable
-private fun ShareRow(label: String, fraction: Double, unknown: Boolean = false) {
-    ShareBar(
-        label = label,
-        fraction = fraction.toFloat(),
-        value = MoneyFormat.percent(fraction),
-        color = if (unknown) MaterialTheme.colorScheme.outline else null
-    )
+internal fun ShareRow(
+    label: String,
+    fraction: Double,
+    unknown: Boolean = false,
+    value: String = MoneyFormat.percent(fraction),
+    barFraction: Double? = null
+) {
+    val color = if (unknown) MaterialTheme.colorScheme.outline else null
+    val shown = (barFraction ?: fraction).toFloat()
+    if (barFraction == null) {
+        ShareBar(label = label, fraction = shown, value = value, color = color)
+    } else {
+        Box(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$label, $value" }) {
+            ShareBar(label = label, fraction = shown, value = value, color = color)
+        }
+    }
 }
 
 @Composable

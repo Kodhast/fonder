@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.data.repository.FundExposureRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
@@ -36,12 +37,14 @@ import se.kodhast.fonder.data.repository.analysisHistory
 import se.kodhast.fonder.data.repository.isPriceStale
 import se.kodhast.fonder.data.repository.refreshFund
 import se.kodhast.fonder.di.DefaultDispatcher
+import se.kodhast.fonder.domain.model.FundExposure
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.PortfolioCalc
 import se.kodhast.fonder.domain.usecase.PortfolioExposureCalc
+import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc
 import se.kodhast.fonder.domain.usecase.PortfolioPerformanceCalc
 import se.kodhast.fonder.domain.usecase.PortfolioTotalCalc
 import se.kodhast.fonder.worker.BackgroundWork
@@ -79,6 +82,13 @@ data class PortfoljUiState(
      * Läses ur samma [metadata]-flöde som exponeringskartan, alltså utan extra nätverksanrop.
      */
     val riskLevels: ImmutableMap<String, Int> = persistentMapOf(),
+    /**
+     * Genomlysningen, kortet "Vad fonderna äger" (POR-13, POR-14, issue #307) – ur innehavsdatans cache,
+     * viktad på samma värden som exponeringskartan. [PortfolioLookThroughCalc.Status.NoHoldings] = inget kort.
+     */
+    val lookThrough: PortfolioLookThroughCalc.Status = PortfolioLookThroughCalc.Status.NoHoldings,
+    /** Den äldsta uppgiften i [lookThrough] är äldre än [PortfolioLookThroughCalc.STALE_AFTER_DAYS] dagar i dag. */
+    val lookThroughStale: Boolean = false,
     /** Kurserna hämtas just nu i bakgrunden ([BackgroundWork.PRICE_REFRESH]) — dra-för-att-uppdaterans indikator (UI-11). */
     val pricesWorking: Boolean = false,
     /** Fondmetadatan slås upp just nu (nätverk per okänd ISIN) — exponeringskortet säger "Hämtar …". */
@@ -122,14 +132,35 @@ sealed interface PortfoljEvent {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class PortfoljViewModel @Inject constructor(
+class PortfoljViewModel internal constructor(
     private val transactionRepository: TransactionRepository,
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
+    private val fundExposureRepository: FundExposureRepository,
     private val fundPriceRefreshScheduler: FundPriceRefreshScheduler,
     /** Innehavens beräkningar, utanför huvudtråden – se [buildState]. Testdispatchern i testerna. */
-    @param:DefaultDispatcher private val computation: CoroutineDispatcher
+    private val computation: CoroutineDispatcher,
+    /** "Idag" — fast i testerna, så att genomlysningens "äldre än 100 dagar" (POR-13) inte beror på när de körs. */
+    private val today: () -> LocalDate
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        transactionRepository: TransactionRepository,
+        fundPriceRepository: FundPriceRepository,
+        fundMetadataRepository: FundMetadataRepository,
+        fundExposureRepository: FundExposureRepository,
+        fundPriceRefreshScheduler: FundPriceRefreshScheduler,
+        @DefaultDispatcher computation: CoroutineDispatcher
+    ) : this(
+        transactionRepository,
+        fundPriceRepository,
+        fundMetadataRepository,
+        fundExposureRepository,
+        fundPriceRefreshScheduler,
+        computation,
+        LocalDate::now
+    )
 
     /** Läsfelets "Försök igen" (NFR-6) – se [retry]. */
     private val retrySignal = RetrySignal()
@@ -206,11 +237,12 @@ class PortfoljViewModel @Inject constructor(
     val uiState: StateFlow<PortfoljUiState> =
         baseHoldings.flatMapLatest { (holdings, transactions) ->
             val fundIds = holdings.map { it.fund.fundId }
-            combine(fundPriceRepository.observeLatestPrices(fundIds), metadata) { prices, metadataByIsin ->
+            // Innehavsdatan (#307) är en cacheläsning: den hämtas av bakgrundsworkern, aldrig härifrån.
+            combine(fundPriceRepository.observeLatestPrices(fundIds), metadata, fundExposureRepository.observeExposures()) { prices, metadataByIsin, exposures ->
                 val enriched = PortfolioCalc.withCurrentValue(holdings, prices)
                 // Sidoeffekten stannar på huvudtråden: den läser och skriver ViewModel:ens egna fält.
                 refreshMetadata(enriched.mapNotNull { it.fund.isin })
-                withContext(computation) { buildState(enriched, transactions, metadataByIsin) }
+                withContext(computation) { buildState(enriched, transactions, metadataByIsin, exposures) }
             }
         }.catchAsListError(AppErrors) { PortfoljUiState(list = it) }.restartOn(retrySignal).combine(workState) { state, work ->
             // Eget flöde, inte en gren i combinen ovan: körstatusen kommer från WorkManager och
@@ -235,10 +267,12 @@ class PortfoljViewModel @Inject constructor(
     private suspend fun buildState(
         enriched: List<Holding>,
         transactions: List<Transaction>,
-        metadataByIsin: Map<String, FundMetadata>
+        metadataByIsin: Map<String, FundMetadata>,
+        exposuresByIsin: Map<String, List<FundExposure>>
     ): PortfoljUiState {
         val navEpochDay = PortfolioCalc.oldestKnownNavEpochDay(enriched)
-        val today = LocalDate.now()
+        val today = today()
+        val lookThrough = PortfolioLookThroughCalc.status(enriched, exposuresByIsin)
         val transactionsByFundId = transactions.groupBy { it.fundId }
         val performance = enriched.associate { holding ->
             val history = fundPriceRepository.priceHistory(
@@ -262,7 +296,9 @@ class PortfoljViewModel @Inject constructor(
             riskLevels = enriched.mapNotNull { holding ->
                 val risk = holding.fund.isin?.let { metadataByIsin[it]?.risk } ?: return@mapNotNull null
                 holding.fund.fundId to risk
-            }.toMap().toImmutableMap()
+            }.toMap().toImmutableMap(),
+            lookThrough = lookThrough,
+            lookThroughStale = (lookThrough as? PortfolioLookThroughCalc.Status.Available)?.result?.isStale(today) == true
         )
     }
 
@@ -334,7 +370,7 @@ class PortfoljViewModel @Inject constructor(
                             val firstTransaction = transactionRepository.observeTransactionsForFund(fund.fundId).first()
                                 .minOfOrNull { it.epochDay }
                                 ?.let(LocalDate::ofEpochDay)
-                            fundPriceRepository.refreshFund(fund, FundAnalysisCalc.analysisHistoryStart(firstTransaction, LocalDate.now()))
+                            fundPriceRepository.refreshFund(fund, FundAnalysisCalc.analysisHistoryStart(firstTransaction, today()))
                         } finally {
                             refreshingFundIds.update { it - fund.fundId }
                         }

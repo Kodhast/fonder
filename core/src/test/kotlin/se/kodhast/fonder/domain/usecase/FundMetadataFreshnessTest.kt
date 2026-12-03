@@ -57,4 +57,13 @@ class FundMetadataFreshnessTest {
 
         assertTrue(FundMetadataFreshness.isStale(resolvedAt, today, FundMetadataFreshness.COMPARISON_TTL_DAYS))
     }
+
+    @Test
+    fun `EXPOSURE_TTL_DAYS ar sju dygn - pa gransen farsk, dagen efter inaktuell`() {
+        val ttl = FundMetadataFreshness.EXPOSURE_TTL_DAYS
+
+        assertTrue(ttl == 7L)
+        assertFalse(FundMetadataFreshness.isStale(today.minusDays(ttl).toEpochDay(), today, ttl))
+        assertTrue(FundMetadataFreshness.isStale(today.minusDays(ttl + 1).toEpochDay(), today, ttl))
+    }
 }

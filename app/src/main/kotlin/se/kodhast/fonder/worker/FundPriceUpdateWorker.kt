@@ -1,6 +1,7 @@
 package se.kodhast.fonder.worker
 
 import android.content.Context
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -10,8 +11,10 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
+import se.kodhast.fonder.data.repository.FundExposureRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.SuggestionDismissalRepository
@@ -58,6 +61,9 @@ import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
  *
  * Säger sedan issue #311 till med en notis när ett beslut väntar, sist efter en lyckad planskanning —
  * se [notifyDecisions] och [DecisionNotifier]. Inget eget schema: notisen rider med här.
+ *
+ * Fyller sedan issue #307 på fondernas innehav, länder och branscher (genomlysningen), [KEY_SCAN_EXPOSURES]
+ * satt — se [scanExposures]. Samma princip: backstopens schema, en liten budget per körning.
  */
 @HiltWorker
 class FundPriceUpdateWorker @AssistedInject constructor(
@@ -66,6 +72,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
     private val transactionRepository: TransactionRepository,
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
+    private val fundExposureRepository: FundExposureRepository,
     private val preferencesRepository: PreferencesRepository,
     private val suggestionRecordRepository: SuggestionRecordRepository,
     private val switchWatchRepository: SwitchWatchRepository,
@@ -96,6 +103,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             scanComparisons = inputData.getBoolean(KEY_SCAN_COMPARISONS, false),
             scanSwitchPlan = scanSwitchPlan,
             scanBenchmark = inputData.getBoolean(KEY_SCAN_BENCHMARK, false),
+            scanExposures = inputData.getBoolean(KEY_SCAN_EXPOSURES, false),
             rescanIfRequested = rescanIfRequested,
             startedAt = startedAt,
             switchPlanScanRequestedSince = scheduler::switchPlanScanRequestedSince,
@@ -107,6 +115,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             suggestionRecordRepository = suggestionRecordRepository,
             switchWatchRepository = switchWatchRepository,
             suggestionDismissalRepository = suggestionDismissalRepository,
+            fundExposureRepository = fundExposureRepository,
             decisionNotice = DecisionNoticeHooks(
                 pendingDecisions = { pendingDecisionsSource.observe().first() },
                 canPost = decisionNotifier::canPost,
@@ -165,6 +174,24 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          * sedan portföljens första köp. Hem ska aldrig betala det när skärmen öppnas.
          */
         const val KEY_SCAN_BENCHMARK = "scan_benchmark"
+
+        /**
+         * Input-data-nyckel som slår på [scanExposures] (issue #307) — satt bara av
+         * [FundPriceRefreshScheduler.scheduleBackstop], av samma skäl som de tre ovan: innehavsdatan
+         * ändras månadsvis, och skärmen som visar den läser bara cachen. Aldrig launch-gaten, den
+         * manuella knappen eller en begärd planskanning.
+         */
+        const val KEY_SCAN_EXPOSURES = "scan_exposures"
+
+        private const val TAG = "FundPriceUpdateWorker"
+
+        /**
+         * Högst så här många fonder får sin innehavsdata hämtad per körning (issue #307). Varje fond
+         * kostar ett eller två anrop (id-uppslaget sparas oftast in via fondmetadatans cache). Med
+         * backstopen var 12:e timme och sju dygns TTL är en portfölj på tolv fonder fylld inom ett
+         * och ett halvt dygn och kostar sedan i snitt under två fonder per dygn.
+         */
+        internal const val MAX_EXPOSURE_FETCHES_PER_RUN = 4
 
         /**
          * Högst så här många innehav jämförs per körning — inkrementell ifyllnad i stället för
@@ -237,6 +264,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             scanComparisons: Boolean,
             scanSwitchPlan: Boolean,
             scanBenchmark: Boolean = false,
+            /** Fyll på innehavsdatan ([scanExposures], issue #307) — kräver [fundExposureRepository]. */
+            scanExposures: Boolean = false,
             transactionRepository: TransactionRepository,
             fundPriceRepository: FundPriceRepository,
             fundMetadataRepository: FundMetadataRepository,
@@ -244,6 +273,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             suggestionRecordRepository: SuggestionRecordRepository,
             switchWatchRepository: SwitchWatchRepository,
             suggestionDismissalRepository: SuggestionDismissalRepository,
+            /** Innehavsdatans cache (issue #307) — null: ingen genomlysning (testerna som inte gäller den). */
+            fundExposureRepository: FundExposureRepository? = null,
             /**
              * Räkna om planen en gång till, **sist i körningen**, om en begäran
              * ([FundPriceRefreshScheduler.triggerSwitchPlanScan]) kommit in efter [startedAt] —
@@ -329,6 +360,14 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             // Sist, och bara efter en planskanning: läget läses efter skanningarna, så ett byte
             // som just stängts eller ett förslag som just försvunnit aldrig aviseras (issue #311).
             if (scanSwitchPlan && decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
+            // Innehavsdatan (#307) allra sist och isolerad: den är bara cache för genomlysningen, så den får
+            // varken fördröja omräkningen och notisen eller fälla körningen (och ge en retry som hämtar alla
+            // kurser igen). Ett fel per fond loggas och räknas i repositoryt; ett fel som fäller hela skanningen
+            // (t.ex. läsningen av innehaven) loggas här – utan fonduppgifter – och allt prövas nästa backstop.
+            if (scanExposures && fundExposureRepository != null) {
+                suspendRunCatching { scanExposures(transactionRepository, fundPriceRepository, fundExposureRepository) }
+                    .onFailure { Log.w(TAG, "Innehavsdatan kunde inte fyllas på – försöker nästa körning") }
+            }
         }
 
         /** Omräkningen sist i [runScans] — se `rescanIfRequested` där. */
@@ -483,6 +522,33 @@ class FundPriceUpdateWorker @AssistedInject constructor(
 
             val benchmark = IndexBenchmarkSelector.select(equityCandidates, bondCandidates, split.equityShare) ?: return null
             return benchmark.components.map { BenchmarkComponentRef(isin = it.metadata.isin, weight = it.weight) }
+        }
+
+        /**
+         * Fyller på fondernas innehav, länder och branscher (genomlysningen, issue #307) för de fonder
+         * portföljen **äger** — en såld eller bara bevakad fond hör inte till vad portföljen äger. Störst
+         * innehavsvärde först, så de fonder som väger mest i genomlysningen fylls först; ett innehav utan
+         * kurs kommer sist. Högst [MAX_EXPOSURE_FETCHES_PER_RUN] fonder per körning, och bara de vars
+         * uppgift saknas eller är äldre än TTL:en ([FundExposureRepository.refreshIfStale]) — en färsk
+         * cache kostar inget anrop.
+         *
+         * Till källan går bara fondens id, aldrig andelar eller belopp: värdet används bara för ordningen.
+         *
+         * @return antalet fonder som prövades mot källan.
+         */
+        internal suspend fun scanExposures(
+            transactionRepository: TransactionRepository,
+            fundPriceRepository: FundPriceRepository,
+            fundExposureRepository: FundExposureRepository,
+            today: LocalDate = LocalDate.now()
+        ): Int {
+            val funds = transactionRepository.observeFunds().first().filter { it.isin != null }
+            if (funds.isEmpty()) return 0
+            val holdings = PortfolioCalc.computeHoldings(funds, transactionRepository.observeTransactions().first())
+            if (holdings.isEmpty()) return 0
+            val prices = fundPriceRepository.observeLatestPrices(holdings.map { it.fund.fundId }).first()
+            val byValue = PortfolioCalc.withCurrentValue(holdings, prices).sortedByDescending { it.currentValue ?: -1.0 }
+            return fundExposureRepository.refreshIfStale(byValue.map { it.fund }, MAX_EXPOSURE_FETCHES_PER_RUN, today)
         }
 
         /**

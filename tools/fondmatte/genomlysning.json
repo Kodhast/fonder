@@ -1,0 +1,50 @@
+{
+ "_kommentar": "Påhittade fonder, bolag, vikter och värden (issue #307): genomlysning per bolag, land och bransch, överlapp mellan fonderna och täckning. Poster är [nyckel, namn, vikt som andel 0–1]; null = uppgift saknas. 5001 och 5007 är två aktieslag i samma påhittade bolag och räknas som två bolag. Nordisk Teknik har 5001 två gånger och länder som summerar till 1,005.",
+ "look_through": [
+  {"name": "kontrollexempel", "today": "2026-12-02", "funds": [
+   {"id": "GLOB", "name": "Nordisk Global Index", "value": 120000, "portfolio_date": "2026-10-31",
+    "holdings": [["5001", "Nordljus Data", 0.045], ["5002", "Fjällchip", 0.040], ["5003", "Polaris Mjukvara", 0.030], ["5004", "Kustbanken", 0.012], ["5005", "Älvkraft", 0.010], ["5006", "Granit Läkemedel", 0.009], ["5007", "Nordljus Data ser. B", 0.006]],
+    "countries": [["US", "USA", 0.62], ["JP", "Japan", 0.06], ["GB", "Storbritannien", 0.04], ["FR", "Frankrike", 0.03], ["CA", "Kanada", 0.03], ["SE", "Sverige", 0.02], ["DE", "Tyskland", 0.02]],
+    "sectors": [["IT", "Informationsteknik", 0.26], ["FIN", "Finans", 0.16], ["HALSA", "Hälsovård", 0.11], ["IND", "Industri", 0.10], ["KONS", "Sällanköpsvaror", 0.10], ["KOMM", "Kommunikation", 0.08], ["ENERGI", "Energi", 0.04]]},
+   {"id": "TEKN", "name": "Nordisk Teknik 100 UCITS ETF", "value": 45000, "portfolio_date": "2026-11-28",
+    "holdings": [["5002", "Fjällchip", 0.09], ["5001", "Nordljus Data", 0.085], ["5003", "Polaris Mjukvara", 0.08], ["5008", "Molnväg", 0.05], ["5009", "Snöbyte", 0.04], ["5001", "Nordljus Data", 0.005]],
+    "countries": [["US", "USA", 0.97], ["CA", "Kanada", 0.02], ["NL", "Nederländerna", 0.015]],
+    "sectors": [["IT", "Informationsteknik", 0.60], ["KOMM", "Kommunikation", 0.18], ["KONS", "Sällanköpsvaror", 0.14], ["HALSA", "Hälsovård", 0.05], ["IND", "Industri", 0.03]]},
+   {"id": "TILL", "name": "Nordisk Tillväxtmarknader", "value": 18000, "portfolio_date": "2026-06-30",
+    "holdings": [["5010", "Formosa Halvledare", 0.10], ["5011", "Lotus Handel", 0.05], ["5002", "Fjällchip", 0.01]],
+    "countries": [["TW", "Taiwan", 0.22], ["IN", "Indien", 0.20], ["CN", "Kina", 0.24], ["KR", "Sydkorea", 0.11], ["BR", "Brasilien", 0.05], ["ZA", "Sydafrika", 0.03]],
+    "sectors": [["IT", "Informationsteknik", 0.24], ["FIN", "Finans", 0.22], ["KONS", "Sällanköpsvaror", 0.13], ["KOMM", "Kommunikation", 0.10], ["ENERGI", "Energi", 0.05]]},
+   {"id": "RANT", "name": "Nordisk Korträntefond", "value": 40000, "portfolio_date": null, "holdings": null, "countries": null, "sectors": null}
+  ]},
+  {"name": "ingen_uppgift", "today": "2026-12-02", "funds": [
+   {"id": "RANT", "name": "Nordisk Korträntefond", "value": 40000, "portfolio_date": null, "holdings": null, "countries": null, "sectors": null},
+   {"id": "TILL", "name": "Nordisk Tillväxtmarknader", "value": 10000, "portfolio_date": "2026-06-30", "holdings": [], "countries": null, "sectors": null}
+  ]},
+  {"name": "en_fond", "today": "2026-12-02", "funds": [
+   {"id": "GLOB", "name": "Nordisk Global Index", "value": 120000, "portfolio_date": "2026-08-24",
+    "holdings": [["5001", "Nordljus Data", 0.045], ["5002", "Fjällchip", 0.040]],
+    "countries": [["US", "USA", 0.62], ["JP", "Japan", 0.06]],
+    "sectors": [["IT", "Informationsteknik", 0.26]]}
+  ]},
+  {"name": "varde_noll", "today": "2026-12-02", "funds": [
+   {"id": "GLOB", "name": "Nordisk Global Index", "value": 0, "portfolio_date": "2026-01-31",
+    "holdings": [["5001", "Nordljus Data", 0.045], ["5002", "Fjällchip", 0.040]],
+    "countries": [["US", "USA", 0.62]], "sectors": [["IT", "Informationsteknik", 0.26]]},
+   {"id": "TEKN", "name": "Nordisk Teknik 100 UCITS ETF", "value": 45000, "portfolio_date": "2026-11-28",
+    "holdings": [["5002", "Fjällchip", 0.09], ["5001", "Nordljus Data", 0.085]],
+    "countries": [["US", "USA", 0.97], ["CA", "Kanada", 0.03]], "sectors": [["IT", "Informationsteknik", 0.60]]},
+   {"id": "RANT", "name": "Nordisk Korträntefond", "value": -500, "portfolio_date": null, "holdings": null, "countries": null, "sectors": null}
+  ]},
+  {"name": "vikter_utanfor", "today": "2026-12-02", "funds": [
+   {"id": "GLOB", "name": "Nordisk Global Index", "value": 30000, "portfolio_date": "2026-10-31",
+    "holdings": [["5001", "Nordljus Data", 0.6], ["5002", "Fjällchip", 0.7], ["5003", "Polaris Mjukvara", -0.1], ["5004", "Kustbanken", 0]],
+    "countries": [["US", "USA", 0.62], ["SE", "Sverige", -0.02]],
+    "sectors": null},
+   {"id": "TEKN", "name": "Nordisk Teknik 100 UCITS ETF", "value": 10000, "portfolio_date": "2026-11-28",
+    "holdings": [["5002", "Fjällchip", 0.3], ["5001", "Nordljus Data", 0.2]],
+    "countries": null,
+    "sectors": [["IT", "Informationsteknik", 0.60], ["KOMM", "Kommunikation", 0.18]]}
+  ]},
+  {"name": "tom_portfolj", "today": "2026-12-02", "funds": []}
+ ]
+}

@@ -54,9 +54,14 @@ fond (`targetPortfolio`, #306: vikter per `fundId`, null = inget mål; en ogilti
 tar bort ett befintligt mål vid återställning) samt valet Sök hos i Fondsök (`fundSearchChoice`, #327: strängformen
 av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet, okänd form likaså).
 
-**Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata`. Härledd cache som
+**Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata` och fondernas innehavsdata
+`fund_exposures`/`fund_exposure_fetches` (bolag, länder och branscher ur Avanza, #307). Härledd cache som
 hämtas om från källan och som skulle mångdubbla filen utan att skydda något oåterskapbart.
-De **töms heller inte** av en återställning, så lokal kurshistorik behålls.
+De **töms heller inte** av en återställning, så lokal kurshistorik behålls och genomlysningen har sin
+uppgift kvar (`BackupRoundTripTest.innehavsdatan_ingar_inte_i_filen_och_rors_inte_av_en_aterstallning`;
+motivet står också vid fältvakten i `BackupSerializerTest`). Töm databasen (SET-1, `clearAll`) tömmer
+`fund_prices` och innehavsdatan – den senare hämtas bara för ägda fonder, så dess ISIN är innehavet –
+men inte `fund_metadata` och `fx_rates`.
 
 Samma gräns gäller cache och driftstatus i DataStore: `lastPriceSyncEpochMillis`,
 `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (körnings-id för senaste tomma

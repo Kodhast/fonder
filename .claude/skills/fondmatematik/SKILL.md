@@ -1,6 +1,6 @@
 ---
 name: fondmatematik
-description: 'Fonders fondmatematik — definitionerna appen räknar efter (tidsviktad och pengaviktad avkastning, årstakt, volatilitet, Sharpe, Sortino, drawdown, genomsnittsmetoden, ISK/KF-skatt, depåskatt, SRI, avgifter, facit för fondbyten) och hur nya formler bevisas med golden-värden ur tools/fondmatte. Ladda alltid när du ändrar eller lägger till en beräkning i domain/usecase, ett nyckeltal, en jämförelse eller en text som förklarar en siffra. Trigger-ord: avkastning, TWR, XIRR, IRR, pengaviktad, tidsviktad, årstakt, CAGR, volatilitet, Sharpe, Sortino, drawdown, beteendegap, anskaffningsvärde, genomsnittsmetoden, FIFO, realiserat, K4, ISK, KF, schablonskatt, depå, skatt, SRI, risknivå, avgift, OCF, årlig avgift, facit, meravkastning, överlapp, genomlysning, ombalansering, målportfölj, nya pengar, golden, referensvärde.'
+description: 'Fonders fondmatematik — definitionerna appen räknar efter (tidsviktad och pengaviktad avkastning, årstakt, volatilitet, Sharpe, Sortino, drawdown, genomsnittsmetoden, ISK/KF-skatt, depåskatt, SRI, avgifter, facit för fondbyten, genomlysning och överlapp) och hur nya formler bevisas med golden-värden ur tools/fondmatte. Ladda alltid när du ändrar eller lägger till en beräkning i domain/usecase, ett nyckeltal, en jämförelse eller en text som förklarar en siffra. Trigger-ord: avkastning, TWR, XIRR, IRR, pengaviktad, tidsviktad, årstakt, CAGR, volatilitet, Sharpe, Sortino, drawdown, beteendegap, anskaffningsvärde, genomsnittsmetoden, FIFO, realiserat, K4, ISK, KF, schablonskatt, depå, skatt, SRI, risknivå, avgift, OCF, årlig avgift, facit, meravkastning, överlapp, genomlysning, ombalansering, målportfölj, nya pengar, golden, referensvärde.'
 ---
 
 # Fondmatematik
@@ -192,6 +192,25 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
   listar fonderna och inget räknas – aldrig värdet 0.
 - I appen: `NewMoneyCalc` (`:core`, ANA-16). Golden: `new_money` i `fondmatte.py golden` (fixtur
   `nyapengar.json`; L räknas där med aktiv mängd, i appen med sortering), `NewMoneyCalcTest`.
+
+## Genomlysning och överlapp
+
+- **Källa:** fondens största innehav (Avanza ger 25), länder och branscher med vikt som andel 0–1 och
+  `portfolioDate` (issue #307). Bolag kopplas ihop mellan fonder på normaliserat bolagsnamn (källans id skiljer sig mellan marknadsplatser); **två aktieslag är två
+  nycklar och räknas som två bolag**, så överlappet blir för lågt för sådana bolag.
+- **En fonds poster:** samma nyckel två gånger slås ihop, vikter ≤ 0 eller ogiltiga stryks, och
+  summerar resten till mer än 1 skalas de ner till 1. En saknad eller tom lista = uppgift saknas.
+- **Andel per post:** Σ (fondens värde / värdet av fonderna **med uppgift** i sorten) × vikt, per
+  nyckel, fallande. Fonder utan uppgift räknas inte med; de redovisas med namn och andel av **hela**
+  portföljen ("Uppgift saknas för X (18 % av portföljen)"). Fonder med värde ≤ 0 räknas inte alls.
+- **Länder och branscher:** de 5 största plus "Övriga" = 1 − de fem (lägst 0), där vikter under 1 i
+  en fond hamnar. **Bolag:** de största; summan är en undre gräns eftersom bara toppinnehaven är kända.
+- **Överlapp** för ett fondpar = Σ min(vikt A, vikt B) över gemensamma bolag – en **undre gräns**,
+  visas "minst X %". Bara par > 0, fallande; Innehav visar par från en halv procent (`MIN_SHOWN_OVERLAP`), lägre blir "minst 0 %". **Täckning** per fond = summan av de kända bolagens vikter.
+- **Datum:** äldsta `portfolioDate` bland medräknade fonder med någon uppgift; äldre än 100 dagar
+  märks (`STALE_AFTER_DAYS`, exakt 100 är inte gammalt).
+- I appen: `PortfolioLookThroughCalc` (`:core`, POR-13, POR-14). Golden: `look_through` i
+  `fondmatte.py golden` (fixtur `genomlysning.json`), `PortfolioLookThroughCalcTest`.
 
 ## Golden-värden: så bevisas en formel
 

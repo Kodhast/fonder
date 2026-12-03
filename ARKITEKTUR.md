@@ -77,6 +77,7 @@ data/
 │                 AvanzaSearchParser (fonder och ETF:er ur Avanzas allmänna sök, TP-22/#327) ·
 │                 AvanzaEtfParser (börshandlade fonder: noteringen i kronor, detaljvy och fondfakta, TP-22/#304) ·
 │                 AvanzaFundListParser + AvanzaFundListRequestBuilder (sökbar fondmetadata, #57) ·
+│                 AvanzaExposureParser (fondernas största innehav, länder och branscher ur fondens guide och ETF:ens detaljvy, vikt som andel, #307) ·
 │                 RiksbankFxClient + RiksbankJsonParser (dagsnoterade växelkurser, #43)
 ├── imports/      HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
 │                 (PDF-avräkningsnotor, flera filer samtidigt, #8-uppföljning)
@@ -87,12 +88,15 @@ data/
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
 │                 SuggestionRecordRepository (inspelade bytesförslag, Facit) · BackupStatusRepository (senaste säkerhetskopia) ·
-│                 InstrumentSearchRepository (Fondsöks fonder och ETF:er hos Avanza med ISIN och risknivå, NAV-3/POR-11/#304/#327)
-└── room/         AppDatabase (v23) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
-                  SuggestionDismissalEntity) · daos (inkl. FxRateDao, FundMetadataDao, SwitchWatchDao, SuggestionDismissalDao)
+│                 InstrumentSearchRepository (Fondsöks fonder och ETF:er hos Avanza med ISIN och risknivå, NAV-3/POR-11/#304/#327) ·
+│                 FundExposureRepository (fondernas innehav, länder och branscher – cache med TTL, hämtas av workern, #307)
+└── room/         AppDatabase (v24) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
+                  SuggestionDismissalEntity, FundExposureEntity) · daos (inkl. FxRateDao, FundMetadataDao, SwitchWatchDao,
+                  SuggestionDismissalDao, FundExposureDao)
 di/               Hilt-moduler (AppModule, StorageModule – Room-filen och DataStore, NetworkModule, RepositoryModule)
 domain/
 ├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
+│                 FundExposure + ExposureKind (en fonds bolag, land eller bransch med vikten som andel, #307) ·
 │                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
 └── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) · ResultHeadline (Översiktens resultatrad, HEM-1) ·
                   FundAnalysisCalc (nyckeltal + säljsignaler per innehav, #16) ·
@@ -104,12 +108,14 @@ domain/
                   PurchaseMarkerFilter (köpmarkörer i diagrammet, #55) ·
                   MovingAverageCalc (200-dagarssnittet för S2 och diagrammets snittlinje, ANA-14) ·
                   TaxCalc (ungefärlig skatt: ISK-schablonskatt, depåns realiserade skatt, schablonintäkt och byte, HEM-16/TRX-8/ANA-15, #199) ·
-                  FundScreenFilter + FundMetadataFreshness (fondmetadata-frågor, #57) ·
+                  FundScreenFilter + FundMetadataFreshness (fondmetadata-frågor, #57; innehavsdatans TTL, #307) ·
                   FeeComparisonCalc (billigare alternativ, ANA-9, #59) ·
                   PortfolioFeeCalc (portföljens totala fondavgift + samlade besparingspotential, HEM-5/HEM-6, #60/#61) ·
                   ManualFee (avgiften användaren anger: tolkning, källans först, årskostnad, POR-11) ·
                   AvanzaSearchRule (när Fondsök frågar Avanza: valet Avanza eller ingen katalogträff, minst 3 tecken, fördröjning, NAV-3/POR-11) ·
                   PortfolioExposureCalc (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) ·
+                  PortfolioLookThroughCalc (genomlysning: bolag/länder/branscher genom fonderna, överlapp som undre gräns,
+                  innehavsdatan mot innehaven och kortets läge, POR-13/POR-14, #307) ·
                   RiskProfileCalc (målrisknivå ur enkätsvar, SET-3, #68) ·
                   PortfolioRiskCalc (innehavens värdeviktade risknivå, HEM-7, #68) ·
                   SwitchEffectCalc (riskkortets läge, andel per nivå mot målet och bytesplanens effekt per
@@ -147,7 +153,7 @@ ui/
 ├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, vägen till Facit, NAV-9/HEM-14) ·
 │                 TargetAdviceCard ("Mot målportföljen" i stället för riskkortet när ett mål finns, #306)
 ├── facit/        FacitScreen + ViewModel (utfallet av inspelade förslag, skärm i stacken under Beslut, SET-5)
-├── portfolj/     PortfoljScreen + ViewModel (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66)
+├── portfolj/     PortfoljScreen + ViewModel (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) · LookThroughCard ("Vad fonderna äger", POR-13/POR-14, #307)
 ├── transaktioner/TransaktionerScreen + ViewModel (fliken Händelser: filter Alla/Köp/Sälj, årets realiserade
 │                 resultat, sälj med realiserat resultat per rad, #10) · TransactionFormScreen (EntityEditScreen) + ViewModel (registrera köp/sälj, avgift, sälj alla, UI-15)
 ├── fond/         FondDetaljScreen (EntityDetailScreen) + ViewModel (bytesbeslut överst: bytesplan + billigare alternativ med
@@ -179,8 +185,9 @@ ui/
 ├── diagram/      Delade diagram (FundLineChart — en eller flera indexerade serier, ANA-11/#85)
 └── theme/        Fonders värden till android-ui:s AppTheme: palett, former, Space Grotesk-typskala, ReturnColors/StatusColors (#16, #172)
 worker/           FundPriceUpdateWorker (daglig kursuppdatering + inkrementell jämförelseifyllnad, HEM-6/#61 ·
-                  kandidatkurser för pågående byten, HEM-11/#114 · sist efter en lyckad planskanning notisen om väntande
-                  beslut, #311) · DecisionNotifier (kanalen "Beslut", notisen utan namn och belopp, tryck → fliken Beslut;
+                  kandidatkurser för pågående byten, HEM-11/#114 · efter en lyckad planskanning notisen om väntande
+                  beslut, #311 · allra sist och isolerad fondernas innehavsdata för genomlysningen, högst fyra fonder
+                  per backstop-körning, #307) · DecisionNotifier (kanalen "Beslut", notisen utan namn och belopp, tryck → fliken Beslut;
                   vilken notis avgör DecisionNoticePlanner i :core)
 ```
 
@@ -260,6 +267,35 @@ Riksbankens öppna API (`RiksbankFxClient`, `CurrencyConverter`, KRAVLISTA TP-19
 för att kastas. Saknas växelkursen för en dag utelämnas dagen, aldrig ett gissat värde; går
 hämtningen inte alls faller fonden tillbaka på Avanza, som redan ger kronor direkt.
 
+**Fondernas innehav, länder och branscher (genomlysningen, #307):** Avanzas öppna fondsida
+(`fund-guide/guide/{id}`: `holdingChartData`, `countryChartData`, `sectorChartData`, `portfolioDate`) och
+ETF:ens detaljvy (`market-etf/{id}/details`: `fundExposures`, `countryExposures`, `sectorExposures`) ger de 25
+största innehaven och hela land- och branschfördelningen. Flödet är bara bakgrund → cache → skärm:
+
+```
+FundPriceRefreshScheduler.scheduleBackstop (var 12:e timme, KEY_SCAN_EXPOSURES)
+  → FundPriceUpdateWorker.scanExposures (ägda fonder, störst värde först, högst 4 per körning)
+  → FundExposureRepository.refreshIfStale (TTL 7 dygn; orderbookId ur fund_metadata, annars sök på ISIN)
+  → AvanzaSource.fetchGuide / fetchEtfDetails → AvanzaExposureParser (allt som andel 0–1)
+  → FundExposureDao.replaceForFund (poster + hämtdag i en transaktion)
+skärmen ← FundExposureRepository.observeExposures (bara cachen, aldrig nätet)
+```
+
+Enheterna skiljer sig i källan – fondens vikter och ETF:ens länder och branscher är procent, ETF:ens bolag
+andel – och normaliseras i parsern; en sort som efter det summerar över 1,5 stryks som enhetsbyte. Bolag
+kopplas ihop mellan fonder på det **normaliserade bolagsnamnet** (`AvanzaExposureParser.companyKey`: gemener,
+utan accenter, skiljetecken och bolagsformer som Inc/Corp/AB/SA/Holding, aktieslaget kvar – `alphabet a`),
+inte på `orderbookId`: id:t pekar på en notering, och samma bolag har olika noteringar i fondens och ETF:ens
+svar (Walmart `4008` mot `1706902`), och ETF-svaret saknar ISIN. Länder kopplas på landskoden och branscher
+på ETF-svarets kod (fondens svenska namn översätts). Ett fel från källan (nätet, ett oläsbart svar –
+söket tredelat med `AvanzaJsonParser.lookupByIsin`) behåller cachade poster och räknar upp fondens misslyckade
+försök i `fund_exposure_fetches`; fonden provas inte igen samma dag, och efter tre i rad först när TTL:en gått
+räknat från senaste försöket. `refreshIfStale` tar aldrig provade fonder först, sedan förfallna efter äldsta
+hämtning, misslyckade sist, så en fond som felar inte äter budgeten. En lyckad hämtning nollställer. En fond
+utan uppgift sparas som hämtad men tom; en fond som aldrig hämtats men felat tre gånger ges också en tom lista
+(uppgift saknas) i stället för att vänta för alltid. Till källan går bara fondens id. Töm databasen (SET-1) tömmer båda
+tabellerna – ISIN:en i dem är innehavet.
+
 **Fonder som bara är kända via ISIN:** importmatchade fonder (`findFundByIsin`) har ISIN:et
 som `fundId` och saknar plattformskod. De får ett uppslaget `fondlistaFundId` (namnkandidat
 i katalogen verifierad mot ISIN) så även de når fondlistas färskare kurser — identiteten och
@@ -271,8 +307,8 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 
 ## Datamodell
 
-**Room** (`data/room/AppDatabase`, version **23**, `exportSchema = true`). Schemafilerna ligger i
-`app/schemas/` och används av migreringstesterna. Migreringarna 1→2 … 22→23 står i
+**Room** (`data/room/AppDatabase`, version **24**, `exportSchema = true`). Schemafilerna ligger i
+`app/schemas/` och används av migreringstesterna. Migreringarna 1→2 … 23→24 står i
 `AppDatabase` och har var sitt `MigrationXYTest` (skill `room-migrations`).
 
 | Entitet | Tabell | Nyckel | I backupen |
@@ -287,6 +323,8 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundPriceEntity` | `fund_prices` | `fundId`, `epochDay` | nej, cache från källorna |
 | `FxRateEntity` | `fx_rates` | `currency`, `epochDay` | nej, cache från Riksbanken |
 | `FundMetadataEntity` | `fund_metadata` | `isin` | nej, cache från Avanza/Handelsbanken |
+| `FundExposureEntity` | `fund_exposures` | `fundIsin`, `kind` (`HOLDING`/`COUNTRY`/`SECTOR`), `key` (normaliserat bolagsnamn, landskod eller branschkod); fälten `name`, `weight` (andel 0–1), `portfolioDateEpochDay`, sedan 23→24 (#307) | nej, cache från Avanza; töms av SET-1 |
+| `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – senaste lyckade hämtning, även när källan inte gav några poster (TTL 7 dygn), nullbar = aldrig lyckats; `failedAttempts` (`NOT NULL DEFAULT 0`, misslyckade försök i rad) och `lastAttemptEpochDay` (senaste försöket), sedan 23→24 (#307) | nej, cache |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
 kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
