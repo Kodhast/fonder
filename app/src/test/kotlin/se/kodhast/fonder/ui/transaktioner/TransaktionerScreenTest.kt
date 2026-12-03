@@ -1,5 +1,6 @@
 package se.kodhast.fonder.ui.transaktioner
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -37,6 +38,8 @@ import se.kodhast.fonder.domain.usecase.TaxCalc
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.contracts
 import se.kodhast.fonder.ui.theme.FonderTheme
+import se.kodhast.fonder.ui.theme.GainLight
+import se.kodhast.fonder.ui.theme.LossLight
 import se.kodhast.ui.common.ListUiState
 import se.kodhast.ui.common.toListUiState
 import se.kodhast.ui.testing.runListScreenContract
@@ -184,6 +187,23 @@ class TransaktionerScreenTest {
     }
 
     @Test
+    fun `saljets resultat i undertexten har vinstens eller forlustens farg och resten ingen`() {
+        composeRule.setContent { FonderTheme { TransaktionerContent(state = state(HandelseFilter.SALJ)) } }
+
+        /** Undertextens färgade delar som (text, färg). */
+        fun coloured(subtitle: String): List<Pair<String, Color>> {
+            val text = composeRule.onNodeWithText(subtitle, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].single()
+            // Beloppen har hårda mellanslag; jämför med vanliga.
+            return text.spanStyles.map { text.text.substring(it.start, it.end).replace('\u00A0', ' ').replace('\u202F', ' ') to it.item.color }
+        }
+        assertEquals(listOf("vinst +2 140 kr" to GainLight), coloured("2 okt · Sälj"))
+        assertEquals(listOf("förlust −520,00 kr" to LossLight), coloured("1 sep · Sälj"))
+        // Ett osäkert resultat färgas också, men inte "· osäkert" efter det (SLD-2).
+        assertEquals(listOf("vinst +50,00 kr" to GainLight), coloured("20 aug · Sälj"))
+    }
+
+    @Test
     fun `en saljrad laser upp om den ar ihopfalld eller utfalld`() {
         composeRule.setContent { FonderTheme { TransaktionerContent(state = state(HandelseFilter.SALJ)) } }
 
@@ -272,6 +292,13 @@ class TransaktionerScreenTest {
             FonderTheme { TransaktionerContent(state = TransaktionerUiState(list = listOf(TransaktionRad(tx, "Räntefond Kort", sale)).toListUiState())) }
         }
         composeRule.onNodeWithText("· osäkert · uppskattat datum", substring = true).assertIsDisplayed()
+        // Bara resultatet är färgat, inte tilläggen efter det.
+        val text = composeRule.onNodeWithText("· osäkert · uppskattat datum", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text].single()
+        val span = text.spanStyles.single()
+        val coloured = text.text.substring(span.start, span.end)
+        assertTrue(coloured, coloured.startsWith("vinst") || coloured.startsWith("förlust"))
+        assertTrue(coloured, coloured.endsWith("kr"))
     }
 
     @Test

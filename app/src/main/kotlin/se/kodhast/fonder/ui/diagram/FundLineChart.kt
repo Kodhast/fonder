@@ -76,7 +76,8 @@ import se.kodhast.fonder.domain.usecase.PurchaseMarkerFilter
 import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
 import se.kodhast.fonder.ui.theme.ChartSeriesColors
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
-import se.kodhast.ui.components.ChoiceChips
+import se.kodhast.ui.components.AppSegmentedChoice
+import se.kodhast.ui.components.SegmentWidth
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
@@ -98,9 +99,7 @@ data class ChartSeries(val label: String, val points: List<Pair<Long, Double>>)
 enum class ChartValueAxis { KRONOR, PROCENT }
 
 /**
- * Periodväljarens rad. Den skrollar (sex perioder får inte plats på en telefon), så en chip
- * utanför vyn är inte komponerad och `performScrollTo` kan inte hitta den — instrumenttester
- * måste gå via `performScrollToIndex` på den här taggen i stället (UI-5, issue #66).
+ * Periodväljarens rad: android-ui:s kompakta segmentval, alla sex perioder på en rad (UI-5).
  */
 const val CHART_PERIOD_ROW_TEST_TAG = "chart_period_row"
 
@@ -338,14 +337,16 @@ fun FundLineChart(
                 modifier = Modifier.padding(top = Spacing.s)
             )
         }
-        // Perioderna är android-ui:s chips, som bryts på flera rader: sex segment får inte plats på en telefon
-        // utan att det valda klipps av sin bock, och en rad som skrollar i sidled döljer val (UI-5).
-        ChoiceChips(
-            options = ChartPeriodFilter.Period.entries,
-            selected = period,
-            onSelect = { period = it },
-            label = { stringResource(periodLabelRes(it)) },
-            modifier = Modifier.padding(top = Spacing.s).testTag(CHART_PERIOD_ROW_TEST_TAG)
+        // Perioderna är android-ui:s kompakta segmentval: alla sex på en rad, utan bock och med mindre luft, så att
+        // ingen text kapas och ingen rad skrollar i sidled eller bryts (UI-5).
+        val periods = ChartPeriodFilter.Period.entries
+        AppSegmentedChoice(
+            options = periods.map { stringResource(periodLabelRes(it)) },
+            selectedIndex = periods.indexOf(period),
+            onSelect = { period = periods[it] },
+            modifier = Modifier.padding(top = Spacing.s).testTag(CHART_PERIOD_ROW_TEST_TAG),
+            segmentWidth = SegmentWidth.FitText,
+            compact = true
         )
     }
 }

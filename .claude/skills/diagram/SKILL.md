@@ -27,9 +27,9 @@ Teckenförklaringen `ChartLegend` är en: färgprick + namn per serie i en jämf
 (`LegendSymbol.LINE`/`DOTTED_LINE`) + namn + högerställt värde (`LegendEntry.value`, tabulära siffror)
 för kurs och snitt.
 
-Inbyggt: periodväljaren (`ChartPeriodFilter.Period`, skrollbar `LazyRow`,
+Inbyggt: periodväljaren (`ChartPeriodFilter.Period`,
 `CHART_PERIOD_ROW_TEST_TAG`, vald period i `rememberSaveable`), `Zoom.Content` + scroll till slutet,
-y-axel padd runt datans min/max (`PriceRangeProvider`, aldrig tvingad nolla), köpmarkörer i koppar, tonad yta under en ensam kurva, periodväljaren som android-ui:s `ChoiceChips` (sex perioder bryts på flera rader; som segment klipptes den valda),
+y-axel padd runt datans min/max (`PriceRangeProvider`, aldrig tvingad nolla), köpmarkörer i koppar, tonad yta under en ensam kurva, periodväljaren som android-ui:s kompakta `AppSegmentedChoice` (`compact = true`, `SegmentWidth.FitText`: alla sex perioder på en rad, ingen bock),
 seriefärger ur `ChartSeriesColors`, och en talbar `contentDescription` (skill `android:accessibility-compose` och `android-projekt` → "Tillgänglighet").
 
 Används i dag i `HemScreen` (avkastningskurva mot referens, `PROCENT`), `FondDetaljScreen`
@@ -89,6 +89,6 @@ här med test – aldrig i composablen, och aldrig i en ViewModel om två skärm
 - JVM: tabellen ovan + `FundLineChartTest` (y-intervallet) + `FundLineChartMovingAverageTest` (Robolectric:
   snittets förklaringsrader, beskrivningen, inget snitt utan data eller i en jämförelse).
 - Instrument: `HemScreenTest` och `SwitchWatchScreenTest` (periodraden via
-  `CHART_PERIOD_ROW_TEST_TAG` och `performScrollToIndex`, UI-5).
+  `CHART_PERIOD_ROW_TEST_TAG` och `performScrollTo`, UI-5); JVM: `ChoiceControlsTest` (alla sex perioder på en rad på 320 dp).
 - Roborazzi ljust + mörkt per diagramläge med `captureLightAndDark` (`FundLineChartScreenshotTest`:
   ensam kurva med yta och köpmarkör, jämförelse, kurva med 200-dagarssnitt `FundLineChart_movingAverage`); verifieras ännu inte i CI (skill `ci-budget`).
