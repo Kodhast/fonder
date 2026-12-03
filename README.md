@@ -67,9 +67,9 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] Vad fonderna äger på Innehav — största bolag, länder och branscher räknat genom fonderna och
       samma bolag i flera fonder som undre gräns (POR-13, POR-14, TP-23, #307)
 - [x] Handlar hos Handelsbanken eller Avanza — bytesförslag och billigare alternativ prövas mot vald
-      bank, hos Avanza utan fondlista (SET-13, #308, ej släppt)
+      bank, hos Avanza utan fondlista (SET-13, #308, 1.14.0)
 - [x] Flytten på Målportfölj — flyttat, kvar att sälja och på väg mellan bankerna, härlett ur
-      målportföljen (HEM-19, #309, ej släppt)
+      målportföljen (HEM-19, #309, 1.14.0)
 
 ---
 
@@ -144,7 +144,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
-| 1.14.0 | **Enklare för nybörjare och Avanza:** Översikt säger "Du har tjänat/tappat" med ett råd och en knapp (HEM-1, HEM-13), Fonddetalj leder med innehavet och ett råd (ANA-10), Innehav visar fondlistan först (POR-12) och **vad fonderna äger** – största bolag, länder och branscher genom fonderna och samma bolag i flera fonder (POR-13, POR-14, TP-23, #307), belopp utan ören från 1 000 kr (UI-20). **Målportfölj** per fond och kalkylatorn **Nya pengar** (SET-12, HEM-18, ANA-16, #323). **ETF:er** via Avanza (TP-22, POR-11, #318) och **Avanzas fonder i Fondsök**, Avanza förvalt (#328). **Ändra en transaktion** utan att bryta bytet (TRX-10, #319). **Notiser** när ett beslut väntar, av som förval (SET-11, BYT-6, #320). **Facit** på det verkliga säljbeloppet (SET-5, #325). **Handlar hos** Handelsbanken eller Avanza: bytesförslag och billigare alternativ bara bland fonder som går att köpa hos banken (SET-13, #308). **Flytten** på Målportfölj: flyttat, kvar att sälja och på väg mellan bankerna; ersätter kortet "Utanför målet" (HEM-19, #309). ISK-parametrar för 2027 (#313), småfel i text och siffror (#316), beräkningar och PDF-import utanför huvudtråden (#315). Backupen får bankvalet; äldre filer läses och ger Handelsbanken. |
+| 1.14.0 | **Enklare för nybörjare och Avanza:** Översikt säger "Du har tjänat/tappat" med ett råd och en knapp (HEM-1, HEM-13), Fonddetalj leder med innehavet och ett råd (ANA-10), Innehav visar fondlistan först (POR-12) och **vad fonderna äger** – största bolag, länder och branscher genom fonderna och samma bolag i flera fonder (POR-13, POR-14, TP-23, #307), belopp utan ören från 1 000 kr (UI-20). **Målportfölj** per fond och kalkylatorn **Nya pengar** (SET-12, HEM-18, ANA-16, #323). **ETF:er** via Avanza (TP-22, POR-11, #318) och **Avanzas fonder i Fondsök**, Avanza förvalt (#328). **Ändra en transaktion** utan att bryta bytet (TRX-10, #319). **Notiser** när ett beslut väntar, av som förval (SET-11, BYT-6, #320). **Facit** på det verkliga säljbeloppet (SET-5, #325). **Handlar hos** Handelsbanken eller Avanza: bytesförslag och billigare alternativ bara bland fonder som går att köpa hos banken (SET-13, #308). **Flytten** på Målportfölj: flyttat, kvar att sälja och på väg mellan bankerna; ersätter kortet "Utanför målet" (HEM-19, #309). ISK-parametrar för 2027 (#313), småfel i text och siffror (#316), periodvalet på en rad, helt "1." i bytesplanen och säljets färg efter resultatet i Händelser (TRX-1, UI-12, #334), beräkningar och PDF-import utanför huvudtråden (#315). Backupen får bankvalet; äldre filer läses och ger Handelsbanken. |
 | 1.13.2 | **Lika kort överallt** (android-ui #145, 5.7.0): 16 dp mellan kort och grupper (också fondens detaljvy och beslutsskärmen), radhörn 10 inuti kort; inställningarnas grupper är `SettingsGroup`. android-ui 5.6.0 → 5.7.0. |
 | 1.13.1 | **Snackbar vid utloggning** (android-ui #142, avatarmenyerna lika i alla appar): efter Logga ut visar appen snackbaren "Du är utloggad." (NAV-7, TP-6). |
 | 1.13.0 | **Snackbar vid ny version** (android-ui #142): när en nyare release finns visar appen en snackbar "Ny version X finns" med åtgärden **Hämta**, en gång per version (NAV-10). android-ui 5.4.0 → 5.6.0. |
