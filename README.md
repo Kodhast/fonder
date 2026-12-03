@@ -67,9 +67,9 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] Vad fonderna äger på Innehav — största bolag, länder och branscher räknat genom fonderna och
       samma bolag i flera fonder som undre gräns (POR-13, POR-14, TP-23, #307)
 - [x] Handlar hos Handelsbanken eller Avanza — bytesförslag och billigare alternativ prövas mot vald
-      bank, hos Avanza utan fondlista (SET-13, #308, ej släppt)
+      bank, hos Avanza utan fondlista (SET-13, #308, 1.14.0)
 - [x] Flytten på Målportfölj — flyttat, kvar att sälja och på väg mellan bankerna, härlett ur
-      målportföljen (HEM-19, #309, ej släppt)
+      målportföljen (HEM-19, #309, 1.14.0)
 
 ---
 
