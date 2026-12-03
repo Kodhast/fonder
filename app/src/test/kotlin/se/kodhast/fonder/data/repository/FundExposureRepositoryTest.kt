@@ -33,6 +33,7 @@ import se.kodhast.fonder.testing.ETF_DETAILS_WITH_EXPOSURES
 import se.kodhast.fonder.testing.FUND_GUIDE_WITHOUT_EXPOSURES
 import se.kodhast.fonder.testing.FUND_GUIDE_WITH_EXPOSURES
 import se.kodhast.fonder.testing.XNAS_SEARCH_HITS
+import se.kodhast.fonder.testing.XNAS_SEARCH_HITS_EUR_ONLY
 
 /** Cachen i minnet, med samma ersätt-per-fond-semantik som Room-DAO:n. */
 private class InMemoryFundExposureDao : FundExposureDao {
@@ -281,6 +282,48 @@ class FundExposureRepositoryTest {
         repo(orderbookIds = emptyMap()).refreshIfStale(listOf(etf), today = today.plusDays(30))
         // Noteringen i kronor, samma som kurserna använder.
         assertEquals(listOf("searchInstruments", "etf/2143396"), source.calls)
+    }
+
+    @Test
+    fun `ett fondsokssvar som inte gar att lasa sparas inte som ingen uppgift`() = runTest {
+        source.searchResponse = "<html>brandvägg</html>"
+        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(global), today = today)
+        source.searchResponse = """{"statusCode":503}"""
+        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(global), today = today)
+
+        assertTrue(dao.fetches.value.isEmpty())
+    }
+
+    @Test
+    fun `ett ETF-sokssvar som inte gar att lasa sparas inte som ingen uppgift`() = runTest {
+        source.instrumentSearchResponse = """{"message":"rate limited"}"""
+
+        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(etf), today = today)
+
+        assertTrue(dao.fetches.value.isEmpty())
+    }
+
+    @Test
+    fun `en guide med felkod behaller cachen`() = runTest {
+        val repository = repo()
+        repository.refreshIfStale(listOf(global), today = today.minusDays(30))
+        source.guides["878001"] = """{"statusCode":404,"message":"Not found"}"""
+
+        repository.refreshIfStale(listOf(global), today = today)
+
+        assertTrue(repository.exposuresFor(listOf("SE0000000001")).getValue("SE0000000001").isNotEmpty())
+        assertEquals(today.minusDays(30).toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
+    }
+
+    @Test
+    fun `en ETF utan notering i kronor hamtas pa den forsta noteringens id`() = runTest {
+        source.instrumentSearchResponse = XNAS_SEARCH_HITS_EUR_ONLY
+        source.etfDetails["1233192"] = ETF_DETAILS_WITH_EXPOSURES
+
+        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(etf), today = today)
+
+        assertEquals(listOf("searchInstruments", "etf/1233192"), source.calls)
+        assertTrue(dao.rows.value.any { it.fundIsin == "IE0000000003" && it.key == "apple" })
     }
 
     @Test

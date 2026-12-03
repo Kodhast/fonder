@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,6 +44,13 @@ object AvanzaJsonParser {
     fun findByIsin(responseJson: String, isin: String): SearchMatch? = searchViews(responseJson)
         .firstOrNull { it.isin.equals(isin, ignoreCase = true) }
         ?.toMatch()
+
+    /**
+     * Sant när [responseJson] är ett fondsökssvar – ett objekt med listan `fundSearchViews`, även tom. En
+     * brandväggssida, ett felobjekt eller ett nytt format är det inte; [findByIsin] ger null för båda, så en
+     * anropare som måste skilja "fonden finns inte" från "svaret gick inte att läsa" frågar här först (#307).
+     */
+    fun isSearchResponse(responseJson: String): Boolean = runCatching { (json.parseToJsonElement(responseJson) as? JsonObject)?.get("fundSearchViews") is JsonArray }.getOrDefault(false)
 
     /** Bästa (första, mest relevanta) träffen bland sökresultaten — används för namnsökning. */
     fun bestMatch(responseJson: String): SearchMatch? = searchViews(responseJson).firstOrNull()?.toMatch()

@@ -157,7 +157,8 @@
     <string name="format_portfolj_lookthrough_as_of">Uppgifter per %1$s</string>
     <!-- 100 = PortfolioLookThroughCalc.STALE_AFTER_DAYS -->
     <string name="format_portfolj_lookthrough_as_of_stale">Uppgifter per %1$s · äldre än 100 dagar</string>
-    <string name="portfolj_lookthrough_not_fetched">Uppgifter om fondernas innehav hämtas vid nästa kursuppdatering.</string>
+    <string name="portfolj_lookthrough_not_fetched">Uppgifter om fondernas innehav hämtas i bakgrunden, oftast inom ett dygn.</string>
+    <string name="format_portfolj_lookthrough_pending">Uppgifter för %1$s är inte hämtade än.</string>
     <string name="portfolj_lookthrough_unavailable">Uppgifter om fondernas innehav saknas för dina fonder.</string>
     <string name="portfolj_lookthrough_how">Hur räknas det?</string>
     <string name="portfolj_lookthrough_how_weighting">Varje fonds innehav vägs med hur stor del av portföljen fonden är. Bara fondernas 25 största bolag är kända, så siffrorna för bolag är minst så stora. Länder och branscher är hela bilden.</string>

@@ -11,3 +11,10 @@ const val XNAS_SEARCH_HITS = """
     {"type":"EXCHANGE_TRADED_FUND","title":"Xtrackers NASDAQ 100 UCITS ETF 1C (XNAS)","orderBookId":"2143396","price":{"currency":"SEK"},"marketPlaceName":"Stockholmsbörsen"}
 ]}
 """
+
+/** Samma ETF bara noterad i euro (Xetra) – ingen notering i kronor. */
+const val XNAS_SEARCH_HITS_EUR_ONLY = """
+{"hits":[
+    {"type":"EXCHANGE_TRADED_FUND","title":"Xtrackers NASDAQ 100 UCITS ETF 1C (XNAS)","orderBookId":"1233192","price":{"currency":"EUR"},"marketPlaceName":"Xetra"}
+]}
+"""

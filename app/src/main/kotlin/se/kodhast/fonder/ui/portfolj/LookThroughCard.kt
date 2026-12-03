@@ -18,6 +18,7 @@ import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc
 import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc.Breakdown
 import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc.Exposure
+import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc.MissingFund
 import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc.Status
 import se.kodhast.fonder.ui.components.ExpandableInfoRow
 import se.kodhast.fonder.ui.components.PeriodRow
@@ -49,7 +50,8 @@ private val swedish = Locale.forLanguageTag("sv-SE")
  *
  * Bolagen visas med en decimal, länder, branscher och överlapp i hela procent; staplarna skalas mot listans
  * största post och läses inte upp. En fond utan uppgift i valt läge står i en lugn notis överst, och kortet säger
- * med text när uppgifterna inte hämtats än eller saknas för alla fonder. Utan innehav med värde visas inget kort.
+ * med text när uppgifterna inte hämtats än eller saknas för alla fonder; en fond som bara väntar på sin första
+ * hämtning står på en egen rad, inte i notisen. Utan innehav med värde visas inget kort.
  */
 @Composable
 internal fun LookThroughCard(status: Status, stale: Boolean, modifier: Modifier = Modifier) {
@@ -58,14 +60,15 @@ internal fun LookThroughCard(status: Status, stale: Boolean, modifier: Modifier 
         when (status) {
             Status.NotFetched -> MutedText(stringResource(R.string.portfolj_lookthrough_not_fetched))
             Status.Unavailable -> MutedText(stringResource(R.string.portfolj_lookthrough_unavailable))
-            is Status.Available -> LookThroughContent(status.result, stale)
+            is Status.Available -> LookThroughContent(status, stale)
             Status.NoHoldings -> Unit
         }
     }
 }
 
 @Composable
-private fun ColumnScope.LookThroughContent(result: PortfolioLookThroughCalc.Result, stale: Boolean) {
+private fun ColumnScope.LookThroughContent(status: Status.Available, stale: Boolean) {
+    val result = status.result
     var mode by rememberSaveable { mutableStateOf(LookThroughMode.HOLDINGS) }
     ChoiceChips(
         options = LookThroughMode.entries,
@@ -78,7 +81,8 @@ private fun ColumnScope.LookThroughContent(result: PortfolioLookThroughCalc.Resu
         LookThroughMode.COUNTRIES -> result.countries
         LookThroughMode.SECTORS -> result.sectors
     }
-    MissingNotice(breakdown)
+    MissingNotice(status.missingFunds(breakdown))
+    PendingLine(status.pending)
     when (mode) {
         LookThroughMode.HOLDINGS -> HoldingsSection(result)
         LookThroughMode.COUNTRIES -> WholeBreakdown(breakdown, stringResource(R.string.portfolj_lookthrough_other_countries), ::countryName)
@@ -127,17 +131,12 @@ private fun ColumnScope.WholeBreakdown(breakdown: Breakdown, otherLabel: String,
     if (other > 0.0) ShareRow(label = otherLabel, fraction = other, value = MoneyFormat.percentWhole(other), barFraction = other / largest)
 }
 
-/** "Uppgift saknas för X (18 % av portföljen). Den räknas inte med." – lugn notis utan knapp. */
+/** "Uppgift saknas för X (18 % av portföljen). Den räknas inte med." – lugn notis utan knapp. Fonder som väntar står inte här. */
 @Composable
-private fun MissingNotice(breakdown: Breakdown) {
-    val missing = breakdown.missingFunds
+private fun MissingNotice(missing: List<MissingFund>) {
     if (missing.isEmpty()) return
     val names = missing.map { it.name }
-    val joined = if (names.size == 1) {
-        names.single()
-    } else {
-        stringResource(R.string.format_portfolj_lookthrough_and, names.dropLast(1).joinToString(", "), names.last())
-    }
+    val joined = joinedNames(names)
     val share = MoneyFormat.percentWhole(missing.sumOf { it.portfolioFraction })
     NoticeBanner(
         text = stringResource(
@@ -149,6 +148,21 @@ private fun MissingNotice(breakdown: Breakdown) {
         onClick = null,
         tone = Tone.Copper
     )
+}
+
+/** "Uppgifter för X är inte hämtade än." – fonder som väntar på sin första hämtning räknas inte, men saknar inget. */
+@Composable
+private fun PendingLine(pending: List<MissingFund>) {
+    if (pending.isEmpty()) return
+    MutedText(stringResource(R.string.format_portfolj_lookthrough_pending, joinedNames(pending.map { it.name })))
+}
+
+/** "A", "A och B", "A, B och C". */
+@Composable
+private fun joinedNames(names: List<String>): String = if (names.size == 1) {
+    names.single()
+} else {
+    stringResource(R.string.format_portfolj_lookthrough_and, names.dropLast(1).joinToString(", "), names.last())
 }
 
 /** Hopfälld förklaring: viktningen, hur stor del av varje fond bolagen täcker och hur bolag kopplas ihop. */

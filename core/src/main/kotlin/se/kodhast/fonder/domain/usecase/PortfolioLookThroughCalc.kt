@@ -124,10 +124,12 @@ object PortfolioLookThroughCalc {
     }
 
     /**
-     * Genomlysningens läge för en portfölj (kortet "Vad fonderna äger" på Innehav, POR-13):
+     * Genomlysningens läge för en portfölj (kortet "Vad fonderna äger" på Innehav, POR-13). Varje fond med
+     * värde är i ett av tre lägen: **väntar** (har ISIN men har aldrig hämtats), **saknas** (hämtad utan
+     * uppgift, eller utan ISIN och kan därför aldrig hämtas) eller har uppgift.
      * - [NoHoldings]: inget innehav med värde – kortet visas inte.
-     * - [NotFetched]: innehavsdata har aldrig hämtats för någon av fonderna – den hämtas vid nästa kursuppdatering.
-     * - [Unavailable]: hämtad, men ingen fond har någon uppgift (t.ex. bara räntefonder).
+     * - [NotFetched]: ingen fond har uppgift, och minst en väntar.
+     * - [Unavailable]: ingen fond har uppgift och ingen väntar – det kommer inte bli bättre av att vänta.
      * - [Available]: minst en fond har uppgift i någon sort.
      */
     sealed interface Status {
@@ -137,7 +139,17 @@ object PortfolioLookThroughCalc {
 
         data object Unavailable : Status
 
-        data class Available(val result: Result) : Status
+        /**
+         * [pending] är fonderna som väntar på sin första hämtning, med andel av portföljen. De ingår i
+         * [result] som fonder utan uppgift, men ska inte sägas sakna uppgift – se [missingFunds].
+         */
+        data class Available(val result: Result, val pending: List<MissingFund> = emptyList()) : Status {
+            /** Fonderna som saknar uppgift i [breakdown] och inte bara väntar. */
+            fun missingFunds(breakdown: Breakdown): List<MissingFund> {
+                val pendingIds = pending.map { it.fundId }.toSet()
+                return breakdown.missingFunds.filterNot { it.fundId in pendingIds }
+            }
+        }
     }
 
     /**
@@ -165,10 +177,21 @@ object PortfolioLookThroughCalc {
     fun status(holdings: List<Holding>, exposuresByIsin: Map<String, List<FundExposure>>): Status {
         val valued = holdings.filter { (it.currentValue ?: 0.0).let { v -> v.isFinite() && v > 0.0 } }
         if (valued.isEmpty()) return Status.NoHoldings
-        if (valued.none { holding -> holding.fund.isin?.let { it in exposuresByIsin } == true }) return Status.NotFetched
         val result = compute(fundsOf(valued, exposuresByIsin))
+        val pendingIds = valued.filter { holding -> holding.fund.isin?.let { it !in exposuresByIsin } == true }.map { it.fund.fundId }.toSet()
         val empty = listOf(result.holdings, result.countries, result.sectors).all { it.entries.isEmpty() }
-        return if (empty) Status.Unavailable else Status.Available(result)
+        return when {
+            empty && pendingIds.isNotEmpty() -> Status.NotFetched
+
+            empty -> Status.Unavailable
+
+            else -> Status.Available(
+                result,
+                pending = valued.filter { it.fund.fundId in pendingIds }.map {
+                    MissingFund(it.fund.fundId, it.fund.name, (it.currentValue ?: 0.0) / result.totalValueKr)
+                }
+            )
+        }
     }
 
     private class Counted(val fund: LookThroughFund, val valueKr: Double)

@@ -10,6 +10,7 @@ import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.network.AvanzaEtfParser
 import se.kodhast.fonder.data.network.AvanzaExposureParser
 import se.kodhast.fonder.data.network.AvanzaJsonParser
+import se.kodhast.fonder.data.network.AvanzaSearchParser
 import se.kodhast.fonder.data.network.AvanzaSource
 import se.kodhast.fonder.data.room.daos.FundExposureDao
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
@@ -94,8 +95,8 @@ class AvanzaFundExposureRepository @Inject constructor(
     }
 
     /**
-     * Fondens poster ur källan; tom lista när källan inte känner fonden; null när svaret inte gick att
-     * tolka. Ett nätverksfel kastas. Avanzas `orderbookId` tas ur fondmetadatans cache när den finns
+     * Fondens poster ur källan; tom lista när källan inte känner fonden (ett läsbart söksvar utan den); null
+     * när något svar – söket, guiden eller detaljvyn – inte gick att tolka. Ett nätverksfel kastas. Avanzas `orderbookId` tas ur fondmetadatans cache när den finns
      * (`fund_metadata`, skriven av fondlistan respektive ETF-uppslaget) och slås annars upp på ISIN –
      * samma uppslag som kurserna gör ([se.kodhast.fonder.data.network.AvanzaPriceSource]).
      */
@@ -103,15 +104,25 @@ class AvanzaFundExposureRepository @Inject constructor(
         val cachedId = metadataDao.getByIsin(isin)?.orderbookId?.takeIf { it.isNotBlank() }
         return when (fund.instrumentType) {
             InstrumentType.FUND -> {
-                val id = cachedId ?: AvanzaJsonParser.findByIsin(source.search(isin), isin)?.orderbookId ?: return emptyList()
+                val id = cachedId ?: run {
+                    val response = source.search(isin)
+                    // Ett söksvar som inte går att läsa (brandväggssida, nytt format) är ett fel, inte "fonden finns inte".
+                    if (!AvanzaJsonParser.isSearchResponse(response)) return null
+                    AvanzaJsonParser.findByIsin(response, isin)?.orderbookId
+                } ?: return emptyList()
                 AvanzaExposureParser.parseFundGuide(source.fetchGuide(id), isin)
             }
 
             InstrumentType.ETF -> {
                 // Inte findSekEtfListing: den sväljer fel, och ett nätverksfel får inte sparas som "ingen uppgift".
-                val lookup = cachedId ?: (AvanzaEtfParser.selectSekListing(source.searchInstruments(isin)) as? AvanzaEtfParser.EtfLookup.Found)
-                    ?.listing?.orderbookId
-                val id = lookup ?: return emptyList()
+                val id = cachedId ?: run {
+                    val response = source.searchInstruments(isin)
+                    if (AvanzaSearchParser.parse(response) == null) return null
+                    // Innehaven är fondens, inte noteringens: utan notering i kronor duger den första (en ETF som
+                    // bara handlas i euro kan ha följts sedan förut eller läggas till senare).
+                    val listings = AvanzaEtfParser.parseSearch(response)
+                    (AvanzaEtfParser.sekListing(listings) ?: listings.firstOrNull())?.orderbookId
+                } ?: return emptyList()
                 AvanzaExposureParser.parseEtfDetails(source.fetchEtfDetails(id), isin)
             }
         }

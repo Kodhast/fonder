@@ -162,6 +162,14 @@ class LookThroughCardTest {
     }
 
     @Test
+    fun `en fond som vantar pa forsta hamtningen star pa egen rad, inte i notisen`() {
+        val result = PortfolioLookThroughCalc.compute(listOf(global, tech, shortTerm))
+        show(Status.Available(result, pending = listOf(PortfolioLookThroughCalc.MissingFund("KORT", "Nordisk Korträntefond", 0.2))))
+        composeRule.onNodeWithText("Uppgifter för Nordisk Korträntefond är inte hämtade än.").assertExists()
+        composeRule.onNodeWithText("Uppgift saknas", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `forklaringen falls ut med tackningen per fond`() {
         show(available)
         composeRule.onNodeWithText("Kända bolag per fond", substring = true).assertDoesNotExist()
@@ -174,7 +182,7 @@ class LookThroughCardTest {
     fun `aldrig hamtat och ingen uppgift sags i text, utan innehav visas inget kort`() {
         var status: Status by mutableStateOf(Status.NotFetched)
         composeRule.setContent { FonderTheme { LookThroughCard(status = status, stale = false) } }
-        composeRule.onNodeWithText("Uppgifter om fondernas innehav hämtas vid nästa kursuppdatering.").assertExists()
+        composeRule.onNodeWithText("Uppgifter om fondernas innehav hämtas i bakgrunden, oftast inom ett dygn.").assertExists()
         composeRule.onNodeWithText("Bolag").assertDoesNotExist()
         status = Status.Unavailable
         composeRule.onNodeWithText("Uppgifter om fondernas innehav saknas för dina fonder.").assertExists()

@@ -185,9 +185,9 @@ ui/
 ├── diagram/      Delade diagram (FundLineChart — en eller flera indexerade serier, ANA-11/#85)
 └── theme/        Fonders värden till android-ui:s AppTheme: palett, former, Space Grotesk-typskala, ReturnColors/StatusColors (#16, #172)
 worker/           FundPriceUpdateWorker (daglig kursuppdatering + inkrementell jämförelseifyllnad, HEM-6/#61 ·
-                  kandidatkurser för pågående byten, HEM-11/#114 · fondernas innehavsdata för genomlysningen, högst fyra fonder
-                  per backstop-körning, #307 · sist efter en lyckad planskanning notisen om väntande
-                  beslut, #311) · DecisionNotifier (kanalen "Beslut", notisen utan namn och belopp, tryck → fliken Beslut;
+                  kandidatkurser för pågående byten, HEM-11/#114 · efter en lyckad planskanning notisen om väntande
+                  beslut, #311 · allra sist och isolerad fondernas innehavsdata för genomlysningen, högst fyra fonder
+                  per backstop-körning, #307) · DecisionNotifier (kanalen "Beslut", notisen utan namn och belopp, tryck → fliken Beslut;
                   vilken notis avgör DecisionNoticePlanner i :core)
 ```
 

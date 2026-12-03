@@ -67,7 +67,32 @@ class PortfolioLookThroughStatusTest {
     fun `status - ingen fond hamtad ger NotFetched, hamtad utan uppgift ger Unavailable`() {
         val holdings = listOf(holding("A", "SE01", 1_000.0), holding("B", "SE02", 500.0))
         assertEquals(Status.NotFetched, PortfolioLookThroughCalc.status(holdings, mapOf("SE99" to emptyList())))
-        assertEquals(Status.Unavailable, PortfolioLookThroughCalc.status(holdings, mapOf("SE01" to emptyList())))
+        assertEquals(Status.Unavailable, PortfolioLookThroughCalc.status(holdings, mapOf("SE01" to emptyList(), "SE02" to emptyList())))
+    }
+
+    @Test
+    fun `status - ingen fond med ISIN kan aldrig hamtas och ger Unavailable, inte NotFetched for alltid`() {
+        val holdings = listOf(holding("A", null, 1_000.0), holding("B", null, 500.0))
+        assertEquals(Status.Unavailable, PortfolioLookThroughCalc.status(holdings, emptyMap()))
+    }
+
+    @Test
+    fun `status - rantefond hamtad tom och aktiefond ej hamtad ger NotFetched, inte Unavailable`() {
+        val holdings = listOf(holding("RANTA", "SE01", 1_000.0), holding("AKTIE", "SE02", 500.0))
+        assertEquals(Status.NotFetched, PortfolioLookThroughCalc.status(holdings, mapOf("SE01" to emptyList())))
+    }
+
+    @Test
+    fun `status - en vantande fond star i pending, inte bland de som saknar uppgift`() {
+        val holdings = listOf(holding("A", "SE01", 600.0), holding("B", "SE02", 300.0), holding("C", null, 100.0))
+        val status = PortfolioLookThroughCalc.status(
+            holdings,
+            mapOf("SE01" to listOf(exposure("SE01", ExposureKind.HOLDING, "apple", 0.05)))
+        ) as Status.Available
+        assertEquals(listOf("B"), status.pending.map { it.fundId })
+        assertEquals(0.3, status.pending.single().portfolioFraction, 1e-9)
+        assertEquals(listOf("B", "C"), status.result.holdings.missingFunds.map { it.fundId })
+        assertEquals(listOf("C"), status.missingFunds(status.result.holdings).map { it.fundId })
     }
 
     @Test

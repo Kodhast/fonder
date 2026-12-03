@@ -651,7 +651,10 @@ class PortfoljViewModelTest {
             assertEquals(PortfolioLookThroughCalc.Status.NotFetched, awaitLookThrough().lookThrough)
             fakeExposureRepo.exposures.value = mapOf(globalFund.isin!! to listOf(exposure(globalFund, ExposureKind.SECTOR, "TECH", 0.3)))
             val updated = awaitItemSkipping { it.lookThrough == PortfolioLookThroughCalc.Status.NotFetched }
-            assertTrue(updated.lookThrough is PortfolioLookThroughCalc.Status.Available)
+            val available = updated.lookThrough as PortfolioLookThroughCalc.Status.Available
+            // Teknikfonden väntar fortfarande: den står i pending, inte bland dem som saknar uppgift.
+            assertEquals(listOf(techFund.fundId), available.pending.map { it.fundId })
+            assertTrue(available.missingFunds(available.result.sectors).isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }

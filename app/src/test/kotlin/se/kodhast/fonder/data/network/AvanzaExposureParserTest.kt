@@ -123,7 +123,15 @@ class AvanzaExposureParserTest {
     @Test
     fun `en fond utan innehav ger en tom lista, inte null`() {
         assertEquals(emptyList<FundExposure>(), AvanzaExposureParser.parseFundGuide(FUND_GUIDE_WITHOUT_EXPOSURES, fundIsin))
-        assertEquals(emptyList<FundExposure>(), AvanzaExposureParser.parseEtfDetails("{}", etfIsin))
+        assertEquals(emptyList<FundExposure>(), AvanzaExposureParser.parseEtfDetails("""{"portfolioDate":"2026-10-31","fundExposures":[]}""", etfIsin))
+    }
+
+    @Test
+    fun `ett felobjekt eller tomt objekt ar inget svar om fonden och ger null, inte tom lista`() {
+        assertNull(AvanzaExposureParser.parseFundGuide("""{"statusCode":404,"message":"Not found"}""", fundIsin))
+        assertNull(AvanzaExposureParser.parseFundGuide("{}", fundIsin))
+        assertNull(AvanzaExposureParser.parseEtfDetails("""{"errorCode":"NOT_FOUND"}""", etfIsin))
+        assertNull(AvanzaExposureParser.parseEtfDetails("{}", etfIsin))
     }
 
     @Test

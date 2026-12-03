@@ -82,9 +82,9 @@ object AvanzaExposureParser {
 
     private val SECTOR_CODES: Map<String, String> = SECTOR_NAMES.entries.associate { (code, name) -> name.lowercase() to code }
 
-    /** Fondens guide (`fund-guide/guide/{orderbookId}`) för fonden [fundIsin]. */
+    /** Fondens guide (`fund-guide/guide/{orderbookId}`) för fonden [fundIsin]; null när svaret inte är guiden. */
     fun parseFundGuide(responseJson: String, fundIsin: String): List<FundExposure>? {
-        val root = parseObject(responseJson) ?: return null
+        val root = parseObject(responseJson)?.takeIf { it.isAnswer("holdingChartData", "countryChartData", "sectorChartData") } ?: return null
         val date = root.date("portfolioDate")
         return listOf(
             root.entries(fundIsin, ExposureKind.HOLDING, "holdingChartData", date) { item ->
@@ -101,9 +101,9 @@ object AvanzaExposureParser {
         ).flatten()
     }
 
-    /** ETF:ens detaljvy (`market-etf/{orderbookId}/details`) för ETF:en [fundIsin]. */
+    /** ETF:ens detaljvy (`market-etf/{orderbookId}/details`) för ETF:en [fundIsin]; null när svaret inte är detaljvyn. */
     fun parseEtfDetails(responseJson: String, fundIsin: String): List<FundExposure>? {
-        val root = parseObject(responseJson) ?: return null
+        val root = parseObject(responseJson)?.takeIf { it.isAnswer("fundExposures", "countryExposures", "sectorExposures") } ?: return null
         val date = root.date("portfolioDate")
         return listOf(
             root.entries(fundIsin, ExposureKind.HOLDING, "fundExposures", date) { item ->
@@ -161,6 +161,13 @@ object AvanzaExposureParser {
 
     /** En post som den lästes, innan den prövats: null i något fält gör att posten hoppas över. */
     private class Raw(val key: String?, val name: String?, val weight: Double?)
+
+    /**
+     * Sant när objektet är källans svar om fonden: det har någon av sorterna ([fields]), `portfolioDate` eller
+     * `isin`. Ett felobjekt (`{"statusCode":404,…}`) eller ett tomt objekt är det inte – det ska behålla cachen
+     * (null), inte sparas som "hämtad utan uppgift" i en hel TTL.
+     */
+    private fun JsonObject.isAnswer(vararg fields: String): Boolean = fields.any { it in this } || "portfolioDate" in this || "isin" in this
 
     private fun parseObject(responseJson: String): JsonObject? = runCatching { json.parseToJsonElement(responseJson) as? JsonObject }.getOrNull()
 

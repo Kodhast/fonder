@@ -91,18 +91,58 @@ class FundPriceUpdateWorkerExposureTest {
         assertEquals(1, exposures.refreshCalls.size)
     }
 
-    private suspend fun runScans(refreshSucceeded: Boolean, scanExposures: Boolean) = FundPriceUpdateWorker.runScans(
+    @Test
+    fun `innehavsdatan hamtas sist, efter notisen, och ett fel i den faller inte korningen`() = runTest {
+        val order = mutableListOf<String>()
+        val failing = object : FakeFundExposureRepository() {
+            override suspend fun refreshIfStale(funds: List<Fund>, limit: Int, today: LocalDate): Int {
+                order += "innehav"
+                throw IllegalStateException("databasen är låst")
+            }
+        }
+        val preferences = preferences().apply { setNotificationsEnabled(true) }
+
+        runScans(
+            refreshSucceeded = true,
+            scanExposures = true,
+            scanSwitchPlan = true,
+            repository = failing,
+            preferencesRepository = preferences,
+            decisionNotice = DecisionNoticeHooks(
+                pendingDecisions = { error("canPost svarar nej, läget läses inte") },
+                canPost = {
+                    order += "notis"
+                    false
+                },
+                post = { true }
+            )
+        )
+
+        assertEquals(listOf("notis", "innehav"), order)
+    }
+
+    private fun preferences() = PreferencesRepository(PreferenceDataStoreFactory.create { tempFolder.newFile("exposure_${System.nanoTime()}.preferences_pb") })
+
+    private suspend fun runScans(
+        refreshSucceeded: Boolean,
+        scanExposures: Boolean,
+        scanSwitchPlan: Boolean = false,
+        repository: FakeFundExposureRepository = exposures,
+        preferencesRepository: PreferencesRepository = preferences(),
+        decisionNotice: DecisionNoticeHooks? = null
+    ) = FundPriceUpdateWorker.runScans(
         refreshSucceeded = refreshSucceeded,
         scanComparisons = false,
-        scanSwitchPlan = false,
+        scanSwitchPlan = scanSwitchPlan,
         scanExposures = scanExposures,
         transactionRepository = transactions,
         fundPriceRepository = prices,
         fundMetadataRepository = FakeFundMetadataRepository(),
-        preferencesRepository = PreferencesRepository(PreferenceDataStoreFactory.create { tempFolder.newFile("exposure_${System.nanoTime()}.preferences_pb") }),
+        preferencesRepository = preferencesRepository,
         suggestionRecordRepository = FakeSuggestionRecordRepository(),
         switchWatchRepository = FakeSwitchWatchRepository(),
         suggestionDismissalRepository = FakeSuggestionDismissalRepository(),
-        fundExposureRepository = exposures
+        fundExposureRepository = repository,
+        decisionNotice = decisionNotice
     )
 }

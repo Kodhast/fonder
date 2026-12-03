@@ -10,6 +10,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FundExposureRepository
@@ -338,9 +339,6 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             if (scanBenchmark) {
                 scanBenchmark(transactionRepository, fundPriceRepository, fundMetadataRepository, preferencesRepository)
             }
-            if (scanExposures && fundExposureRepository != null) {
-                scanExposures(transactionRepository, fundPriceRepository, fundExposureRepository)
-            }
             if (scanSwitchPlan && rescanIfRequested) {
                 rescanIfRequested(
                     now = now,
@@ -359,6 +357,12 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             // Sist, och bara efter en planskanning: läget läses efter skanningarna, så ett byte
             // som just stängts eller ett förslag som just försvunnit aldrig aviseras (issue #311).
             if (scanSwitchPlan && decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
+            // Innehavsdatan (#307) allra sist och isolerad: den är bara cache för genomlysningen, så den får
+            // varken fördröja omräkningen och notisen eller fälla körningen (och ge en retry som hämtar alla
+            // kurser igen). Ett fel per fond loggas i repositoryt; fonderna prövas igen nästa backstop.
+            if (scanExposures && fundExposureRepository != null) {
+                suspendRunCatching { scanExposures(transactionRepository, fundPriceRepository, fundExposureRepository) }
+            }
         }
 
         /** Omräkningen sist i [runScans] — se `rescanIfRequested` där. */
