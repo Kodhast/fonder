@@ -194,10 +194,13 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
   `nyapengar.json`; L räknas där med aktiv mängd, i appen med sortering), `NewMoneyCalcTest`.
 - **Flytten** (HEM-19, #309): flyttat = Σ värdet av innehaven i målets fonder (hela värdet, även för en
   fond över målet), kvar att sälja = Σ värdet av innehaven utanför målet, på väg = likviden per
-  bevakning enligt BYT-3 (`SwitchPlanCalc.pendingProceeds`, samma regel som planen). Andelen flyttat =
+  bevakning enligt BYT-3 (`SwitchPlanCalc.pendingProceeds`) där också ett köp sedan säljdagen i en
+  målfond förbrukar likviden, äldsta bevakning först och varje köp högst en gång
+  (`MoveProgressCalc.pendingFor`; planen och Beslut räknar BYT-3 som den är). Andelen flyttat =
   ⌊flyttat / (flyttat + kvar att sälja + på väg) × 100⌋ i hela procent, nedåt så att 100 % betyder att
-  inget är kvar eller på väg. På väg ingår i nämnaren: ett sälj höjer inte andelen, den stiger först när
-  köpet registreras. Alla tre 0 ger ingen andel. Ett innehav utan kurs räknas inte och nämns.
+  inget är kvar eller på väg (högst 99 % så länge något är kvar eller på väg, även ett innehav utan
+  kurs). På väg ingår i nämnaren: ett sälj höjer inte andelen, den stiger först när
+  köpet registreras. Alla tre 0 ger ingen andel. Ett innehav utan kurs räknas inte; ett utanför målet nämns.
   Samma fond hos två banker räknas som flyttad – appen vet inte var andelarna ligger. Ren summa, ingen
   golden behövs; `MoveProgressCalcTest`.
 

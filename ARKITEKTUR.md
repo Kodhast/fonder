@@ -130,8 +130,8 @@ domain/
                   för Målportfölj, Nya pengar och Besluts kort `TargetAdvice`, SET-12/HEM-18/ANA-16, #306) ·
                   MoveProgressCalc (flytten: flyttat, kvar att sälja och på väg ur målet, innehaven och
                   likviden per bevakning – ren `:core`, HEM-19, #309) ·
-                  PendingProceedsSource (likviden på väg per bevakning ur cachen, samma regel som planen,
-                  `SwitchPlanCalc.pendingProceeds` – Målportföljens kort Flytten, HEM-19, #309) ·
+                  PendingProceedsSource (likviden på väg per bevakning ur cachen och snapshotets transaktioner,
+                  planens regel där också ett köp i målet förbrukar likviden – Målportföljens kort Flytten, HEM-19, #309) ·
                   SwitchWatchCalc (utveckling sedan säljdagen för bevakade alternativ, ANA-12, #114) ·
                   SwitchPlanInputs (portföljläget bytesplanen och målnivåns förval räknas på: innehav med
                   värde, metadata, likvid på väg — en läsväg för bakgrundskörningen och förvalet, BYT-3) ·

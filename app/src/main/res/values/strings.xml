@@ -879,7 +879,7 @@
     <string name="format_target_over">%1$s över</string>
     <string name="format_target_under">%1$s under</string>
     <string name="target_on_target">På målet</string>
-    <string name="malportfolj_explain">Strecket visar målet. Du behöver inte sälja något: nästa insättning kan gå till fonderna som ligger under.</string>
+    <string name="malportfolj_explain">Strecket visar målet. Fonderna i målet behöver du inte sälja: nästa insättning kan gå till dem som ligger under.</string>
     <string name="malportfolj_new_money">Räkna på nya pengar</string>
     <!-- Flytten (HEM-19, issue #309) -->
     <string name="move_title">Flytten</string>

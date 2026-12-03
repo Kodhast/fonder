@@ -1,46 +1,65 @@
 package se.kodhast.fonder.domain.usecase
 
+import android.util.Log
 import java.time.LocalDate
 import javax.inject.Inject
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
 import se.kodhast.fonder.data.repository.FundMetadataRepository
-import se.kodhast.fonder.data.repository.TransactionRepository
 
 /**
- * Likviden som väntar på köp **per bevakning** ([SwitchPlanCalc.pendingProceeds], BYT-3) för en skärm
- * som bara läser cachen – Målportföljens kort Flytten (HEM-19). Samma bevakningar och källförslag som
- * riskkortet och planen ([PortfolioRiskSource.observeContext]) och samma metadata som Beslut
- * ([CachedRiskBaseSource]: innehavens ISIN, bara cachen, aldrig nätet), så att "på väg" är samma
- * belopp som bytesplanen räknar med.
+ * Likviden som väntar på köp **per bevakning** för Målportföljens kort Flytten (HEM-19), bara ur cachen.
+ * Samma bevakningar och källförslag som riskkortet och planen ([PortfolioRiskSource.observeContext]) och
+ * samma metadata som Beslut ([CachedRiskBaseSource]: innehavens ISIN, aldrig nätet); regeln är
+ * [MoveProgressCalc.pendingFor] – BYT-3 där också ett köp i målportföljen förbrukar likviden.
+ *
+ * Transaktionerna och fonderna läses **inte** här utan tas ur [TargetPortfolioSnapshot] ([pendingFor]):
+ * en egen prenumeration hade kunnat ligga en emission efter, och ett nytt köp syntes då ett ögonblick
+ * både som flyttat och som på väg.
+ *
+ * Ett fel här tar aldrig ned Målportfölj: bevakningarna faller tillbaka till inga ([observeContext]) och
+ * beräkningen till ingen likvid på väg ([pendingFor]) – kortet visar då flyttat och kvar att sälja.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class PendingProceedsSource internal constructor(
-    private val transactionRepository: TransactionRepository,
     private val fundMetadataRepository: FundMetadataRepository,
     private val portfolioRiskSource: PortfolioRiskSource,
-    private val today: () -> LocalDate
+    private val today: () -> LocalDate,
+    private val onError: (Throwable) -> Unit
 ) {
     @Inject
     constructor(
-        transactionRepository: TransactionRepository,
         fundMetadataRepository: FundMetadataRepository,
         portfolioRiskSource: PortfolioRiskSource
-    ) : this(transactionRepository, fundMetadataRepository, portfolioRiskSource, LocalDate::now)
+    ) : this(fundMetadataRepository, portfolioRiskSource, LocalDate::now, { Log.w(TAG, "Likviden på väg kunde inte läsas – visas som ingen", it) })
 
-    fun observe(): Flow<List<SwitchPlanCalc.PendingProceeds>> = combine(
-        transactionRepository.observeFunds(),
-        transactionRepository.observeTransactions(),
-        portfolioRiskSource.observeContext()
-    ) { funds, transactions, context -> Triple(funds, transactions, context) }
-        .mapLatest { (funds, transactions, context) ->
-            val watches = context.watches
-            val heldIsins = PortfolioCalc.computeHoldings(funds, transactions).mapNotNull { it.fund.isin }.distinct()
-            val metadata = if (heldIsins.isEmpty()) emptyMap() else fundMetadataRepository.cachedMetadataFor(heldIsins)
-            SwitchPlanCalc.pendingProceeds(watches.watches, transactions, funds, watches.buyIsinByRecordId, metadata, today(), watches.ttlDays)
+    /** Bevakningarna med källförslag; null efter ett läsfel (då räknas ingen likvid på väg). */
+    fun observeContext(): Flow<PortfolioRiskSource.Context?> = portfolioRiskSource.observeContext()
+        .map<PortfolioRiskSource.Context, PortfolioRiskSource.Context?> { it }
+        .catch { error ->
+            onError(error)
+            emit(null)
         }
-        .distinctUntilChanged()
+
+    /** Likviden på väg för [snapshot]s mål, transaktioner och fonder; tom utan mål, bevakningar eller vid fel. */
+    suspend fun pendingFor(snapshot: TargetPortfolioSnapshot, context: PortfolioRiskSource.Context?): List<SwitchPlanCalc.PendingProceeds> {
+        val target = snapshot.target ?: return emptyList()
+        val watches = context?.watches ?: return emptyList()
+        if (watches.watches.none { it.isOpen }) return emptyList()
+        return try {
+            val heldIsins = snapshot.holdings.mapNotNull { it.fund.isin }.distinct()
+            val metadata = if (heldIsins.isEmpty()) emptyMap() else fundMetadataRepository.cachedMetadataFor(heldIsins)
+            MoveProgressCalc.pendingFor(target, watches.watches, snapshot.transactions, snapshot.funds, watches.buyIsinByRecordId, metadata, today(), watches.ttlDays)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onError(e)
+            emptyList()
+        }
+    }
+
+    private companion object {
+        const val TAG = "PendingProceedsSource"
+    }
 }

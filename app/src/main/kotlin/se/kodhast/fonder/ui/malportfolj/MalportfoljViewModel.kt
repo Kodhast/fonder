@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
@@ -51,6 +53,7 @@ sealed interface MalportfoljEvent {
  * underlag som Nya pengar och Beslut – och flytten, med likviden på väg ur [PendingProceedsSource]. Läser
  * bara cachen; skärmen hämtar ingenting.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MalportfoljViewModel @Inject constructor(
     targetPortfolioSource: TargetPortfolioSource,
@@ -59,7 +62,11 @@ class MalportfoljViewModel @Inject constructor(
 
     private val retrySignal = RetrySignal()
 
-    val uiState: StateFlow<MalportfoljUiState> = combine(targetPortfolioSource.observe(), pendingProceedsSource.observe()) { snapshot, pending ->
+    // Likviden räknas på snapshotets transaktioner – en läsning, så ett nytt köp aldrig står både som flyttat och på väg.
+    val uiState: StateFlow<MalportfoljUiState> = combine(targetPortfolioSource.observe(), pendingProceedsSource.observeContext()) { snapshot, context ->
+        snapshot to context
+    }.mapLatest { (snapshot, context) ->
+        val pending = pendingProceedsSource.pendingFor(snapshot, context)
         val view = TargetPortfolioView(
             snapshot = snapshot,
             status = snapshot.target?.let { snapshot.status() },

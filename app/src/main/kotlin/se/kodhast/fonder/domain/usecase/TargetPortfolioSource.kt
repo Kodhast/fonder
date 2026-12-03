@@ -38,6 +38,8 @@ data class TargetMember(val fund: Fund, val targetWeight: Double, val position: 
  * @param outside innehav som inte ingår i målet – visas som "utanför målet" och räknas inte.
  * @param funds alla fonder i appen (innehav och bevakade) – fondväljaren i Ändra andelar.
  * @param holdings alla innehav med aktuellt värde – förifyllningen första gången.
+ * @param transactions transaktionerna [holdings] räknades ur – flyttöversiktens likvid på väg (HEM-19)
+ *   räknas på samma läsning, så ett nytt köp aldrig syns i innehaven men inte i likviden.
  */
 data class TargetPortfolioSnapshot(
     val target: TargetPortfolio? = null,
@@ -45,7 +47,8 @@ data class TargetPortfolioSnapshot(
     val removedFundIds: List<String> = emptyList(),
     val outside: List<Holding> = emptyList(),
     val funds: List<Fund> = emptyList(),
-    val holdings: List<Holding> = emptyList()
+    val holdings: List<Holding> = emptyList(),
+    val transactions: List<Transaction> = emptyList()
 ) {
     /** Positionerna till [NewMoneyCalc] – bara fonderna i målet som finns i appen. */
     val positions: List<NewMoneyCalc.Position> get() = members.map { it.position }
@@ -78,7 +81,7 @@ data class TargetPortfolioSnapshot(
          */
         fun of(target: TargetPortfolio?, funds: List<Fund>, transactions: List<Transaction>, prices: Map<String, FundPrice>): TargetPortfolioSnapshot {
             val holdings = PortfolioCalc.withCurrentValue(PortfolioCalc.computeHoldings(funds, transactions), prices)
-            if (target == null) return TargetPortfolioSnapshot(funds = funds, holdings = holdings, outside = holdings)
+            if (target == null) return TargetPortfolioSnapshot(funds = funds, holdings = holdings, outside = holdings, transactions = transactions)
             val fundsById = funds.associateBy { it.fundId }
             val holdingsById = holdings.associateBy { it.fund.fundId }
             val members = target.weights.mapNotNull { weight ->
@@ -104,7 +107,8 @@ data class TargetPortfolioSnapshot(
                 removedFundIds = target.weights.map { it.fundId }.filter { it !in fundsById },
                 outside = holdings.filter { it.fund.fundId !in targetIds },
                 funds = funds,
-                holdings = holdings
+                holdings = holdings,
+                transactions = transactions
             )
         }
     }

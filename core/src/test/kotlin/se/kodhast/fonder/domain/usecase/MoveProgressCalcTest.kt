@@ -1,5 +1,6 @@
 package se.kodhast.fonder.domain.usecase
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,8 +9,11 @@ import org.junit.Test
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
 
 /**
  * Flytten (HEM-19, issue #309): flyttat = innehaven i målet, kvar att sälja = innehaven utanför, på väg =
@@ -120,7 +124,52 @@ class MoveProgressCalcTest {
         assertEquals(20_000.0, result.leftKr, 1e-9)
         assertEquals(50, result.movedPercent)
         assertEquals(listOf("Fond RANTA", "Fond TILLV"), result.left.map { it.fund.name })
-        assertEquals(listOf("Fond GLOBAL", "Fond RANTA"), result.missingPriceFundNames)
+        // Målfonden utan kurs nämns redan i Mål mot nuläge – här bara den som är kvar att sälja.
+        assertEquals(listOf("Fond RANTA"), result.missingPriceFundNames)
+    }
+
+    @Test
+    fun `ett innehav utan kurs kvar att salja ger hogst 99 procent`() {
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 100_000.0), holding("RANTA", null)), emptyList())!!
+
+        assertEquals(99, result.movedPercent)
+        assertTrue(result.inProgress)
+        assertEquals(listOf("Fond RANTA"), result.left.map { it.fund.name })
+    }
+
+    private val today = LocalDate.ofEpochDay(20_610)
+    private val funds = listOf(Fund(fundId = "GLOBAL", name = "Fond GLOBAL", isin = "SEGLOBAL"), Fund(fundId = "RANTA", name = "Fond RANTA", isin = "SERANTA"))
+    private val sold = Transaction(id = 1, fundId = "RANTA", type = TransactionType.SALJ, epochDay = 20_600, shares = 1.0, pricePerShare = 10_000.0)
+    private val bought = Transaction(id = 2, fundId = "GLOBAL", type = TransactionType.KOP, epochDay = 20_602, shares = 1.0, pricePerShare = 6_000.0, fee = 10.0)
+    private val watch = SwitchWatch(
+        id = 1,
+        sellIsin = "SERANTA",
+        sellFundName = "Fond RANTA",
+        soldAtEpochDay = 20_600,
+        proceedsKr = 10_000.0,
+        targetLevel = 2,
+        sellTransactionId = 1,
+        candidates = listOf(SwitchWatchCandidate(isin = "SEANNAN", name = "Annan"))
+    )
+
+    private fun pendingFor(target: TargetPortfolio?, transactions: List<Transaction>) = MoveProgressCalc.pendingFor(target, listOf(watch), transactions, funds, emptyMap(), emptyMap(), today, SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS)
+
+    @Test
+    fun `ett kop i en malfond forbrukar likviden pa vag aven utanfor BYT-3`() {
+        // Köpet är varken kandidat eller på målnivån – BYT-3 låter likviden stå kvar, flytten gör det inte.
+        val byt3 = SwitchPlanCalc.pendingProceeds(listOf(watch), listOf(sold, bought), funds, emptyMap(), emptyMap(), today, SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS)
+        assertEquals(listOf(10_000.0), byt3.map { it.remainingKr })
+
+        assertEquals(listOf(10_000.0 - 6_010.0), pendingFor(target, listOf(sold, bought)).map { it.remainingKr })
+        assertEquals(listOf(10_000.0), pendingFor(target, listOf(sold)).map { it.remainingKr })
+    }
+
+    @Test
+    fun `ett kop fore saljdagen forbrukar inte och utan mal finns ingen likvid pa vag`() {
+        val early = bought.copy(epochDay = 20_590)
+
+        assertEquals(listOf(10_000.0), pendingFor(target, listOf(early, sold)).map { it.remainingKr })
+        assertTrue(pendingFor(null, listOf(sold)).isEmpty())
     }
 
     @Test

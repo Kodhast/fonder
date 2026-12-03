@@ -271,6 +271,10 @@ object SwitchPlanCalc {
      * Likviden som väntar på köp **per bevakning**, äldst först – samma regel som
      * [pendingProceedsByLevel] (som summerar den här per nivå), så att flyttöversikten (HEM-19)
      * och bytesplanen aldrig räknar olika belopp som "på väg". Bara bevakningar med något kvar.
+     *
+     * @param alsoConsumingFundIds fonder vars köp **också** förbrukar likviden, utöver BYT-3:s regel –
+     *   flyttöversikten låter ett köp i målportföljen göra det (HEM-19), så att pengarna inte står både
+     *   som flyttade och på väg. Samma ordning och samma "högst en gång". Tom (standard) = BYT-3 som den är.
      */
     fun pendingProceeds(
         watches: List<SwitchWatch>,
@@ -279,7 +283,8 @@ object SwitchPlanCalc {
         buyIsinByRecordId: Map<Long, String>,
         metadataByIsin: Map<String, FundMetadata>,
         today: LocalDate,
-        ttlDays: Long
+        ttlDays: Long,
+        alsoConsumingFundIds: Set<String> = emptySet()
     ): List<PendingProceeds> {
         val transactionIds = transactions.mapTo(mutableSetOf()) { it.id }
         val isinByFundId = funds.associate { it.fundId to it.isin }
@@ -303,8 +308,10 @@ object SwitchPlanCalc {
                 for (purchase in purchases) {
                     if (remaining <= 0.0) break
                     if (purchase.id in consumed || purchase.epochDay < watch.soldAtEpochDay) continue
-                    val isin = isinByFundId[purchase.fundId] ?: continue
-                    if (isin !in expectedIsins && metadataByIsin[isin]?.risk != level) continue
+                    if (purchase.fundId !in alsoConsumingFundIds) {
+                        val isin = isinByFundId[purchase.fundId] ?: continue
+                        if (isin !in expectedIsins && metadataByIsin[isin]?.risk != level) continue
+                    }
                     consumed += purchase.id
                     remaining -= purchase.amount + purchase.fee
                 }

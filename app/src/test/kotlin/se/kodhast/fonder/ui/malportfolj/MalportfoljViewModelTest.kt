@@ -24,6 +24,7 @@ import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
+import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
@@ -67,13 +68,15 @@ class MalportfoljViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = MalportfoljViewModel(
+    private val errors = mutableListOf<Throwable>()
+
+    private fun viewModel(metadata: FakeFundMetadataRepository = FakeFundMetadataRepository()) = MalportfoljViewModel(
         testTargetPortfolioSource(preferences, transactions, prices),
         PendingProceedsSource(
-            transactions,
-            FakeFundMetadataRepository(),
+            metadata,
             PortfolioRiskSource(preferences, switchWatches, FakeSuggestionRecordRepository()),
-            today = { LocalDate.ofEpochDay(TODAY) }
+            today = { LocalDate.ofEpochDay(TODAY) },
+            onError = { errors += it }
         )
     )
 
@@ -179,12 +182,59 @@ class MalportfoljViewModelTest {
         }
     }
 
+    @Test
+    fun `ett kop i malet forbrukar likviden och andelen stiger utan mellanlage med dubbelrakning`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        viewModel().uiState.test {
+            val sold = awaitItemSkipping { it.content()?.move?.onTheWay.isNullOrEmpty() }.content()!!.move!!
+            // 202 600 / (202 600 + 5 000 på väg) = 97,6 % → 97: säljet höjde inte andelen.
+            assertEquals(97, sold.movedPercent)
+
+            // Köpet i målfonden är varken bevakningens kandidat eller på dess nivå – det förbrukar ändå likviden.
+            transactions.transactions.value = transactions.transactions.value + buyTarget
+            val after = mutableListOf<TargetPortfolioView>()
+            do {
+                val view = awaitItem().content()!!
+                after += view
+            } while (view.move!!.onTheWay.isNotEmpty())
+
+            assertTrue(after.none { it.move!!.onTheWay.isNotEmpty() && it.move!!.movedKr > sold.movedKr + 1.0 })
+            assertEquals(100, after.last().move!!.movedPercent)
+            assertFalse(after.last().showMove)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett fel i likviden pa vag ger ingen likvid i stallet for fellage`() = runTest(dispatcher) {
+        // Med ISIN slås metadatan upp – och den uppslagningen fallerar.
+        transactions.funds.value = transactions.funds.value.map { it.copy(isin = "SE${it.fundId}") }
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        val failing = object : FakeFundMetadataRepository() {
+            override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> = throw IllegalStateException("cachen")
+        }
+        viewModel(failing).uiState.test {
+            val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
+
+            assertTrue(view.move!!.onTheWay.isEmpty())
+            assertTrue(errors.isNotEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private companion object {
         const val TODAY = 20_600L
         const val SOLD_AT = TODAY - 2
 
         /** Hela innehavet utanför målet sålt – likviden 5 000 kr. */
         val sellOutside = Transaction(id = 99, fundId = "SRF", type = TransactionType.SALJ, epochDay = SOLD_AT, shares = 1.0, pricePerShare = 5_000.0)
+
+        /** 5 000 kr i Nordisk Global Index efter säljet – i målet, men utan ISIN och därför aldrig BYT-3:s köp. */
+        val buyTarget = Transaction(id = 100, fundId = "NGI", type = TransactionType.KOP, epochDay = SOLD_AT + 1, shares = 5_000.0 / 152_400.0, pricePerShare = 152_400.0)
 
         val openWatch = SwitchWatch(
             id = 1,

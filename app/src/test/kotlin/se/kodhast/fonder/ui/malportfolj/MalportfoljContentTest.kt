@@ -229,6 +229,17 @@ class MalportfoljContentTest {
         MalportfoljContent(state = state())
     }
 
+    @Test
+    fun `utan kurs for nagot innehav visas ingen andel och ingen stapel`() {
+        val all = setOf("NGI", "GHI", "SRF", "TMI", "SSB")
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView(MoveStage.NEARLY, withoutPrice = all))) } }
+
+        composeRule.onNodeWithText("Flytten", substring = true).assertExists()
+        composeRule.onNodeWithText("flyttat", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Flyttat", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Kurs saknas för Svensk Räntefond, så det räknas inte in än.", useUnmergedTree = true).assertExists()
+    }
+
     @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
     @Test
     fun `skärmdump med borttagen fond`() = composeRule.captureLightAndDark("Malportfolj_removed") {
