@@ -138,9 +138,10 @@ class AndraMalportfoljContentTest {
 
     @Test
     fun `tom fondlista ger ingen krasch`() {
+        val uiState = AndraMalportfoljUiState(editor = editor(TargetPortfolioForm()).state.value, funds = persistentListOf())
         composeRule.setContent {
             FonderTheme {
-                AndraMalportfoljContent(AndraMalportfoljUiState(editor = editor(TargetPortfolioForm()).state.value, funds = persistentListOf()), EditorEvents.None, onClose = {})
+                AndraMalportfoljContent(uiState, EditorEvents.None, onClose = {})
             }
         }
         composeRule.onNodeWithText("Lägg till fond").performClick()
