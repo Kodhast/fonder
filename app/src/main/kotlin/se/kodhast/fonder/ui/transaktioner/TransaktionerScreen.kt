@@ -314,7 +314,7 @@ private fun HandelseRow(
  * Radens text: fondnamnet med hela bredden, "28 nov · Sälj · vinst +2 140,00 kr" under och beloppet med tecken — in (sälj)
  * eller ut (köp). Ingen datumkolumn: den tog en tredjedel av raden och klämde fondnamnet (TRX-1, 1.12.4).
  * Beloppet står utan färg: det är pengar in eller ut, inte ett resultat. Säljets resultat i undertexten får vinstens
- * eller förlustens färg (TRX-11); ett osäkert resultat likaså, med "osäkert" efter.
+ * eller förlustens färg (TRX-1); ett osäkert resultat likaså, med "osäkert" efter.
  */
 @Composable
 private fun HandelseRowText(row: TransaktionRad) {

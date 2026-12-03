@@ -292,6 +292,13 @@ class TransaktionerScreenTest {
             FonderTheme { TransaktionerContent(state = TransaktionerUiState(list = listOf(TransaktionRad(tx, "Räntefond Kort", sale)).toListUiState())) }
         }
         composeRule.onNodeWithText("· osäkert · uppskattat datum", substring = true).assertIsDisplayed()
+        // Bara resultatet är färgat, inte tilläggen efter det.
+        val text = composeRule.onNodeWithText("· osäkert · uppskattat datum", substring = true, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text].single()
+        val span = text.spanStyles.single()
+        val coloured = text.text.substring(span.start, span.end)
+        assertTrue(coloured, coloured.startsWith("vinst") || coloured.startsWith("förlust"))
+        assertTrue(coloured, coloured.endsWith("kr"))
     }
 
     @Test
