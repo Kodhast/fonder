@@ -46,6 +46,7 @@ import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.ListSubgroup
 import se.kodhast.ui.components.R as UiR
+import se.kodhast.ui.components.TextHighlight
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
@@ -312,49 +313,39 @@ private fun HandelseRow(
 /**
  * Radens text: fondnamnet med hela bredden, "28 nov · Sälj · vinst +2 140,00 kr" under och beloppet med tecken — in (sälj)
  * eller ut (köp). Ingen datumkolumn: den tog en tredjedel av raden och klämde fondnamnet (TRX-1, 1.12.4).
+ * Beloppet står utan färg: det är pengar in eller ut, inte ett resultat. Säljets resultat i undertexten får vinstens
+ * eller förlustens färg (TRX-11); ett osäkert resultat likaså, med "osäkert" efter.
  */
 @Composable
 private fun HandelseRowText(row: TransaktionRad) {
     val tx = row.transaction
+    val isSell = tx.type == TransactionType.SALJ
+    val typeLabel = stringResource(tx.type.labelRes())
+    val sale = row.sale
+    // Säljets resultat: "vinst +2 140,00 kr" eller "förlust −520,00 kr" – den del som får färg.
+    val result = sale?.let {
+        stringResource(if (it.realizedGain >= 0.0) R.string.format_handelse_gain else R.string.format_handelse_loss, MoneyFormat.krSigned(it.realizedGain))
+    }
+    val head = stringResource(R.string.format_handelse_date, SwedishDateFormat.dayMonth(LocalDate.ofEpochDay(tx.epochDay)), typeLabel)
+    var subtitle = if (result == null) head else stringResource(R.string.format_handelse_date, head, result)
+    // Resultatet står sist innan "osäkert" och "uppskattat datum" läggs till efter det.
+    val resultStart = subtitle.length - (result?.length ?: 0)
+    if (sale != null && sale.uncoveredShares > 0.0) subtitle = stringResource(R.string.format_handelse_uncertain, subtitle)
+    if (tx.dateEstimated) subtitle = stringResource(R.string.format_handelse_estimated_date, subtitle)
     ItemRow(
         title = row.fundName,
-        subtitle = stringResource(
-            R.string.format_handelse_date,
-            SwedishDateFormat.dayMonth(LocalDate.ofEpochDay(tx.epochDay)),
-            subtitle(tx.type, row.sale, tx.dateEstimated)
-        ),
+        subtitle = subtitle,
+        subtitleHighlight = result?.let {
+            TextHighlight(resultStart until resultStart + it.length, if (sale.realizedGain >= 0.0) ReturnColors.gain else ReturnColors.loss)
+        },
         trailing = {
-            val isSell = tx.type == TransactionType.SALJ
             Text(
                 MoneyFormat.krSigned(if (isSell) tx.amount else -tx.amount),
                 style = MonoAmountStyle.merge(AppTheme.typography.body),
-                color = if (isSell) ReturnColors.gain else MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     )
-}
-
-/**
- * "Köp", eller "Sälj · vinst +2 140,00 kr" med "· osäkert" när köphistoriken inte räcker (SLD-2), och
- * "· uppskattat datum" när importen gissade dagen (TRX-9).
- */
-@Composable
-private fun subtitle(type: TransactionType, sale: RealizedSale?, dateEstimated: Boolean): String {
-    val text = saleSubtitle(type, sale)
-    return if (dateEstimated) stringResource(R.string.format_handelse_estimated_date, text) else text
-}
-
-@Composable
-private fun saleSubtitle(type: TransactionType, sale: RealizedSale?): String {
-    val typeLabel = stringResource(type.labelRes())
-    if (sale == null) return typeLabel
-    val gain = sale.realizedGain
-    val text = stringResource(
-        if (gain >= 0.0) R.string.format_handelse_sell_gain else R.string.format_handelse_sell_loss,
-        typeLabel,
-        MoneyFormat.krSigned(gain)
-    )
-    return if (sale.uncoveredShares > 0.0) stringResource(R.string.format_handelse_uncertain, text) else text
 }
 
 /**
