@@ -1,20 +1,30 @@
 package se.kodhast.fonder.ui.malportfolj
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.FundPrice
+import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
+import se.kodhast.fonder.domain.usecase.MoveProgressCalc
+import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.captureLightAndDark
@@ -24,9 +34,9 @@ import se.kodhast.ui.common.DetailUiState
 import se.kodhast.ui.testing.runDetailScreenContract
 
 /**
- * Målportfölj (SET-12, HEM-18) på detaljramen i JVM med Robolectric: ramens kontrakt, Ändra och
- * "Räkna på nya pengar", stapelns uppläsning, tomt läge, borttagen fond, innehav utanför målet och
- * skärmdumpar ljust + mörkt. Mockupens påhittade portfölj.
+ * Målportfölj (SET-12, HEM-18, HEM-19) på detaljramen i JVM med Robolectric: ramens kontrakt, Ändra och
+ * "Räkna på nya pengar", stapelns uppläsning, tomt läge, borttagen fond, kortet Flytten och
+ * skärmdumpar ljust + mörkt. Mockupernas påhittade portföljer (#306, #309).
  */
 @RunWith(RobolectricTestRunner::class)
 class MalportfoljContentTest {
@@ -38,15 +48,52 @@ class MalportfoljContentTest {
         target: TargetPortfolio? = TestTargetPortfolio.target,
         withOutside: Boolean = false,
         withoutPrice: Set<String> = emptySet()
-    ): TargetPortfolioView {
-        val snapshot = TargetPortfolioSnapshot.of(
+    ): TargetPortfolioView = view(
+        TargetPortfolioSnapshot.of(
             target,
             TestTargetPortfolio.funds + TestTargetPortfolio.outside,
             TestTargetPortfolio.transactions(withOutside),
             TestTargetPortfolio.prices(without = withoutPrice)
         )
-        return TargetPortfolioView(snapshot, snapshot.target?.let { snapshot.status() })
+    )
+
+    private fun view(snapshot: TargetPortfolioSnapshot, pending: List<SwitchPlanCalc.PendingProceeds> = emptyList()) = TargetPortfolioView(
+        snapshot,
+        snapshot.target?.let { snapshot.status() },
+        MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending)
+    )
+
+    /**
+     * Mockupens flytt (#309): 84 200 kr i målet (Nordisk Global Index 59 000, Global Hållbar Index 25 200),
+     * kvar att sälja Svensk Räntefond 5 000, Tillväxtmarknader Index 21 900 och Sverige Småbolag 24 700 kr,
+     * och Europa Aktiefond såld för 12 000 kr den 1 december utan köp → 56 % (på väg i nämnaren).
+     */
+    private fun moveView(stage: MoveStage = MoveStage.MIDWAY, withoutPrice: Set<String> = emptySet()): TargetPortfolioView {
+        val values = when (stage) {
+            MoveStage.MIDWAY -> mapOf("NGI" to 59_000.0, "GHI" to 25_200.0, "SRF" to 5_000.0, "TMI" to 21_900.0, "SSB" to 24_700.0)
+            MoveStage.NEARLY -> mapOf("NGI" to 110_000.0, "GHI" to 30_300.0, "SRF" to 5_000.0)
+            MoveStage.DONE -> mapOf("NGI" to 110_000.0, "GHI" to 35_300.0)
+        }
+        val funds = listOf(
+            Fund(fundId = "NGI", name = "Nordisk Global Index"),
+            Fund(fundId = "GHI", name = "Global Hållbar Index"),
+            Fund(fundId = "SRF", name = "Svensk Räntefond"),
+            Fund(fundId = "TMI", name = "Tillväxtmarknader Index"),
+            Fund(fundId = "SSB", name = "Sverige Småbolag")
+        )
+        val transactions = values.map { (id, kr) -> Transaction(fundId = id, type = TransactionType.KOP, epochDay = SOLD_AT - 100, shares = 1.0, pricePerShare = kr) }
+        val prices = values.filterKeys { it !in withoutPrice }.mapValues { (id, kr) -> FundPrice(id, SOLD_AT, kr) }
+        val target = TargetPortfolio(listOf(TargetWeight("NGI", 0.7), TargetWeight("GHI", 0.3)))
+        val pending = if (stage == MoveStage.MIDWAY) {
+            val watch = SwitchWatch(id = 1, sellIsin = "SEEAF", sellFundName = "Europa Aktiefond", soldAtEpochDay = SOLD_AT, proceedsKr = 12_000.0, targetLevel = 4)
+            listOf(SwitchPlanCalc.PendingProceeds(watch, level = 4, remainingKr = 12_000.0))
+        } else {
+            emptyList()
+        }
+        return view(TargetPortfolioSnapshot.of(target, funds, transactions, prices), pending)
     }
+
+    private enum class MoveStage { MIDWAY, NEARLY, DONE }
 
     private fun state(view: TargetPortfolioView = view()) = MalportfoljUiState(DetailUiState.Content(view))
 
@@ -103,8 +150,49 @@ class MalportfoljContentTest {
 
         composeRule.onNodeWithText("Fonden finns inte längre").assertExists()
         composeRule.onNodeWithText("Mål 15,0 % · räknas inte").assertExists()
-        composeRule.onNodeWithText("Utanför målet", substring = true).assertExists()
+        composeRule.onNodeWithText("Flytten", substring = true).assertExists()
         composeRule.onNodeWithText("Svensk Räntefond", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `Flytten visar andelen beloppen det som ar pa vag och fonderna kvar att salja`() {
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView())) } }
+
+        composeRule.onNodeWithText("Flytten", substring = true).assertExists()
+        composeRule.onNodeWithText("56 %", useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasContentDescription("Flyttat", substring = true), useUnmergedTree = true).assertExists()
+        composeRule.onAllNodesWithText("Kvar att sälja", useUnmergedTree = true).assertCountEquals(2)
+        composeRule.onNodeWithText(MoneyFormat.kr(51_600.0), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("På väg", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Sålt men inte köpt för än: Europa Aktiefond, ${MoneyFormat.kr(12_000.0)} den 1 december.", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Sverige Småbolag", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Äger du samma fond hos båda bankerna", substring = true).assertExists()
+    }
+
+    @Test
+    fun `utan nagot pa vag visas inte raden Pa vag`() {
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView(MoveStage.NEARLY))) } }
+
+        composeRule.onNodeWithText("96 %", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("På väg", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Sålt men inte köpt", substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `nar flytten ar klar visas varken kortet eller forklaringen`() {
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView(MoveStage.DONE))) } }
+
+        composeRule.onNodeWithText("Mål mot nuläge", substring = true).assertExists()
+        composeRule.onNodeWithText("Flytten", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Äger du samma fond hos båda bankerna", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `en fond utan kurs i flytten namns och star kvar utan varde`() {
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView(withoutPrice = setOf("TMI")))) } }
+
+        composeRule.onNodeWithText("Kurs saknas för Tillväxtmarknader Index, så det räknas inte in än.", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(MoneyFormat.kr(29_700.0), useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -141,15 +229,49 @@ class MalportfoljContentTest {
         MalportfoljContent(state = state())
     }
 
-    @Config(qualifiers = "w390dp-h1300dp-xxhdpi")
     @Test
-    fun `skärmdump med borttagen fond och innehav utanför målet`() = composeRule.captureLightAndDark("Malportfolj_outside") {
+    fun `utan kurs for nagot innehav visas ingen andel och ingen stapel`() {
+        val all = setOf("NGI", "GHI", "SRF", "TMI", "SSB")
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView(MoveStage.NEARLY, withoutPrice = all))) } }
+
+        composeRule.onNodeWithText("Flytten", substring = true).assertExists()
+        composeRule.onNodeWithText("flyttat", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Flyttat", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Kurs saknas för Svensk Räntefond, så det räknas inte in än.", useUnmergedTree = true).assertExists()
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump med borttagen fond`() = composeRule.captureLightAndDark("Malportfolj_removed") {
         val target = TargetPortfolio(TestTargetPortfolio.target.weights.dropLast(1) + TargetWeight("BORTA", 0.15))
-        MalportfoljContent(state = state(view(target = target, withOutside = true)))
+        MalportfoljContent(state = state(view(target = target)))
+    }
+
+    @Config(qualifiers = "w390dp-h1100dp-xxhdpi")
+    @Test
+    fun `skärmdump mitt i flytten`() = composeRule.captureLightAndDark("Malportfolj_move_midway") {
+        MalportfoljContent(state = state(moveView()))
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump när flytten nästan är klar`() = composeRule.captureLightAndDark("Malportfolj_move_nearly") {
+        MalportfoljContent(state = state(moveView(MoveStage.NEARLY)))
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump när flytten är klar`() = composeRule.captureLightAndDark("Malportfolj_move_done") {
+        MalportfoljContent(state = state(moveView(MoveStage.DONE)))
     }
 
     @Test
     fun `skärmdump utan mål`() = composeRule.captureLightAndDark("Malportfolj_empty") {
         MalportfoljContent(state = state(view(target = null)))
+    }
+
+    private companion object {
+        /** 2026-12-01 – Europa Aktiefond såldes då. */
+        val SOLD_AT = LocalDate.of(2026, 12, 1).toEpochDay()
     }
 }

@@ -192,6 +192,19 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
   listar fonderna och inget räknas – aldrig värdet 0.
 - I appen: `NewMoneyCalc` (`:core`, ANA-16). Golden: `new_money` i `fondmatte.py golden` (fixtur
   `nyapengar.json`; L räknas där med aktiv mängd, i appen med sortering), `NewMoneyCalcTest`.
+- **Flytten** (HEM-19, #309): flyttat = Σ värdet av innehaven i målets fonder (hela värdet, även för en
+  fond över målet), kvar att sälja = Σ värdet av innehaven utanför målet, på väg = likviden per
+  bevakning enligt BYT-3 (`SwitchPlanCalc.pendingProceeds`) och sedan, i ett andra pass, köp sedan
+  säljdagen i en målfond som ingen bevakning tagit, äldsta bevakning först och varje köp högst en gång
+  (`MoveProgressCalc.pendingFor`; planen och Beslut räknar BYT-3 som den är). Datan skiljer inte likvid
+  från nya pengar, så också ett månadssparande i en målfond efter säljet förbrukar likviden – hellre
+  det än att samma kronor står både som flyttade och på väg. En rest under 1 kr är inte på väg. Andelen flyttat =
+  ⌊flyttat / (flyttat + kvar att sälja + på väg) × 100⌋ i hela procent, nedåt så att 100 % betyder att
+  inget är kvar eller på väg (högst 99 % så länge något är kvar eller på väg, även ett innehav utan
+  kurs). På väg ingår i nämnaren: ett sälj höjer inte andelen, den stiger först när
+  köpet registreras. Alla tre 0 ger ingen andel. Ett innehav utan kurs räknas inte; ett utanför målet nämns.
+  Samma fond hos två banker räknas som flyttad – appen vet inte var andelarna ligger. Ren summa, ingen
+  golden behövs; `MoveProgressCalcTest`.
 
 ## Genomlysning och överlapp
 

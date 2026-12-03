@@ -548,6 +548,28 @@ class SwitchPlanCalcTest {
     }
 
     @Test
+    fun `likviden per bevakning ar samma regel som per niva - aldst forst och bara det som ar kvar`() {
+        val watches = listOf(
+            watch(2, proceedsKr = 3_000.0, sellTransactionId = 2, soldAtEpochDay = soldAt + 1),
+            watch(1, proceedsKr = 3_000.0),
+            watch(3, proceedsKr = 1_000.0, sellTransactionId = 4, targetLevel = 5, soldAtEpochDay = soldAt + 1)
+        )
+        val transactions = listOf(
+            sell(1, "A", 3_000.0),
+            sell(2, "A", 3_000.0, day = soldAt + 1),
+            buy(3, "KAND", 2_000.0, day = soldAt + 2),
+            sell(4, "A", 1_000.0, day = soldAt + 1),
+            buy(5, "NIVA5", 1_000.0, day = soldAt + 2)
+        )
+
+        val perWatch = SwitchPlanCalc.pendingProceeds(watches, transactions, funds, emptyMap(), levelMetadata, today, ttl)
+
+        // Bevakning 3 är helt köpt för (nivå 5) och står inte med; 1 tog köpet på nivå 3 först.
+        assertEquals(listOf(1L to 1_000.0, 2L to 3_000.0), perWatch.map { it.watch.id to it.remainingKr })
+        assertEquals(perWatch.groupBy { it.level }.mapValues { (_, rows) -> rows.sumOf { it.remainingKr } }, pending(watches, transactions))
+    }
+
+    @Test
     fun `ett kop som avslutat en annan bevakning forbrukar inte den oppnas likvid`() {
         // Byte 1 (nivå 3) stängdes av köp 3 som buyTransactionId; byte 2 på samma nivå väntar
         // fortfarande. Räknades köpet igen mot byte 2 blev likviden 0 och planen sålde en gång till.

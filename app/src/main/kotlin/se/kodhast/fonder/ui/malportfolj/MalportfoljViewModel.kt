@@ -5,12 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
+import se.kodhast.fonder.domain.usecase.PendingProceedsSource
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
 import se.kodhast.ui.common.DetailUiState
@@ -19,15 +23,19 @@ import se.kodhast.ui.common.catchAsDetailError
 import se.kodhast.ui.common.restartOn
 
 /**
- * Det Målportfölj visar: målet mot portföljen ([snapshot]) och mål mot nuläge per fond ([status],
- * HEM-18) – null utan mål.
+ * Det Målportfölj visar: målet mot portföljen ([snapshot]), mål mot nuläge per fond ([status],
+ * HEM-18) och hur långt flytten har kommit ([move], HEM-19) – båda null utan mål.
  */
 @Immutable
 data class TargetPortfolioView(
     val snapshot: TargetPortfolioSnapshot,
-    val status: NewMoneyCalc.StatusResult?
+    val status: NewMoneyCalc.StatusResult?,
+    val move: MoveProgressCalc.Result? = null
 ) {
     val hasTarget: Boolean get() = snapshot.target != null
+
+    /** Kortet Flytten visas bara när något är kvar att sälja eller på väg (HEM-19). */
+    val showMove: Boolean get() = move?.inProgress == true
 }
 
 /** Målportföljens läge på detaljramen – laddning, läsfel eller [TargetPortfolioView] (NFR-6). */
@@ -41,20 +49,32 @@ sealed interface MalportfoljEvent {
 }
 
 /**
- * **Målportfölj** (SET-12, HEM-18): varje fonds vikt nu mot målet, ur [TargetPortfolioSource] – samma
- * underlag som Nya pengar och Beslut. Läser bara cachen; skärmen hämtar ingenting.
+ * **Målportfölj** (SET-12, HEM-18, HEM-19): varje fonds vikt nu mot målet, ur [TargetPortfolioSource] – samma
+ * underlag som Nya pengar och Beslut – och flytten, med likviden på väg ur [PendingProceedsSource]. Läser
+ * bara cachen; skärmen hämtar ingenting.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MalportfoljViewModel @Inject constructor(
-    targetPortfolioSource: TargetPortfolioSource
+    targetPortfolioSource: TargetPortfolioSource,
+    pendingProceedsSource: PendingProceedsSource
 ) : ViewModel() {
 
     private val retrySignal = RetrySignal()
 
-    val uiState: StateFlow<MalportfoljUiState> = targetPortfolioSource.observe()
-        .map { snapshot ->
-            MalportfoljUiState(DetailUiState.Content(TargetPortfolioView(snapshot, snapshot.target?.let { snapshot.status() })))
-        }
+    // Likviden räknas på samma läsning av transaktionerna som innehaven, så ett nytt köp aldrig står både som flyttat och på väg.
+    val uiState: StateFlow<MalportfoljUiState> = combine(targetPortfolioSource.observeWithTransactions(), pendingProceedsSource.observeContext()) { reading, context ->
+        reading to context
+    }.mapLatest { (reading, context) ->
+        val snapshot = reading.snapshot
+        val pending = pendingProceedsSource.pendingFor(snapshot, reading.transactions, context)
+        val view = TargetPortfolioView(
+            snapshot = snapshot,
+            status = snapshot.target?.let { snapshot.status() },
+            move = MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending)
+        )
+        MalportfoljUiState(DetailUiState.Content(view))
+    }
         .catchAsDetailError(AppErrors) { MalportfoljUiState(it) }
         .restartOn(retrySignal)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MalportfoljUiState())

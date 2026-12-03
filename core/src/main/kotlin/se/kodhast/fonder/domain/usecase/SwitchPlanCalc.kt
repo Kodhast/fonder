@@ -254,6 +254,8 @@ object SwitchPlanCalc {
      * @param metadataByIsin risknivå per ISIN för "fond på målnivån" — de innehav som finns;
      *   en köpt fond som saknas här matchas bara som kandidat eller föreslagen fond.
      * @param ttlDays bevakningstiden (SET-8) — en äldre öppen bevakning räknas inte som likvid.
+     *
+     * Summan per nivå av [pendingProceeds], utan flyttöversiktens målfondsundantag – en regel, en loop.
      */
     fun pendingProceedsByLevel(
         watches: List<SwitchWatch>,
@@ -263,37 +265,94 @@ object SwitchPlanCalc {
         metadataByIsin: Map<String, FundMetadata>,
         today: LocalDate,
         ttlDays: Long
-    ): Map<Int, Double> {
+    ): Map<Int, Double> = pendingProceeds(watches, transactions, funds, buyIsinByRecordId, metadataByIsin, today, ttlDays)
+        .groupingBy { it.level }
+        .fold(0.0) { sum, pending -> sum + pending.remainingKr }
+
+    /**
+     * En bevaknings likvid som väntar på köp (BYT-3): det som återstår av [SwitchWatch.proceedsKr] efter
+     * köpen som förbrukat den, på bevakningens målnivå [level].
+     */
+    data class PendingProceeds(val watch: SwitchWatch, val level: Int, val remainingKr: Double)
+
+    /**
+     * Likviden som väntar på köp **per bevakning**, äldst först (säljdag, sedan id) – BYT-3:s regel,
+     * som [pendingProceedsByLevel] summerar per nivå. Bara bevakningar med något kvar.
+     *
+     * @param alsoConsumingFundIds fonder vars köp **dessutom** får förbruka det som återstår – bara
+     *   flyttöversikten (HEM-19) sätter dem, till målportföljens fonder. Det görs i ett **andra pass**
+     *   efter BYT-3: först tar varje bevakning sina egna köp (kandidat, föreslagen fond, målnivå), sedan
+     *   förbrukar de köp i fonderna som ingen bevakning tagit det som återstår, äldsta bevakning först
+     *   och varje köp högst en gång. Ett köp som hör till en senare bevakning tas alltså aldrig av en
+     *   äldre bara för att det ligger i målet. Tom (standard) = BYT-3 som den är.
+     */
+    fun pendingProceeds(
+        watches: List<SwitchWatch>,
+        transactions: List<Transaction>,
+        funds: List<Fund>,
+        buyIsinByRecordId: Map<Long, String>,
+        metadataByIsin: Map<String, FundMetadata>,
+        today: LocalDate,
+        ttlDays: Long,
+        alsoConsumingFundIds: Set<String> = emptySet()
+    ): List<PendingProceeds> {
         val transactionIds = transactions.mapTo(mutableSetOf()) { it.id }
         val isinByFundId = funds.associate { it.fundId to it.isin }
         val purchases = transactions
             .filter { it.type == TransactionType.KOP }
             .sortedWith(compareBy({ it.epochDay }, { it.id }))
         val consumed = watches.mapNotNullTo(mutableSetOf()) { it.buyTransactionId }
-        val result = mutableMapOf<Int, Double>()
 
-        watches
+        // Pass 1: BYT-3 – varje bevakning sina egna köp.
+        val open = watches
             .filter { it.isOpen && !SwitchWatchCalc.isExpired(it, today, ttlDays) }
             .filter { it.sellTransactionId != null && it.sellTransactionId in transactionIds }
             .sortedWith(compareBy({ it.soldAtEpochDay }, { it.id }))
-            .forEach { watch ->
-                val level = watch.targetLevel ?: return@forEach
-                var remaining = watch.proceedsKr ?: return@forEach
-                if (remaining <= 0.0) return@forEach
+            .mapNotNull { watch ->
+                val level = watch.targetLevel ?: return@mapNotNull null
+                var remaining = watch.proceedsKr ?: return@mapNotNull null
+                if (remaining <= 0.0) return@mapNotNull null
                 val expectedIsins = watch.candidates.mapTo(mutableSetOf()) { it.isin }
                 watch.sourceRecordId?.let { buyIsinByRecordId[it] }?.let { expectedIsins += it }
-
-                for (purchase in purchases) {
-                    if (remaining <= 0.0) break
-                    if (purchase.id in consumed || purchase.epochDay < watch.soldAtEpochDay) continue
-                    val isin = isinByFundId[purchase.fundId] ?: continue
-                    if (isin !in expectedIsins && metadataByIsin[isin]?.risk != level) continue
-                    consumed += purchase.id
-                    remaining -= purchase.amount + purchase.fee
+                remaining -= consume(purchases, consumed, watch, remaining) { purchase ->
+                    val isin = isinByFundId[purchase.fundId]
+                    isin != null && (isin in expectedIsins || metadataByIsin[isin]?.risk == level)
                 }
-                if (remaining > 0.0) result[level] = (result[level] ?: 0.0) + remaining
+                PendingProceeds(watch, level, remaining)
             }
-        return result
+
+        // Pass 2: köp i [alsoConsumingFundIds] som ingen bevakning tagit, äldsta bevakning först.
+        val result = if (alsoConsumingFundIds.isEmpty()) {
+            open
+        } else {
+            open.map { pending ->
+                if (pending.remainingKr <= 0.0) return@map pending
+                val used = consume(purchases, consumed, pending.watch, pending.remainingKr) { it.fundId in alsoConsumingFundIds }
+                pending.copy(remainingKr = pending.remainingKr - used)
+            }
+        }
+        return result.filter { it.remainingKr > 0.0 }
+    }
+
+    /**
+     * Förbrukar köp sedan [watch]s säljdag som [matches] och ingen tagit, i tidsordning, tills [remainingKr]
+     * är slut (ett köp större än resten förbrukas helt). Lägger dem i [consumed]; returnerar beloppet.
+     */
+    private fun consume(
+        purchases: List<Transaction>,
+        consumed: MutableSet<Long>,
+        watch: SwitchWatch,
+        remainingKr: Double,
+        matches: (Transaction) -> Boolean
+    ): Double {
+        var used = 0.0
+        for (purchase in purchases) {
+            if (used >= remainingKr) break
+            if (purchase.id in consumed || purchase.epochDay < watch.soldAtEpochDay || !matches(purchase)) continue
+            consumed += purchase.id
+            used += purchase.amount + purchase.fee
+        }
+        return used
     }
 
     /**
