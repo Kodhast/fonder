@@ -1,6 +1,7 @@
 package se.kodhast.fonder.ui.malportfolj
 
 import app.cash.turbine.test
+import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -24,6 +25,7 @@ import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
+import se.kodhast.fonder.data.repository.SwitchWatchRepository
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
@@ -70,11 +72,14 @@ class MalportfoljViewModelTest {
 
     private val errors = mutableListOf<Throwable>()
 
-    private fun viewModel(metadata: FakeFundMetadataRepository = FakeFundMetadataRepository()) = MalportfoljViewModel(
+    private fun viewModel(
+        metadata: FakeFundMetadataRepository = FakeFundMetadataRepository(),
+        watchRepository: SwitchWatchRepository = switchWatches
+    ) = MalportfoljViewModel(
         testTargetPortfolioSource(preferences, transactions, prices),
         PendingProceedsSource(
             metadata,
-            PortfolioRiskSource(preferences, switchWatches, FakeSuggestionRecordRepository()),
+            PortfolioRiskSource(preferences, watchRepository, FakeSuggestionRecordRepository()),
             today = { LocalDate.ofEpochDay(TODAY) },
             onError = { errors += it }
         )
@@ -215,13 +220,35 @@ class MalportfoljViewModelTest {
         switchWatches.watches.value = listOf(openWatch)
         preferences.setTargetPortfolio(TestTargetPortfolio.target)
         val failing = object : FakeFundMetadataRepository() {
-            override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> = throw IllegalStateException("cachen")
+            override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> = throw IOException("cachen")
         }
         viewModel(failing).uiState.test {
             val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
 
             assertTrue(view.move!!.onTheWay.isEmpty())
             assertTrue(errors.isNotEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett tillfalligt lasfel i bevakningarna doljer inte pa vag resten av skarmens liv`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        var failures = 1
+        val flaky = object : SwitchWatchRepository by switchWatches {
+            override suspend fun getAll(): List<SwitchWatch> {
+                if (failures-- > 0) throw IOException("databasen")
+                return switchWatches.getAll()
+            }
+        }
+        viewModel(watchRepository = flaky).uiState.test {
+            // Efter felet: ingen likvid på väg, men skärmen visas; efter nästa försök är den tillbaka.
+            val recovered = awaitItemSkipping { it.content()?.move?.onTheWay.isNullOrEmpty() }.content()!!
+
+            assertEquals(listOf(5_000.0), recovered.move!!.onTheWay.map { it.amountKr })
+            assertEquals(1, errors.size)
             cancelAndIgnoreRemainingEvents()
         }
     }

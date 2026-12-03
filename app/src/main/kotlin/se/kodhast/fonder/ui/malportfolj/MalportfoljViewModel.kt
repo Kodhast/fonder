@@ -62,11 +62,12 @@ class MalportfoljViewModel @Inject constructor(
 
     private val retrySignal = RetrySignal()
 
-    // Likviden räknas på snapshotets transaktioner – en läsning, så ett nytt köp aldrig står både som flyttat och på väg.
-    val uiState: StateFlow<MalportfoljUiState> = combine(targetPortfolioSource.observe(), pendingProceedsSource.observeContext()) { snapshot, context ->
-        snapshot to context
-    }.mapLatest { (snapshot, context) ->
-        val pending = pendingProceedsSource.pendingFor(snapshot, context)
+    // Likviden räknas på samma läsning av transaktionerna som innehaven, så ett nytt köp aldrig står både som flyttat och på väg.
+    val uiState: StateFlow<MalportfoljUiState> = combine(targetPortfolioSource.observeWithTransactions(), pendingProceedsSource.observeContext()) { reading, context ->
+        reading to context
+    }.mapLatest { (reading, context) ->
+        val snapshot = reading.snapshot
+        val pending = pendingProceedsSource.pendingFor(snapshot, reading.transactions, context)
         val view = TargetPortfolioView(
             snapshot = snapshot,
             status = snapshot.target?.let { snapshot.status() },

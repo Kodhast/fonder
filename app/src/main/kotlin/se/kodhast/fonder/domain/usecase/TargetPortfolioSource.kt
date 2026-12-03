@@ -38,8 +38,6 @@ data class TargetMember(val fund: Fund, val targetWeight: Double, val position: 
  * @param outside innehav som inte ingår i målet – visas som "utanför målet" och räknas inte.
  * @param funds alla fonder i appen (innehav och bevakade) – fondväljaren i Ändra andelar.
  * @param holdings alla innehav med aktuellt värde – förifyllningen första gången.
- * @param transactions transaktionerna [holdings] räknades ur – flyttöversiktens likvid på väg (HEM-19)
- *   räknas på samma läsning, så ett nytt köp aldrig syns i innehaven men inte i likviden.
  */
 data class TargetPortfolioSnapshot(
     val target: TargetPortfolio? = null,
@@ -47,8 +45,7 @@ data class TargetPortfolioSnapshot(
     val removedFundIds: List<String> = emptyList(),
     val outside: List<Holding> = emptyList(),
     val funds: List<Fund> = emptyList(),
-    val holdings: List<Holding> = emptyList(),
-    val transactions: List<Transaction> = emptyList()
+    val holdings: List<Holding> = emptyList()
 ) {
     /** Positionerna till [NewMoneyCalc] – bara fonderna i målet som finns i appen. */
     val positions: List<NewMoneyCalc.Position> get() = members.map { it.position }
@@ -81,7 +78,7 @@ data class TargetPortfolioSnapshot(
          */
         fun of(target: TargetPortfolio?, funds: List<Fund>, transactions: List<Transaction>, prices: Map<String, FundPrice>): TargetPortfolioSnapshot {
             val holdings = PortfolioCalc.withCurrentValue(PortfolioCalc.computeHoldings(funds, transactions), prices)
-            if (target == null) return TargetPortfolioSnapshot(funds = funds, holdings = holdings, outside = holdings, transactions = transactions)
+            if (target == null) return TargetPortfolioSnapshot(funds = funds, holdings = holdings, outside = holdings)
             val fundsById = funds.associateBy { it.fundId }
             val holdingsById = holdings.associateBy { it.fund.fundId }
             val members = target.weights.mapNotNull { weight ->
@@ -107,12 +104,14 @@ data class TargetPortfolioSnapshot(
                 removedFundIds = target.weights.map { it.fundId }.filter { it !in fundsById },
                 outside = holdings.filter { it.fund.fundId !in targetIds },
                 funds = funds,
-                holdings = holdings,
-                transactions = transactions
+                holdings = holdings
             )
         }
     }
 }
+
+/** [TargetPortfolioSnapshot] och transaktionerna den räknades ur – se [TargetPortfolioSource.observeWithTransactions]. */
+data class TargetPortfolioReading(val snapshot: TargetPortfolioSnapshot, val transactions: List<Transaction>)
 
 /** Åt vilket håll en fond avviker från målet (HEM-18). */
 enum class TargetSide {
@@ -205,7 +204,15 @@ class TargetPortfolioSource @Inject constructor(
     private val fundPriceRepository: FundPriceRepository
 ) {
 
-    fun observe(): Flow<TargetPortfolioSnapshot> = combine(
+    fun observe(): Flow<TargetPortfolioSnapshot> = observeWithTransactions().map { it.snapshot }.distinctUntilChanged()
+
+    /**
+     * Ögonblicksbilden med transaktionerna den räknades ur – bara Målportfölj, vars likvid på väg
+     * (HEM-19) ska räknas på **samma** läsning, så att ett nytt köp aldrig syns i innehaven men inte i
+     * likviden. Transaktionerna hålls utanför [TargetPortfolioSnapshot], så att dess likhet (och
+     * Besluts, Nya pengars) inte jämför hela listan.
+     */
+    fun observeWithTransactions(): Flow<TargetPortfolioReading> = combine(
         preferencesRepository.targetPortfolio,
         transactionRepository.observeFunds(),
         transactionRepository.observeTransactions()
@@ -213,7 +220,7 @@ class TargetPortfolioSource @Inject constructor(
         .flatMapLatest { (target, funds, transactions) ->
             val holdingIds = transactions.map { it.fundId }
             val ids = (holdingIds + target?.weights?.map { it.fundId }.orEmpty()).distinct()
-            fundPriceRepository.observeLatestPrices(ids).map { prices -> TargetPortfolioSnapshot.of(target, funds, transactions, prices) }
+            fundPriceRepository.observeLatestPrices(ids).map { prices -> TargetPortfolioReading(TargetPortfolioSnapshot.of(target, funds, transactions, prices), transactions) }
         }
         .distinctUntilChanged()
 

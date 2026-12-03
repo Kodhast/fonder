@@ -165,6 +165,42 @@ class MoveProgressCalcTest {
     }
 
     @Test
+    fun `ett kop som hor till en senare bevakning tas inte av en aldre for att det ligger i malet`() {
+        // W1 (äldst) väntar på köp på nivå 2; W2 har GLOBAL som kandidat. Köpet i GLOBAL hör till W2 enligt
+        // BYT-3 – det andra passet får inte låta W1 ta det bara för att GLOBAL ligger i målet.
+        val w2Sold = Transaction(id = 3, fundId = "RANTA", type = TransactionType.SALJ, epochDay = 20_601, shares = 1.0, pricePerShare = 6_010.0)
+        val w2 = watch.copy(id = 2, soldAtEpochDay = 20_601, proceedsKr = 6_010.0, sellTransactionId = 3, candidates = listOf(SwitchWatchCandidate(isin = "SEGLOBAL", name = "Fond GLOBAL")))
+        val pending = MoveProgressCalc.pendingFor(
+            target,
+            listOf(watch, w2),
+            listOf(sold, w2Sold, bought),
+            funds,
+            emptyMap(),
+            emptyMap(),
+            today,
+            SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS
+        )
+
+        assertEquals(listOf(1L to 10_000.0), pending.map { it.watch.id to it.remainingKr })
+    }
+
+    @Test
+    fun `en rest under en krona ar inte pa vag`() {
+        val almost = bought.copy(pricePerShare = 9_999.5, fee = 0.0)
+
+        assertTrue(pendingFor(target, listOf(sold, almost)).isEmpty())
+        assertEquals(listOf(1.5), pendingFor(target, listOf(sold, almost.copy(pricePerShare = 9_998.5))).map { it.remainingKr })
+    }
+
+    @Test
+    fun `ett manadssparande i en malfond efter saljet forbrukar ocksa likviden`() {
+        // Datan skiljer inte nya pengar från likvid – en månadsinsättning i målet räknas som att pengarna kommit fram.
+        val monthly = bought.copy(id = 4, pricePerShare = 1_000.0, fee = 0.0, epochDay = 20_605)
+
+        assertEquals(listOf(9_000.0), pendingFor(target, listOf(sold, monthly)).map { it.remainingKr })
+    }
+
+    @Test
     fun `ett kop fore saljdagen forbrukar inte och utan mal finns ingen likvid pa vag`() {
         val early = bought.copy(epochDay = 20_590)
 

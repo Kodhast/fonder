@@ -82,11 +82,17 @@ object MoveProgressCalc {
         )
     }
 
+    /** En rest under en krona är avrundning, inte pengar på väg – samma gräns som `TargetSide.MIN_KR` (HEM-18). */
+    const val MIN_ON_THE_WAY_KR = 1.0
+
     /**
-     * Likviden på väg för flytten: [SwitchPlanCalc.pendingProceeds] där också ett köp i en av [target]s
-     * fonder förbrukar likviden (äldsta bevakning först, varje köp högst en gång) – köper man en målfond
-     * som inte är bevakningens kandidat eller på dess nivå är pengarna ändå framme. Bytesplanen och
-     * Beslut räknar fortfarande med BYT-3:s regel som den är. Tom utan mål.
+     * Likviden på väg för flytten: [SwitchPlanCalc.pendingProceeds] med BYT-3 först och sedan ett andra
+     * pass där köp i [target]s fonder som ingen bevakning tagit förbrukar det som återstår (äldsta
+     * bevakning först, varje köp högst en gång) – köper man en målfond som inte är bevakningens kandidat
+     * eller på dess nivå är pengarna ändå framme. Datan skiljer inte likvid från nya pengar: ett
+     * månadssparande i en målfond efter säljdagen förbrukar alltså också likviden. Hellre det än att
+     * samma pengar står både som flyttade och på väg. En rest under [MIN_ON_THE_WAY_KR] räknas som
+     * förbrukad. Bytesplanen och Beslut räknar fortfarande med BYT-3:s regel som den är. Tom utan mål.
      */
     fun pendingFor(
         target: TargetPortfolio?,
@@ -108,6 +114,6 @@ object MoveProgressCalc {
             today,
             ttlDays,
             alsoConsumingFundIds = target.weights.mapTo(mutableSetOf()) { it.fundId }
-        )
+        ).filter { it.remainingKr >= MIN_ON_THE_WAY_KR }
     }
 }
