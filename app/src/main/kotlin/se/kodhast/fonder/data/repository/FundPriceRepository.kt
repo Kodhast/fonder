@@ -146,7 +146,7 @@ interface FundPriceRepository {
      * Alla fondbolag + **hela plattformens** fondkatalog (en hämtning) för fondsök-UI.
      * **Null vid fel** — samma princip som [fetchFundsForCompany]. Skillnaden mot en tom
      * katalog är avgörande för anropare som tolkar frånvaro som ett svar: en tom katalog vid
-     * nätverksfel fick `FundMetadataRepository.resolveHandelsbankenAvailability` att slå fast
+     * nätverksfel fick `FundMetadataRepository.resolveAvailability` att slå fast
      * "fonden går inte att köpa" och cacha den missen i 30 dygn.
      */
     suspend fun fetchFundCatalog(): FundCatalog?

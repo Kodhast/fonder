@@ -27,8 +27,10 @@ import org.junit.runner.RunWith
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.data.room.AppDatabase
+import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.FundExposureEntity
+import se.kodhast.fonder.data.room.entities.FundMetadataEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
 import se.kodhast.fonder.data.room.entities.SuggestionCandidateEntity
 import se.kodhast.fonder.data.room.entities.SuggestionDismissalEntity
@@ -52,6 +54,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.TimeHorizon
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 /**
@@ -90,6 +93,7 @@ class BackupRoundTripTest {
             db.suggestionRecordDao(),
             db.switchWatchDao(),
             db.suggestionDismissalDao(),
+            TradingPlatformSwitch(preferences, db.fundMetadataDao()),
             preferences
         )
         transactions = RoomTransactionRepository(
@@ -246,6 +250,8 @@ class BackupRoundTripTest {
         preferences.setNotificationsEnabled(true)
         // Valet Sök hos i Fondsök (issue #327) — ett val, och ett fondbolag i stället för förvalet Avanza.
         preferences.setFundSearchChoice(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID))
+        // Banken användaren handlar hos (SET-13, issue #308) — ett val, och Avanza i stället för förvalet.
+        preferences.setTradingPlatform(TradingPlatform.AVANZA)
     }
 
     @Test
@@ -264,6 +270,7 @@ class BackupRoundTripTest {
         // som bevisas sätta tillbaka valet och inte bara ett värde som aldrig ändrades.
         preferences.setNotificationsEnabled(false)
         preferences.setFundSearchChoice(FundSearchChoice.AllCompanies)
+        preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
 
         val summary = backup.restore(json).getOrThrow()
 
@@ -376,6 +383,7 @@ class BackupRoundTripTest {
         assertEquals(60L, preferences.switchWatchTtlDays.first())
         assertTrue(preferences.notificationsEnabled.first())
         assertEquals(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID), preferences.fundSearchChoice.first())
+        assertEquals(TradingPlatform.AVANZA, preferences.tradingPlatform.first())
         val target = preferences.targetPortfolio.first()
         assertEquals(TARGET, target)
         assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })
@@ -492,6 +500,78 @@ class BackupRoundTripTest {
         assertNull(preferences.fundSearchChoiceSetting.first())
         assertEquals(FundSearchChoice.Avanza, preferences.fundSearchChoice.first())
     }
+
+    @Test
+    fun en_fil_utan_bankval_ger_handelsbanken() = runTest {
+        // En fil från före issue #308 saknar valet: samma formatversion, och återställningen ersätter
+        // (SET-6) — förvalet Handelsbanken gäller.
+        seed()
+        val utanVal = backup.export().getOrThrow().replace(Regex(",\\s*\"tradingPlatform\": \"[^\"]*\""), "")
+        assertFalse(utanVal.contains("tradingPlatform"))
+
+        backup.restore(utanVal).getOrThrow()
+
+        assertNull(preferences.tradingPlatformSetting.first())
+        assertEquals(TradingPlatform.HANDELSBANKEN, preferences.tradingPlatform.first())
+    }
+
+    @Test
+    fun en_aterstallning_som_byter_bank_gor_sparade_jamforelser_inaktuella() = runTest {
+        // SET-13: jämförelserna i cachen prövades mot den här telefonens bank. Byter återställningen bank görs de
+        // om; köpbarheten hos Handelsbanken behåller sin betydelse. Samma bank: cachen rörs inte.
+        seed()
+        val json = backup.export().getOrThrow()
+        db.fundMetadataDao().upsert(comparedMetadata())
+
+        backup.restore(json).getOrThrow()
+        assertEquals("samma bank (Avanza) – jämförelsen står kvar", 20_789L, db.fundMetadataDao().getByIsin("SE0000582033")?.comparisonResolvedAtEpochDay)
+
+        preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
+        backup.restore(json).getOrThrow()
+
+        val row = checkNotNull(db.fundMetadataDao().getByIsin("SE0000582033"))
+        assertNull(row.comparisonResolvedAtEpochDay)
+        assertNull(row.cheapestAlternativeIsin)
+        assertEquals("[]", row.shownAlternativeIsinsJson)
+        assertEquals(true, row.availableAtHandelsbanken)
+    }
+
+    @Test
+    fun ett_fel_nar_jamforelserna_tomms_faller_inte_aterstallningen() = runTest {
+        // Jämförelserna är härledd cache: går tömningen fel ska återställningen ändå lyckas och stegen efter köras.
+        seed()
+        val json = backup.export().getOrThrow()
+        val failingDao = object : FundMetadataDao by db.fundMetadataDao() {
+            override suspend fun clearComparisons() = throw IllegalStateException("syntetiskt fel")
+        }
+        val withFailingCache = LocalBackupRepository(
+            db,
+            db.fundDao(),
+            db.transactionDao(),
+            db.suggestionRecordDao(),
+            db.switchWatchDao(),
+            db.suggestionDismissalDao(),
+            TradingPlatformSwitch(preferences, failingDao),
+            preferences
+        )
+        preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
+        preferences.setSwitchPlanEmptiedAt(1_000L)
+
+        assertTrue(withFailingCache.restore(json).isSuccess)
+
+        assertEquals(TradingPlatform.AVANZA, preferences.tradingPlatform.first())
+        assertNull(preferences.switchPlanEmptiedAtEpochMillis.first())
+    }
+
+    /** En cachad fond med en sparad jämförelse och prövad köpbarhet hos Handelsbanken. */
+    private fun comparedMetadata() = FundMetadataEntity(
+        isin = "SE0000582033", name = "Fond A", orderbookId = "1", totalFee = 0.8, managementFee = 0.8,
+        category = null, fundType = null, companyName = null, risk = 4, indexFund = false,
+        startDateEpochDay = null, minimumBuy = null, tagsJson = "[]",
+        availableAtHandelsbanken = true, availabilityResolvedAtEpochDay = 20_789, fetchedAtEpochDay = 20_789,
+        cheapestAlternativeIsin = "SE0000709123", cheapestAlternativeFee = 0.2,
+        shownAlternativeIsinsJson = "[\"SE0000709123\"]", comparisonResolvedAtEpochDay = 20_789
+    )
 
     @Test
     fun notisloggen_ingar_inte_i_filen_och_rors_inte_av_en_aterstallning() = runTest {

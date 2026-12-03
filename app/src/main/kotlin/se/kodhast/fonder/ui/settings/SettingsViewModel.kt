@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.common.suspendRunCatching
@@ -29,12 +31,14 @@ import se.kodhast.fonder.data.repository.DriveResult
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.RestoreSummary
+import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.worker.FundPriceRefreshScheduler
 import se.kodhast.ui.common.UiError
@@ -72,6 +76,8 @@ data class SettingsUiState(
     val accountType: AccountType? = null,
     /** Bevakningstiden för pågående byten (SET-8, issue #244). */
     val switchWatchTtlDays: Long = SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS,
+    /** Banken användaren handlar hos (SET-13, issue #308) — köpbarheten för bytesförslagen prövas mot den. */
+    val tradingPlatform: TradingPlatform = TradingPlatform.DEFAULT,
     /** Sant medan en export eller återställning pågår — knapparna släcks, se [SettingsViewModel.export] (SET-6, issue #82). */
     val backupInProgress: Boolean = false,
     val backupMessage: BackupMessage? = null,
@@ -131,6 +137,9 @@ sealed interface SettingsEvent {
     /** Användaren valde bevakningstid för pågående byten (SET-8). */
     data class SetSwitchWatchTtl(val days: Long) : SettingsEvent
 
+    /** Banken användaren handlar hos (SET-13). */
+    data class SetTradingPlatform(val platform: TradingPlatform) : SettingsEvent
+
     /** Tömmer hela databasen (SET-1). */
     data object ClearDatabase : SettingsEvent
 
@@ -174,7 +183,8 @@ class SettingsViewModel @Inject constructor(
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
     private val driveBackupRepository: DriveBackupRepository,
-    private val backupStatusRepository: BackupStatusRepository
+    private val backupStatusRepository: BackupStatusRepository,
+    private val tradingPlatformSwitch: TradingPlatformSwitch
 ) : ViewModel() {
 
     private val databaseCleared = MutableStateFlow(false)
@@ -227,8 +237,8 @@ class SettingsViewModel @Inject constructor(
                 lastBackup = backup.lastBackup,
                 driveBackupNeedsAuth = backup.driveNeedsAuth
             )
-        }.combine(preferences.switchWatchTtlDays) { state, ttlDays ->
-            state.copy(switchWatchTtlDays = ttlDays)
+        }.combine(combine(preferences.switchWatchTtlDays, preferences.tradingPlatform, ::Pair)) { state, (ttlDays, platform) ->
+            state.copy(switchWatchTtlDays = ttlDays, tradingPlatform = platform)
         }.combine(benchmarkState) { state, benchmark ->
             state.copy(
                 chosenBenchmarkName = benchmark.chosenName,
@@ -252,6 +262,7 @@ class SettingsViewModel @Inject constructor(
             SettingsEvent.ClearBenchmark -> clearBenchmark()
             is SettingsEvent.SetAccountType -> setAccountType(event.type)
             is SettingsEvent.SetSwitchWatchTtl -> setSwitchWatchTtl(event.days)
+            is SettingsEvent.SetTradingPlatform -> setTradingPlatform(event.platform)
             SettingsEvent.ClearDatabase -> clearDatabase()
             SettingsEvent.ClearedMessageDismissed -> onClearedMessageDismissed()
             is SettingsEvent.Export -> export(event.write)
@@ -367,6 +378,24 @@ class SettingsViewModel @Inject constructor(
             if (previous == days) return@launch
             preferences.setSwitchWatchTtlDays(days)
             fundPriceRefreshScheduler.triggerSwitchPlanScan()
+        }
+    }
+
+    /**
+     * Sparar banken (SET-13, issue #308) och, vid ett faktiskt byte, gör sparade jämförelser mot billigare
+     * alternativ inaktuella — de prövades mot den gamla bankens utbud — och begär en omräkning av bytesplanen
+     * (HEM-8), vars kandidater också prövas mot banken. Samma bank igen kostar ingenting, men valet sparas
+     * ändå: ett uttryckligt val av förvalet ska stå kvar om förvalet en dag ändras.
+     *
+     * Bankvalet och tömningen görs under [TradingPlatformSwitch]s lås, så att ingen jämförelse mot den gamla
+     * banken hinner sparas efter tömningen. Stegen körs [NonCancellable]: lämnar användaren skärmen mitt i får
+     * banken inte stå sparad utan att bytesplanen räknas om.
+     */
+    private fun setTradingPlatform(platform: TradingPlatform) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                if (tradingPlatformSwitch.switchTo(platform)) fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            }
         }
     }
 

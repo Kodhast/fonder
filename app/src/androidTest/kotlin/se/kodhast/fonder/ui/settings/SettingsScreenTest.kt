@@ -19,6 +19,7 @@ import se.kodhast.fonder.data.repository.RestoreSummary
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.ui.theme.FonderTheme
 
 /**
@@ -118,6 +119,24 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("ISK/KF").performScrollTo().performClick()
 
         assertEquals(AccountType.ISK_KF, selected)
+    }
+
+    // --- Handlar hos (SET-13, issue #308) ---
+
+    @Test
+    fun bankvalet_visar_bada_bankerna_och_anropar_onTradingPlatformSelect() {
+        var selected: TradingPlatform? = null
+        composeRule.setContent {
+            FonderTheme {
+                SettingsContent(state = SettingsUiState(), onTradingPlatformSelect = { selected = it })
+            }
+        }
+
+        composeRule.onNodeWithText("Handlar hos").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Handelsbanken").assertExists()
+        composeRule.onNodeWithText("Avanza").performScrollTo().performClick()
+
+        assertEquals(TradingPlatform.AVANZA, selected)
     }
 
     @Test

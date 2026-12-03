@@ -6,6 +6,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import se.kodhast.fonder.domain.model.AccountType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.testing.captureLightAndDark
 
 /**
@@ -18,7 +19,12 @@ class SettingsScreenshotTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val state = SettingsUiState(accountType = AccountType.ISK_KF, chosenBenchmarkName = "Global Indexfond A")
+    /** Påhittad data; Avanza vald i raden Handlar hos (SET-13) så att valet syns. */
+    private val state = SettingsUiState(
+        accountType = AccountType.ISK_KF,
+        tradingPlatform = TradingPlatform.AVANZA,
+        chosenBenchmarkName = "Global Indexfond A"
+    )
 
     @Test
     fun `skärmdump av korten överst`() = composeRule.captureLightAndDark("SettingsScreen_top", animated = true) {

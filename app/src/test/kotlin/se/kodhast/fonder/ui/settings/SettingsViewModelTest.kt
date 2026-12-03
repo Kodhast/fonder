@@ -43,11 +43,13 @@ import se.kodhast.fonder.data.repository.DriveBackupRepository
 import se.kodhast.fonder.data.repository.DriveResult
 import se.kodhast.fonder.data.repository.FakeBackupRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
+import se.kodhast.fonder.data.repository.FakeFundMetadataDao
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.RestoreSummary
+import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupTarget
@@ -59,6 +61,7 @@ import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DriveBackupFile
@@ -114,6 +117,9 @@ class SettingsViewModelTest {
 
     private val fakeFundMetadataRepo = FakeFundMetadataRepository()
 
+    /** Metadatacachen bankbytet tömmer (SET-13) — räknar tömningarna. */
+    private val fakeFundMetadataDao = FakeFundMetadataDao()
+
     /** Drive-transporten som testet styr (SET-7). Fake, inte mock — samma princip som övriga datalager. */
     private var driveUploadResult: DriveResult<String> = DriveResult.Success("file-id")
     private var driveDownloadResult: DriveResult<String> = DriveResult.Success("{}")
@@ -131,7 +137,7 @@ class SettingsViewModelTest {
     /** Uppsamlade auktoriseringsintent — UI:t startar dem, testet räknar dem. */
     private val authorizationRequests = mutableListOf<PendingIntent>()
 
-    private fun viewModel(preferences: PreferencesRepository = PreferencesRepository(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeDriveRepo, BackupStatusRepository(fakeBackupRepo, preferences))
+    private fun viewModel(preferences: PreferencesRepository = PreferencesRepository(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeDriveRepo, BackupStatusRepository(fakeBackupRepo, preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
 
     @Test
     fun `clearDatabase anropar repository och satter databaseCleared i uiState`() = runTest(dispatcher) {
@@ -395,6 +401,44 @@ class SettingsViewModelTest {
 
         assertEquals(0, fakeScheduler.switchPlanScans)
         assertNull(preferencesRepository.switchWatchTtlDaysSetting.first())
+    }
+
+    // --- Handlar hos (SET-13, issue #308) ---
+
+    @Test
+    fun `vald bank sparas visas och gor jamforelserna inaktuella med en omrakning`() = runTest(dispatcher) {
+        val preferencesRepository = PreferencesRepository(dataStore)
+        val vm = viewModel(preferencesRepository)
+
+        vm.uiState.test {
+            assertEquals(TradingPlatform.HANDELSBANKEN, awaitItem().tradingPlatform)
+            vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.AVANZA))
+            advanceUntilIdle()
+            assertEquals(TradingPlatform.AVANZA, expectMostRecentItem().tradingPlatform)
+        }
+        assertEquals(TradingPlatform.AVANZA, preferencesRepository.tradingPlatform.first())
+        // Jämförelserna prövades mot Handelsbankens utbud: de görs om, och bytesplanen räknas om.
+        assertEquals(1, fakeFundMetadataDao.clearComparisonsCount)
+        assertEquals(1, fakeScheduler.switchPlanScans)
+
+        vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.HANDELSBANKEN))
+        advanceUntilIdle()
+        assertEquals(2, fakeFundMetadataDao.clearComparisonsCount)
+        assertEquals(2, fakeScheduler.switchPlanScans)
+    }
+
+    @Test
+    fun `samma bank igen kostar ingen skanning men valet sparas`() = runTest(dispatcher) {
+        val preferencesRepository = PreferencesRepository(dataStore)
+        val vm = viewModel(preferencesRepository)
+
+        vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.HANDELSBANKEN))
+        advanceUntilIdle()
+
+        assertEquals(0, fakeFundMetadataDao.clearComparisonsCount)
+        assertEquals(0, fakeScheduler.switchPlanScans)
+        // Ett uttryckligt val av förvalet står kvar om förvalet en dag ändras.
+        assertEquals(TradingPlatform.HANDELSBANKEN.name, preferencesRepository.tradingPlatformSetting.first())
     }
 
     // --- Notiser om väntande beslut (issue #311) ---
@@ -820,7 +864,8 @@ class SettingsViewModelTest {
             fakeFundPriceRepo,
             fakeFundMetadataRepo,
             countingDrive,
-            BackupStatusRepository(fakeBackupRepo, preferences)
+            BackupStatusRepository(fakeBackupRepo, preferences),
+            TradingPlatformSwitch(preferences, fakeFundMetadataDao)
         )
 
         vm.uiState.test {

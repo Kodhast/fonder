@@ -358,7 +358,7 @@ class HandelsbankenFundPriceRepositoryTest {
     @Test
     fun `fetchFundCatalog vid natverksfel ger null utan att krascha`() = runTest {
         // Null, inte en tom katalog: anropare som tolkar frånvaro som ett svar (t.ex.
-        // FundMetadataRepository.resolveHandelsbankenAvailability) måste kunna skilja
+        // FundMetadataRepository.resolveAvailability) måste kunna skilja
         // "hämtningen misslyckades" från "källan känner inte till någon sådan fond".
         val failingClient = FondlistaHtmlSource { _, _, _, _ -> throw IOException("nätverksfel") }
         val repo = repository(client = failingClient)

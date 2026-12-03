@@ -14,10 +14,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
+import se.kodhast.fonder.domain.model.TradingPlatform
+import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.ui.theme.FonderTheme
 import se.kodhast.ui.common.DetailUiState
 
-/** Pågående bytes lägen som inte kräver en emulator — "finns inte" och läsfelet (NFR-6). */
+/** Pågående bytes lägen som inte kräver en emulator — "finns inte", läsfelet (NFR-6) och tomlägets bank (SET-13). */
 @RunWith(RobolectricTestRunner::class)
 class SwitchWatchContentTest {
 
@@ -77,6 +79,46 @@ class SwitchWatchContentTest {
         state = SwitchWatchUiState(watch = DetailUiState.Error(AppErrors.map(DataError.Database)))
         composeRule.onNodeWithText("Kunde inte hämta uppgifterna").assertIsDisplayed()
         composeRule.onNodeWithText("Bevakningen finns inte").assertDoesNotExist()
+    }
+
+    // --- Tomläget säger banken (SET-13, issue #308) ---
+
+    private fun emptyWatch(platform: TradingPlatform, indexOnly: Boolean = false) = SwitchWatchUiState(
+        watch = DetailUiState.Content(
+            SwitchWatchDetail(
+                sellFundName = "Global Aktiefond A",
+                soldAtEpochDay = 20_400,
+                proceedsKr = 25_000.0,
+                daysWaiting = 3,
+                targetLevel = 4,
+                sellLevel = 4,
+                indexOnly = indexOnly,
+                emptyReason = SwitchWatchEmptyReason.NONE_AVAILABLE,
+                tradingPlatform = platform
+            )
+        )
+    )
+
+    @Test
+    fun `inga kopbara pa nivan namner banken anvandaren handlar hos`() {
+        var state by mutableStateOf(emptyWatch(TradingPlatform.HANDELSBANKEN))
+        composeRule.setContent { FonderTheme { SwitchWatchContent(state = state) } }
+        composeRule.onNodeWithText("gick att köpa hos Handelsbanken.", substring = true).assertExists()
+
+        state = emptyWatch(TradingPlatform.AVANZA)
+        composeRule.onNodeWithText("gick att köpa hos Avanza.", substring = true).assertExists()
+        composeRule.onNodeWithText("Handelsbanken", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `inga kopbara indexfonder namner banken anvandaren handlar hos`() {
+        composeRule.setContent { FonderTheme { SwitchWatchContent(state = emptyWatch(TradingPlatform.AVANZA, indexOnly = true)) } }
+        composeRule.onNodeWithText("Ingen av de bästa indexfonderna på risknivå 4 gick att köpa hos Avanza.", substring = true).assertExists()
+    }
+
+    @Test
+    fun `skärmdump av tomläget hos Avanza`() = composeRule.captureLightAndDark("SwitchWatch_emptyAvanza") {
+        SwitchWatchContent(state = emptyWatch(TradingPlatform.AVANZA))
     }
 
     private companion object {

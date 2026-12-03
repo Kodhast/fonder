@@ -96,6 +96,34 @@ class FundMetadataDaoTest {
     // --- Persisterad jämförelse (HEM-6, issue #61) ---
 
     @Test
+    fun `clearComparisons gor alla jamforelser till aldrig sokta och ror inget annat`() = runTest {
+        // SET-13 (issue #308): ett byte av bank gör jämförelserna inaktuella; köpbarheten hos Handelsbanken och
+        // metadatan står kvar.
+        dao.upsert(
+            entity("SE1", availableAtHandelsbanken = true).copy(
+                cheapestAlternativeIsin = "SE2",
+                cheapestAlternativeFee = 0.1,
+                shownAlternativeIsinsJson = """["SE2","SE3"]""",
+                comparisonResolvedAtEpochDay = 20_100,
+                developmentOneYear = 0.08
+            )
+        )
+        dao.upsert(entity("SE2"))
+
+        dao.clearComparisons()
+
+        val row = dao.getByIsin("SE1")!!
+        assertNull(row.cheapestAlternativeIsin)
+        assertNull(row.cheapestAlternativeFee)
+        assertEquals("[]", row.shownAlternativeIsinsJson)
+        assertNull(row.comparisonResolvedAtEpochDay)
+        assertEquals(true, row.availableAtHandelsbanken)
+        assertEquals(0.08, row.developmentOneYear ?: -1.0, 1e-9)
+        assertEquals(0.21, row.totalFee ?: -1.0, 1e-9)
+        assertEquals(2, dao.getAll().size)
+    }
+
+    @Test
     fun `jamforelsefalten ar null som standard - aldrig sokt`() = runTest {
         dao.upsert(entity("SE1"))
 

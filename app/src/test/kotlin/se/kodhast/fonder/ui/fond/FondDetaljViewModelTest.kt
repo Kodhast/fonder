@@ -57,6 +57,7 @@ import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DismissedPlanSource
@@ -754,6 +755,29 @@ class FondDetaljViewModelTest {
             var state = awaitItemSkipping { it.loading }
             while (state.feeComparison == null || state.feeComparison is FeeComparisonUiState.Loading) state = awaitItem()
             assertEquals(FeeComparisonUiState.Unavailable, state.feeComparison)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `feeComparison raknas om nar banken byts och visar banken resultatet galler (SET-13)`() = runTest(dispatcher) {
+        setUpHolding()
+        suggestCheaperAlternativesReturn = listOf(cheaperAlternative("SE0000581434", "Fond B"))
+
+        val vm = viewModel()
+        vm.uiState.test {
+            var state = awaitItemSkipping { it.loading }
+            while (state.feeComparison !is FeeComparisonUiState.Found) state = awaitItem()
+            assertEquals(TradingPlatform.HANDELSBANKEN, state.tradingPlatform)
+
+            suggestCheaperAlternativesReturn = emptyList()
+            preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+            while (state.feeComparison != FeeComparisonUiState.NoCheaperAlternative) {
+                state = awaitItem()
+                // Den gamla bankens resultat visas aldrig med den nya bankens namn.
+                if (state.tradingPlatform == TradingPlatform.AVANZA) assertFalse(state.feeComparison is FeeComparisonUiState.Found)
+            }
+            assertEquals(TradingPlatform.AVANZA, state.tradingPlatform)
             cancelAndIgnoreRemainingEvents()
         }
     }

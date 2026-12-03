@@ -34,7 +34,8 @@ import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
  *   återställning, men är ett sökläge och inget innehav: att byta sökkälla ska inte ge en påminnelse om ny
  *   kopia. [LocalBackupRepository.observeChanges] signalerar därför inte heller på det.
  *
- * Avståendena (HEM-14) är användarens val och räknas oförändrade.
+ * Avståendena (HEM-14) är användarens val och räknas oförändrade, liksom banken (`tradingPlatform`, SET-13):
+ * till skillnad från "Sök hos" styr den vilka råd appen ger.
  *
  * Listorna sorteras, eftersom Room inte lovar någon ordning utan `ORDER BY`.
  */

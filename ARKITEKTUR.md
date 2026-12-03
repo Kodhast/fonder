@@ -82,8 +82,9 @@ data/
 ├── imports/      HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
 │                 (PDF-avräkningsnotor, flera filer samtidigt, #8-uppföljning)
 ├── repository/   TransactionRepository (Room) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
-│                 FundMetadataRepository (fondmetadata + Handelsbanken-köpbarhet + persisterad
+│                 FundMetadataRepository (fondmetadata + köpbarhet hos vald bank, SET-13 + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
+│                 TradingPlatformSwitch (bankbytet och sparade jämförelser under ett lås, SET-13) ·
 │                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
@@ -97,7 +98,7 @@ di/               Hilt-moduler (AppModule, StorageModule – Room-filen och Data
 domain/
 ├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
 │                 FundExposure + ExposureKind (en fonds bolag, land eller bransch med vikten som andel, #307) ·
-│                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
+│                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · TradingPlatform (valet "Handlar hos", SET-13) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
 └── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) · ResultHeadline (Översiktens resultatrad, HEM-1) ·
                   FundAnalysisCalc (nyckeltal + säljsignaler per innehav, #16) ·
                   RealizedGainCalculator (delad anskaffningsmotor, genomsnittsmetoden, realiserat + kvarvarande resultat, #10, #192) ·
@@ -327,7 +328,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – senaste lyckade hämtning, även när källan inte gav några poster (TTL 7 dygn), nullbar = aldrig lyckats; `failedAttempts` (`NOT NULL DEFAULT 0`, misslyckade försök i rad) och `lastAttemptEpochDay` (senaste försöket), sedan 23→24 (#307) | nej, cache |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
-kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
+kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos", banken under "Handlar hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
 senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
 
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som
