@@ -9,8 +9,8 @@ import java.time.LocalDate
  * ([se.kodhast.fonder.data.repository.FundMetadataRepository.resolveAvailability], SET-13):
  * Handelsbankens utbud ändras över tid (en fond kan sluta säljas där, eller tillkomma) utan
  * att det syns i Avanzas fondmetadata, så ett gammalt "köpbar"/"inte köpbar"-svar riskerar att
- * bli fel på ett sätt ren avgiftsdata inte gör. Hos Avanza är köpbarheten att fonden finns i
- * Avanzas eget svar, och samma gräns avgör hur gammal den raden får vara.
+ * bli fel på ett sätt ren avgiftsdata inte gör. Hos Avanza används ingen TTL: köpbarheten är att
+ * Avanza gett fonden samma dag.
  *
  * [FEE_TTL_DAYS] gäller själva fondmetadatan (avgift, kategori). En fråga mot källan
  * ([se.kodhast.fonder.data.repository.FundMetadataRepository.query]) skriver alltid över

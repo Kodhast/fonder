@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.common.suspendRunCatching
@@ -382,14 +384,19 @@ class SettingsViewModel @Inject constructor(
      * alternativ inaktuella — de prövades mot den gamla bankens utbud — och begär en omräkning av bytesplanen
      * (HEM-8), vars kandidater också prövas mot banken. Samma bank igen kostar ingenting, men valet sparas
      * ändå: ett uttryckligt val av förvalet ska stå kvar om förvalet en dag ändras.
+     *
+     * Stegen körs [NonCancellable]: lämnar användaren skärmen mitt i får banken inte stå sparad medan
+     * jämförelserna mot den gamla banken ligger kvar.
      */
     private fun setTradingPlatform(platform: TradingPlatform) {
         viewModelScope.launch {
-            val previous = preferences.tradingPlatform.first()
-            preferences.setTradingPlatform(platform)
-            if (previous == platform) return@launch
-            fundMetadataRepository.clearComparisons()
-            fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            withContext(NonCancellable) {
+                val previous = preferences.tradingPlatform.first()
+                preferences.setTradingPlatform(platform)
+                if (previous == platform) return@withContext
+                fundMetadataRepository.clearComparisons()
+                fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            }
         }
     }
 

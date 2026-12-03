@@ -27,6 +27,7 @@ import org.junit.runner.RunWith
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.data.room.AppDatabase
+import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.FundExposureEntity
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
@@ -533,6 +534,33 @@ class BackupRoundTripTest {
         assertNull(row.cheapestAlternativeIsin)
         assertEquals("[]", row.shownAlternativeIsinsJson)
         assertEquals(true, row.availableAtHandelsbanken)
+    }
+
+    @Test
+    fun ett_fel_nar_jamforelserna_tomms_faller_inte_aterstallningen() = runTest {
+        // Jämförelserna är härledd cache: går tömningen fel ska återställningen ändå lyckas och stegen efter köras.
+        seed()
+        val json = backup.export().getOrThrow()
+        val failingDao = object : FundMetadataDao by db.fundMetadataDao() {
+            override suspend fun clearComparisons() = throw IllegalStateException("syntetiskt fel")
+        }
+        val withFailingCache = LocalBackupRepository(
+            db,
+            db.fundDao(),
+            db.transactionDao(),
+            db.suggestionRecordDao(),
+            db.switchWatchDao(),
+            db.suggestionDismissalDao(),
+            failingDao,
+            preferences
+        )
+        preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
+        preferences.setSwitchPlanEmptiedAt(1_000L)
+
+        assertTrue(withFailingCache.restore(json).isSuccess)
+
+        assertEquals(TradingPlatform.AVANZA, preferences.tradingPlatform.first())
+        assertNull(preferences.switchPlanEmptiedAtEpochMillis.first())
     }
 
     /** En cachad fond med en sparad jämförelse och prövad köpbarhet hos Handelsbanken. */

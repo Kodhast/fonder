@@ -156,8 +156,9 @@ data class SwitchWatchDetail(
     /** Varför listan är tom, bara när den är det och bevakningen är öppen — se [SwitchWatchEmptyReason]. */
     val emptyReason: SwitchWatchEmptyReason? = null,
     /**
-     * Banken användaren handlar hos (SET-13, issue #308) — tomlägets "gick att köpa hos …". Ett byte av bank
-     * lämnar bevakningens sparade alternativ orörda; nya förslag hämtas mot den nya banken.
+     * Banken den senaste sökningen efter förslag prövade köpbarheten mot (SET-13, issue #308) — tomlägets "gick att
+     * köpa hos …" hör till [emptyReason], inte till den aktuella inställningen. Ett byte av bank lämnar bevakningens
+     * sparade alternativ orörda; nya förslag hämtas mot den nya banken.
      */
     val tradingPlatform: TradingPlatform = TradingPlatform.DEFAULT
 ) {
@@ -264,6 +265,9 @@ class SwitchWatchViewModel @AssistedInject constructor(
     private val sellSeries = MutableStateFlow<List<Pair<Long, Double>>>(emptyList())
     private val fillingCandidates = MutableStateFlow(false)
     private val emptyReason = MutableStateFlow<SwitchWatchEmptyReason?>(null)
+
+    /** Se [SwitchWatchDetail.tradingPlatform] — sätts när sökningen görs, tillsammans med [emptyReason]. */
+    private val searchedPlatform = MutableStateFlow(TradingPlatform.DEFAULT)
     private val message = MutableStateFlow<SwitchWatchMessage?>(null)
     private val profileSuggestion = MutableStateFlow<SwitchPlanCalc.LevelGap?>(null)
 
@@ -302,7 +306,7 @@ class SwitchWatchViewModel @AssistedInject constructor(
     private val retrySignal = RetrySignal()
 
     val uiState: StateFlow<SwitchWatchUiState> = combine(
-        combine(watch, preferencesRepository.switchWatchTtlDays, preferencesRepository.tradingPlatform, ::Triple),
+        combine(watch, preferencesRepository.switchWatchTtlDays, searchedPlatform, ::Triple),
         metadata,
         histories,
         sellSeries,
@@ -507,6 +511,8 @@ class SwitchWatchViewModel @AssistedInject constructor(
             }
             val owned = transactionRepository.observeFunds().first().mapNotNull { it.isin }.toSet()
             val watched = watch.candidates.map { it.isin }
+            // Samma läsning som sökningen gör: tomlägets bank är den köpbarheten prövades mot.
+            searchedPlatform.value = preferencesRepository.tradingPlatform.first()
             val search = fundMetadataRepository.searchSwitchCandidates(level, owned + watch.sellIsin + watched, watch.indexOnly)
             val candidates = search.candidates
                 .take(missing)

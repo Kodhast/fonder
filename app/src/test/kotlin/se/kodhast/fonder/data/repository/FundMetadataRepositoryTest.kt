@@ -1274,11 +1274,11 @@ class FundMetadataRepositoryTest {
     }
 
     @Test
-    fun `Avanza - en rad som inte hamtats nyligen eller saknas ar okand, inte kopbar`() = runTest {
+    fun `Avanza - en rad som inte hamtats i dag eller saknas ar okand, inte kopbar`() = runTest {
         preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
         val today = LocalDate.now().toEpochDay()
-        dao.stored["SE_FARSK"] = cachedEntity("SE_FARSK", "Färsk", fetchedAtEpochDay = today - FundMetadataFreshness.AVAILABILITY_TTL_DAYS)
-        dao.stored["SE_GAMMAL"] = cachedEntity("SE_GAMMAL", "Gammal", fetchedAtEpochDay = today - FundMetadataFreshness.AVAILABILITY_TTL_DAYS - 1)
+        dao.stored["SE_FARSK"] = cachedEntity("SE_FARSK", "Färsk", fetchedAtEpochDay = today)
+        dao.stored["SE_GAMMAL"] = cachedEntity("SE_GAMMAL", "Gammal", fetchedAtEpochDay = today - 1)
         val fundPriceRepo = FakeFundPriceRepository()
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
@@ -1291,7 +1291,8 @@ class FundMetadataRepositoryTest {
     @Test
     fun `Avanza - kandidater ur en gammal cache nar kallan inte svarar sager att kontrollen misslyckades`() = runTest {
         preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
-        dao.stored["SE_CAND"] = cachedEntity("SE_CAND", "Kandidatfond", fetchedAtEpochDay = LocalDate.now().toEpochDay() - 60)
+        // Hämtad i går: källan svarar inte i dag, så cachen kan inte säga att Avanza fortfarande säljer fonden.
+        dao.stored["SE_CAND"] = cachedEntity("SE_CAND", "Kandidatfond", fetchedAtEpochDay = LocalDate.now().toEpochDay() - 1)
             .copy(risk = 3, developmentOneYear = 0.12)
 
         val search = repo(FailingAvanzaSource()).searchSwitchCandidates(level = 3, excludeIsins = emptySet())
@@ -1312,6 +1313,52 @@ class FundMetadataRepositoryTest {
         assertEquals(true, repo(source, fundPriceRepo).resolveAvailability(etfIsin))
         assertEquals(0, source.instrumentSearchCount + source.etfDetailsCount + source.fetchFundListCallCount)
         assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
+    }
+
+    /** [source] som byter bank till [platform] när fondlistan frågats [afterCalls] gånger — ett byte mitt i en körning. */
+    private fun switchingBankAfter(source: AvanzaSource, afterCalls: Int, platform: TradingPlatform): AvanzaSource {
+        var calls = 0
+        return object : AvanzaSource by source {
+            override suspend fun fetchFundList(requestBody: String): String = source.fetchFundList(requestBody).also {
+                if (++calls == afterCalls) preferencesRepository.setTradingPlatform(platform)
+            }
+        }
+    }
+
+    @Test
+    fun `en jamforelse dar banken bytts medan den pagick sparas inte`() = runTest {
+        // Handelsbanken när jämförelsen börjar; Avanza väljs medan kandidaterna hämtas. Resultatet prövades mot
+        // Handelsbanken och gäller fel utbud — det sparas inte, så den tömda jämförelsen görs om.
+        val heldTags = listOf("Aktiefond" to "TYPE", "Sverige" to "COMMON_REGION", "Index" to "INDEX")
+        val source = FakeAvanzaSource()
+        source.enqueue(
+            fullListJson(1, listOf(fundView("SE_HELD", "Sverigefond Index A", totalFee = 0.73, indexFund = true, tags = heldTags))),
+            fullListJson(1, listOf(fundView("SE_CAND", "Länsförsäkringar Sverige Index", totalFee = 0.21, indexFund = true, tags = heldTags)))
+        )
+        val fundPriceRepo = FakeFundPriceRepository(catalog = catalogOf(LF_SVERIGE_INDEX_X1), isinByFundId = mapOf("X1" to "SE_CAND"))
+
+        val result = repo(switchingBankAfter(source, afterCalls = 2, TradingPlatform.AVANZA), fundPriceRepo)
+            .suggestCheaperAlternatives("SE_HELD", holdingValue = 300_000.0)
+
+        // Hela jämförelsen prövades mot banken den började med (fondlista-katalogen).
+        assertEquals(listOf("SE_CAND"), result?.map { it.candidate.isin })
+        assertEquals(1, fundPriceRepo.fetchFundCatalogCallCount)
+        val stored = dao.stored.getValue("SE_HELD")
+        assertNull(stored.comparisonResolvedAtEpochDay)
+        assertNull(stored.cheapestAlternativeIsin)
+    }
+
+    @Test
+    fun `kandidatsokningen provar alla kandidater mot banken den borjade med`() = runTest {
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        val candidateView = fundView("SE_CAND", "Kandidatfond", totalFee = 0.3, indexFund = false, tags = emptyList(), risk = 3, developmentOneYear = 0.12)
+        val fundPriceRepo = FakeFundPriceRepository(catalog = UNRELATED_CATALOG)
+        val source = switchingBankAfter(FakeAvanzaSource(fullListJson(1, listOf(candidateView))), afterCalls = 1, TradingPlatform.HANDELSBANKEN)
+
+        val search = repo(source, fundPriceRepo).searchSwitchCandidates(level = 3, excludeIsins = emptySet())
+
+        assertEquals(listOf("SE_CAND"), search.candidates.map { it.metadata.isin })
+        assertEquals("ingen fråga mot fondlista – banken var Avanza när sökningen började", 0, fundPriceRepo.fetchFundCatalogCallCount)
     }
 
     @Test

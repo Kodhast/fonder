@@ -26,6 +26,7 @@ import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.ui.common.labelRes
 import se.kodhast.fonder.ui.components.PeriodRow
 import se.kodhast.fonder.ui.components.RISK_LEVELS
 import se.kodhast.fonder.ui.components.RiskBadge
@@ -33,7 +34,6 @@ import se.kodhast.fonder.ui.components.copyableFundName
 import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ComparisonChart
 import se.kodhast.fonder.ui.navigation.PickedFundEffect
-import se.kodhast.fonder.ui.settings.labelRes
 import se.kodhast.ui.common.DetailUiState
 import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.AppCard

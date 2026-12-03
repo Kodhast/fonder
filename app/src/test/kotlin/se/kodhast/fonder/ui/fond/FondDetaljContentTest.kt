@@ -379,16 +379,17 @@ class FondDetaljContentTest {
     }
 
     @Test
-    fun `avgiftsjämförelsen säger banken användaren handlar hos (SET-13)`() {
+    fun `avgiftsjämförelsen säger banken den räknades mot (SET-13)`() {
         var state by mutableStateOf(whyContent)
         composeRule.setContent { FonderTheme { FondDetaljContent(state = state) } }
         composeRule.onNodeWithText("Varför?").performClick()
         composeRule.onNodeWithText("verifierat köpbara hos Handelsbanken.", substring = true).assertExists()
         composeRule.onNodeWithText("Avanzas fondlista", substring = true).assertDoesNotExist()
 
-        // Hos Avanza: banken i texten och vad "köpbar" betyder där (en fond kan vara stängd för köp).
+        // Hos Avanza: banken i texten och vad "köpbar" betyder där (en fond kan vara stängd för köp) – inget "verifierat".
         state = whyContent.copy(tradingPlatform = TradingPlatform.AVANZA)
-        composeRule.onNodeWithText("verifierat köpbara hos Avanza.", substring = true).assertExists()
+        composeRule.onNodeWithText("köpbara hos Avanza.", substring = true).assertExists()
+        composeRule.onNodeWithText("verifierat köpbara", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Listan visar inte om en fond är stängd för köp", substring = true).assertExists()
     }
 

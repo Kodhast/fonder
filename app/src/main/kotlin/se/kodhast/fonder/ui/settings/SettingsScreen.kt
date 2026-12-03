@@ -43,6 +43,7 @@ import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.BackupReminderCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.ui.common.labelRes
 import se.kodhast.fonder.ui.navigation.PickedFundEffect
 import se.kodhast.fonder.ui.theme.Error
 import se.kodhast.fonder.worker.DecisionNotifier

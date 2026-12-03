@@ -409,7 +409,7 @@
     <string name="fee_comparison_title">Billigare alternativ</string>
     <!-- %1$s: banken användaren handlar hos (SET-13), t.ex. "Handelsbanken". -->
     <string name="format_fee_comparison_explain">Jämför totalavgift mellan fonder med samma fondtyp, region, inriktning och indexstatus, verifierat köpbara hos %1$s. Jämför inte innehav, historisk avkastning eller risk — bara avgiften för samma sorts exponering.</string>
-    <string name="fee_comparison_avanza_note">Köpbar betyder här att fonden finns i Avanzas fondlista. Listan visar inte om en fond är stängd för köp, så kontrollera hos Avanza innan du byter.</string>
+    <string name="fee_comparison_explain_avanza">Jämför totalavgift mellan fonder med samma fondtyp, region, inriktning och indexstatus, köpbara hos Avanza. Jämför inte innehav, historisk avkastning eller risk — bara avgiften för samma sorts exponering. Köpbar betyder här att fonden finns i Avanzas fondlista. Listan visar inte om en fond är stängd för köp, så kontrollera hos Avanza innan du byter.</string>
     <string name="fee_comparison_loading">Letar efter billigare alternativ …</string>
     <string name="fee_comparison_unavailable">Kunde inte jämföras — fonden saknar ISIN eller känd avgift.</string>
     <string name="fee_comparison_none_cheaper">Redan bland de billigaste i sin kategori.</string>

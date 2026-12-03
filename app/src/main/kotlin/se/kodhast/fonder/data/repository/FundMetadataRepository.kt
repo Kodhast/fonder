@@ -56,12 +56,11 @@ interface FundMetadataRepository {
      *   samma fond inte slås upp om vid varje anrop. En bevakad ETF ([InstrumentType.ETF], issue #304)
      *   prövas aldrig: den handlas på börsen, inte via fondlista-katalogen, och svaret är null (okänt)
      *   utan nätanrop.
-     * - **Avanza:** sant för en fond vars rad i cachen hämtats ur Avanza inom
-     *   [FundMetadataFreshness.AVAILABILITY_TTL_DAYS] — utan något nätanrop och utan fondlista.
-     *   Kandidaterna kommer ur Avanzas fondlista (`fund-guide/list`), som skriver raden med dagens datum,
-     *   så en kandidat ur ett färskt svar är alltid köpbar. Varje rad i cachen kommer från Avanza (fondlistan,
-     *   eller för en bevakad ETF Avanzas notering i kronor), så en färsk rad är en fond Avanza säljer. En
-     *   saknad eller äldre rad (kandidater ur cachen när källan inte svarar) är null: okänt, inte nej.
+     * - **Avanza:** sant för en fond vars rad i cachen hämtats ur Avanza **i dag** — utan något nätanrop och
+     *   utan fondlista. Kandidaterna kommer ur Avanzas fondlista (`fund-guide/list`), som skriver raden med
+     *   dagens datum, så en kandidat ur källans svar är alltid köpbar. Varje rad i cachen kommer från Avanza
+     *   (fondlistan, eller för en bevakad ETF Avanzas notering i kronor). En saknad rad, eller en från en
+     *   tidigare dag (kandidater ur cachen när källan inte svarar), är null: okänt, inte nej.
      *   Svaret cachas inte — det följer av källan, och `availableAtHandelsbanken` behåller sin betydelse.
      *   Fondlistan säger inte om en fond är stängd för köp; en sådan räknas ändå som köpbar.
      */
@@ -280,17 +279,23 @@ class AvanzaFundMetadataRepository @Inject constructor(
         )
     }
 
-    override suspend fun resolveAvailability(isin: String): Boolean? = when (preferencesRepository.tradingPlatform.first()) {
+    override suspend fun resolveAvailability(isin: String): Boolean? = resolveAvailability(isin, preferencesRepository.tradingPlatform.first())
+
+    /**
+     * Köpbarheten mot [platform] — jämförelsen och kandidatsökningen läser banken **en** gång och prövar varje
+     * kandidat mot samma bank, också om valet ändras medan de pågår.
+     */
+    private suspend fun resolveAvailability(isin: String, platform: TradingPlatform): Boolean? = when (platform) {
         TradingPlatform.HANDELSBANKEN -> resolveHandelsbankenAvailability(isin)
         TradingPlatform.AVANZA -> resolveAvanzaAvailability(isin)
     }
 
     override suspend fun clearComparisons() = dao.clearComparisons()
 
-    /** Avanza: en färsk rad ur Avanza är en fond Avanza säljer — se [resolveAvailability]. Inget nätanrop. */
+    /** Avanza: en rad som Avanza gett i dag är en fond Avanza säljer — se [resolveAvailability]. Inget nätanrop. */
     private suspend fun resolveAvanzaAvailability(isin: String): Boolean? {
         val cached = dao.getByIsin(isin) ?: return null
-        return true.takeUnless { FundMetadataFreshness.isStale(cached.fetchedAtEpochDay, LocalDate.now()) }
+        return true.takeIf { cached.fetchedAtEpochDay == LocalDate.now().toEpochDay() }
     }
 
     private suspend fun resolveHandelsbankenAvailability(isin: String): Boolean? {
@@ -352,6 +357,8 @@ class AvanzaFundMetadataRepository @Inject constructor(
     override suspend fun suggestCheaperAlternatives(isin: String, holdingValue: Double): List<FeeComparisonCalc.Alternative>? {
         // En ETF saknar källans avgift och taggar — jämförelsen kan aldrig göras (issue #304).
         if (isin in etfIsins()) return null
+        // Banken läses en gång: hela jämförelsen prövas mot samma utbud (SET-13).
+        val platform = preferencesRepository.tradingPlatform.first()
         val held = findByIsin(isin) ?: return null
         if (held.totalFee == null) return null
 
@@ -361,11 +368,13 @@ class AvanzaFundMetadataRepository @Inject constructor(
         val verified = mutableListOf<FeeComparisonCalc.Alternative>()
         for (alternative in ranked.take(MAX_VERIFICATION_ATTEMPTS)) {
             if (verified.size >= MAX_VERIFIED_ALTERNATIVES) break
-            if (resolveAvailability(alternative.candidate.isin) == true) {
+            if (resolveAvailability(alternative.candidate.isin, platform) == true) {
                 verified += alternative
             }
         }
-        persistComparisonResult(isin, verified)
+        // Bytte användaren bank medan jämförelsen pågick gäller den fel utbud: den sparas inte (SET-13), så den
+        // tömda jämförelsen görs om mot den nya banken.
+        if (preferencesRepository.tradingPlatform.first() == platform) persistComparisonResult(isin, verified)
         return verified
     }
 
@@ -498,6 +507,8 @@ class AvanzaFundMetadataRepository @Inject constructor(
      * Filtervokabulären skrivs bara av första sidan. Utan filtret hämtas en sida, som förut.
      */
     override suspend fun searchSwitchCandidates(level: Int, excludeIsins: Set<String>, indexOnly: Boolean): SwitchPlanCalc.CandidateSearch {
+        // Banken läses en gång: varje kandidat prövas mot samma utbud (SET-13).
+        val platform = preferencesRepository.tradingPlatform.first()
         val pool = mutableListOf<FundMetadata>()
         val seen = mutableSetOf<String>()
         var unsorted = false
@@ -545,7 +556,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
         var lookupFailed = false
         for (metadata in eligible.take(MAX_SWITCH_VERIFICATION_ATTEMPTS)) {
             if (verified.size >= MAX_SWITCH_CANDIDATES) break
-            when (resolveAvailability(metadata.isin)) {
+            when (resolveAvailability(metadata.isin, platform)) {
                 true -> verified += SwitchPlanCalc.Candidate(metadata, metadata.developmentOneYear!!)
 
                 // Null = okänt, inte "nej" (se resolveAvailability) — räknas

@@ -213,7 +213,11 @@ class LocalBackupRepository @Inject constructor(
             payload.tradingPlatform
                 ?.let { preferences.setTradingPlatform(TradingPlatform.decode(it)) }
                 ?: preferences.clearTradingPlatform()
-            if (TradingPlatform.decode(payload.tradingPlatform) != platformBefore) fundMetadataDao.clearComparisons()
+            // Jämförelserna är härledd cache: ett fel när de töms får inte göra en lyckad återställning till ett
+            // misslyckande eller hoppa över stegen efter. I värsta fall visas gamla jämförelser tills de räknas om.
+            if (TradingPlatform.decode(payload.tradingPlatform) != platformBefore) {
+                runCatching { fundMetadataDao.clearComparisons() }
+            }
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()

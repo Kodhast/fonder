@@ -1,4 +1,4 @@
-package se.kodhast.fonder.ui.settings
+package se.kodhast.fonder.ui.common
 
 import androidx.annotation.StringRes
 import se.kodhast.fonder.R
