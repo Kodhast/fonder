@@ -101,6 +101,8 @@ private class OrderbookIdMetadataDao(private val orderbookIds: Map<String, Strin
     override suspend fun upsertAll(rows: List<FundMetadataEntity>) = Unit
 
     override suspend fun deleteAll() = Unit
+
+    override suspend fun clearComparisons() = Unit
 }
 
 /** Källan: svar per orderbookId, null = nätverksfel. Varje anrop antecknas. */

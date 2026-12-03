@@ -1,6 +1,8 @@
 package se.kodhast.fonder.ui.malportfolj
 
 import app.cash.turbine.test
+import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +13,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -18,17 +21,32 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
+import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
+import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
+import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
+import se.kodhast.fonder.data.repository.SwitchWatchRepository
+import se.kodhast.fonder.domain.model.FundMetadata
+import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
+import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
+import se.kodhast.fonder.domain.usecase.PendingProceedsSource
+import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.ui.common.DetailUiState
 
-/** Målportfölj (SET-12, HEM-18): mål mot nuläge, tomt läge, borttagen fond, saknad kurs och innehav utanför målet. */
+/**
+ * Målportfölj (SET-12, HEM-18, HEM-19): mål mot nuläge, tomt läge, borttagen fond, saknad kurs och kortet
+ * Flytten – visas med något kvar att sälja eller på väg, försvinner när flytten är klar.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MalportfoljViewModelTest {
 
@@ -42,6 +60,7 @@ class MalportfoljViewModelTest {
         transactions = MutableStateFlow(TestTargetPortfolio.transactions(withOutside = true))
     )
     private val prices = FakeCachedPriceRepository(MutableStateFlow(TestTargetPortfolio.prices()))
+    private val switchWatches = FakeSwitchWatchRepository()
 
     @Before
     fun setUp() {
@@ -51,7 +70,20 @@ class MalportfoljViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = MalportfoljViewModel(testTargetPortfolioSource(preferences, transactions, prices))
+    private val errors = mutableListOf<Throwable>()
+
+    private fun viewModel(
+        metadata: FakeFundMetadataRepository = FakeFundMetadataRepository(),
+        watchRepository: SwitchWatchRepository = switchWatches
+    ) = MalportfoljViewModel(
+        testTargetPortfolioSource(preferences, transactions, prices),
+        PendingProceedsSource(
+            metadata,
+            PortfolioRiskSource(preferences, watchRepository, FakeSuggestionRecordRepository()),
+            today = { LocalDate.ofEpochDay(TODAY) },
+            onError = { errors += it }
+        )
+    )
 
     private fun MalportfoljUiState.content(): TargetPortfolioView? = (view as? DetailUiState.Content)?.value
 
@@ -60,6 +92,8 @@ class MalportfoljViewModelTest {
         viewModel().uiState.test {
             val view = awaitItemSkipping { it.content() == null }.content()!!
             assertFalse(view.hasTarget)
+            assertNull(view.move)
+            assertFalse(view.showMove)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -101,5 +135,142 @@ class MalportfoljViewModelTest {
             assertTrue(view.hasTarget)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `med innehav utanfor malet visas Flytten med andelen flyttat`() = runTest(dispatcher) {
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        viewModel().uiState.test {
+            val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
+            val move = view.move!!
+
+            assertTrue(view.showMove)
+            assertEquals(202_600L, Math.round(move.movedKr))
+            assertEquals(5_000.0, move.leftKr, 1e-6)
+            // 202 600 / 207 600 = 97,6 % – avrundat nedåt.
+            assertEquals(97, move.movedPercent)
+            assertEquals(listOf("Svensk Räntefond"), move.left.map { it.fund.name })
+            assertTrue(move.onTheWay.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `allt i malet och inget pa vag - Flytten visas inte`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = false)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        viewModel().uiState.test {
+            val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
+
+            assertEquals(100, view.move!!.movedPercent)
+            assertFalse(view.showMove)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `salt utan kop star som pa vag tills bevakningen stangs`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        viewModel().uiState.test {
+            val view = awaitItemSkipping { it.content()?.move?.onTheWay.isNullOrEmpty() }.content()!!
+
+            assertTrue(view.showMove)
+            assertTrue(view.move!!.left.isEmpty())
+            assertEquals(listOf(MoveProgressCalc.OnTheWay("Svensk Räntefond", 5_000.0, SOLD_AT)), view.move!!.onTheWay)
+
+            switchWatches.watches.value = listOf(openWatch.copy(closedAtEpochDay = TODAY, closeReason = SwitchWatchCloseReason.KOPT))
+            val closed = awaitItemSkipping { it.content()?.showMove != false }.content()!!
+            assertTrue(closed.move!!.onTheWay.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett kop i malet forbrukar likviden och andelen stiger utan mellanlage med dubbelrakning`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        viewModel().uiState.test {
+            val sold = awaitItemSkipping { it.content()?.move?.onTheWay.isNullOrEmpty() }.content()!!.move!!
+            // 202 600 / (202 600 + 5 000 på väg) = 97,6 % → 97: säljet höjde inte andelen.
+            assertEquals(97, sold.movedPercent)
+
+            // Köpet i målfonden är varken bevakningens kandidat eller på dess nivå – det förbrukar ändå likviden.
+            transactions.transactions.value = transactions.transactions.value + buyTarget
+            val after = mutableListOf<TargetPortfolioView>()
+            do {
+                val view = awaitItem().content()!!
+                after += view
+            } while (view.move!!.onTheWay.isNotEmpty())
+
+            assertTrue(after.none { it.move!!.onTheWay.isNotEmpty() && it.move!!.movedKr > sold.movedKr + 1.0 })
+            assertEquals(100, after.last().move!!.movedPercent)
+            assertFalse(after.last().showMove)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett fel i likviden pa vag ger ingen likvid i stallet for fellage`() = runTest(dispatcher) {
+        // Med ISIN slås metadatan upp – och den uppslagningen fallerar.
+        transactions.funds.value = transactions.funds.value.map { it.copy(isin = "SE${it.fundId}") }
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        val failing = object : FakeFundMetadataRepository() {
+            override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> = throw IOException("cachen")
+        }
+        viewModel(failing).uiState.test {
+            val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
+
+            assertTrue(view.move!!.onTheWay.isEmpty())
+            assertTrue(errors.isNotEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett tillfalligt lasfel i bevakningarna doljer inte pa vag resten av skarmens liv`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true) + sellOutside
+        switchWatches.watches.value = listOf(openWatch)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        var failures = 1
+        val flaky = object : SwitchWatchRepository by switchWatches {
+            override suspend fun getAll(): List<SwitchWatch> {
+                if (failures-- > 0) throw IOException("databasen")
+                return switchWatches.getAll()
+            }
+        }
+        viewModel(watchRepository = flaky).uiState.test {
+            // Efter felet: ingen likvid på väg, men skärmen visas; efter nästa försök är den tillbaka.
+            val recovered = awaitItemSkipping { it.content()?.move?.onTheWay.isNullOrEmpty() }.content()!!
+
+            assertEquals(listOf(5_000.0), recovered.move!!.onTheWay.map { it.amountKr })
+            assertEquals(1, errors.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    private companion object {
+        const val TODAY = 20_600L
+        const val SOLD_AT = TODAY - 2
+
+        /** Hela innehavet utanför målet sålt – likviden 5 000 kr. */
+        val sellOutside = Transaction(id = 99, fundId = "SRF", type = TransactionType.SALJ, epochDay = SOLD_AT, shares = 1.0, pricePerShare = 5_000.0)
+
+        /** 5 000 kr i Nordisk Global Index efter säljet – i målet, men utan ISIN och därför aldrig BYT-3:s köp. */
+        val buyTarget = Transaction(id = 100, fundId = "NGI", type = TransactionType.KOP, epochDay = SOLD_AT + 1, shares = 5_000.0 / 152_400.0, pricePerShare = 152_400.0)
+
+        val openWatch = SwitchWatch(
+            id = 1,
+            sellIsin = "SESRF",
+            sellFundName = "Svensk Räntefond",
+            soldAtEpochDay = SOLD_AT,
+            proceedsKr = 5_000.0,
+            targetLevel = 4,
+            sellTransactionId = 99
+        )
     }
 }

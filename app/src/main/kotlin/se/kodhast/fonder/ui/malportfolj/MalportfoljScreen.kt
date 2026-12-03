@@ -11,18 +11,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
 import kotlin.math.abs
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
+import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
+import se.kodhast.fonder.domain.usecase.SwedishDateFormat
 import se.kodhast.fonder.domain.usecase.TargetMember
 import se.kodhast.fonder.domain.usecase.TargetSide
 import se.kodhast.fonder.ui.components.EtfBadge
+import se.kodhast.fonder.ui.components.PeriodRow
 import se.kodhast.fonder.ui.components.TargetShareBar
 import se.kodhast.fonder.ui.components.copyableFundName
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
@@ -37,6 +42,7 @@ import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionCard
+import se.kodhast.ui.components.ShareBar
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
@@ -63,7 +69,8 @@ fun MalportfoljScreen(
  * Tillståndsdriven, testbar del av [MalportfoljScreen] (SET-12, HEM-18) på android-ui:s detaljram:
  * liten topprad med "Målportfölj" och **Ändra**, ramens laddning och läsfel med "Försök igen" (NFR-6).
  * Per fond i målet namnet (och ETF-märket), stapeln nu med målstreck och avvikelsen i kronor; en fond som
- * tagits bort ur appen och innehav utanför målet sägs ut men räknas inte. Utan mål ett tomt läge som
+ * tagits bort ur appen sägs ut men räknas inte. Under det kortet **Flytten** (HEM-19) när något är kvar att
+ * sälja eller på väg – innehaven utanför målet står där som kvar att sälja. Utan mål ett tomt läge som
  * öppnar Ändra; finns ingen av målets fonder kvar ett tomt läge som öppnar Ändra andelar. Utan något
  * investerat i målets fonder visas bara målet per fond, ingen avvikelse.
  */
@@ -140,19 +147,9 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
     }
     ItemRowText(title = null, subtitle = stringResource(R.string.malportfolj_explain))
 
-    if (snapshot.outside.isNotEmpty()) {
-        SectionCard(title = stringResource(R.string.malportfolj_outside_title), modifier = Modifier.fillMaxWidth()) {
-            snapshot.outside.forEach { holding ->
-                ItemRow(
-                    title = holding.fund.name,
-                    modifier = Modifier.semantics(mergeDescendants = true) {}.copyableFundName(holding.fund.name),
-                    trailing = holding.currentValue?.let { value ->
-                        { Text(MoneyFormat.kr(value), style = MonoAmountStyle.merge(AppTheme.typography.body)) }
-                    }
-                )
-            }
-        }
-        ItemRowText(title = null, subtitle = stringResource(R.string.malportfolj_outside_body))
+    view.move?.takeIf { view.showMove }?.let { move ->
+        MoveCard(move)
+        ItemRowText(title = null, subtitle = stringResource(R.string.move_explain))
     }
 
     AppButton(
@@ -161,6 +158,70 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
         variant = ButtonVariant.Primary,
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+/**
+ * Kortet **Flytten** (HEM-19): andelen flyttat i hela procent med stapeln (andelen saknas när inget har
+ * kurs), beloppen flyttat, kvar att sälja och – bara när något är sålt men inte köpt för – på väg med en
+ * mening per sålt byte, en fond utan kurs nämnd, och sist innehaven som är kvar att sälja med sina värden.
+ */
+@Composable
+private fun MoveCard(move: MoveProgressCalc.Result) {
+    val amountStyle = MonoAmountStyle.merge(AppTheme.typography.body)
+    SectionCard(title = stringResource(R.string.move_title), modifier = Modifier.fillMaxWidth()) {
+        val movedLabel = stringResource(R.string.move_moved)
+        val percent = move.movedPercent
+        if (percent != null) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+            ) {
+                Text(
+                    MoneyFormat.percentWhole(percent / 100.0),
+                    style = MonoAmountStyle.merge(AppTheme.typography.bigNumber),
+                    modifier = Modifier.alignByBaseline()
+                )
+                Text(stringResource(R.string.move_moved_caption), style = AppTheme.typography.itemSubtitle, modifier = Modifier.alignByBaseline())
+            }
+            ShareBar(label = movedLabel, fraction = percent / 100f, value = MoneyFormat.kr(move.movedKr))
+        } else {
+            PeriodRow(label = movedLabel, amount = null, fraction = null, valueText = MoneyFormat.kr(move.movedKr))
+        }
+        PeriodRow(label = stringResource(R.string.move_left), amount = null, fraction = null, valueText = MoneyFormat.kr(move.leftKr))
+        if (move.onTheWay.isNotEmpty()) {
+            PeriodRow(label = stringResource(R.string.move_on_the_way), amount = null, fraction = null, valueText = MoneyFormat.kr(move.onTheWayKr))
+            move.onTheWay.forEach { sold ->
+                Text(
+                    stringResource(
+                        R.string.format_move_on_the_way_body,
+                        sold.fundName,
+                        MoneyFormat.kr(sold.amountKr),
+                        SwedishDateFormat.dayMonthLong(LocalDate.ofEpochDay(sold.soldAtEpochDay))
+                    ),
+                    style = AppTheme.typography.itemSubtitle
+                )
+            }
+        }
+        if (move.missingPriceFundNames.isNotEmpty()) {
+            Text(
+                stringResource(R.string.format_move_missing_price, move.missingPriceFundNames.joinToString()),
+                style = AppTheme.typography.itemSubtitle
+            )
+        }
+        if (move.left.isNotEmpty()) {
+            AppDivider()
+            Text(stringResource(R.string.move_left), style = AppTheme.typography.itemTitle, modifier = Modifier.semantics { heading() })
+            move.left.forEach { holding ->
+                ItemRow(
+                    title = holding.fund.name,
+                    modifier = Modifier.semantics(mergeDescendants = true) {}.copyableFundName(holding.fund.name),
+                    trailing = holding.currentValue?.let { value ->
+                        { Text(MoneyFormat.kr(value), style = amountStyle) }
+                    }
+                )
+            }
+        }
+    }
 }
 
 /**

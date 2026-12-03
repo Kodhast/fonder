@@ -27,6 +27,7 @@ import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 @Serializable
@@ -65,6 +66,7 @@ class PreferencesRepository @Inject constructor(
     private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
     private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
     private val fundSearchChoiceKey = stringPreferencesKey("fund_search_choice")
+    private val tradingPlatformKey = stringPreferencesKey("trading_platform")
     private val decisionNoticeLastEpochDayKey = longPreferencesKey("decision_notice_last_epoch_day")
     private val decisionNoticeKeysKey = stringSetPreferencesKey("decision_notice_keys")
 
@@ -322,6 +324,29 @@ class PreferencesRepository @Inject constructor(
     /** Tillbaka till förvalet — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
     suspend fun clearFundSearchChoice() {
         dataStore.edit { it.remove(fundSearchChoiceKey) }
+    }
+
+    /**
+     * Banken användaren handlar hos, valet "Handlar hos" (SET-13, issue #308), i sin sparade form
+     * ([TradingPlatform.name]) — null om inget val gjorts. Rått värde, för backupen (NFR-1): ett val som
+     * aldrig gjorts ska inte skrivas in i filen som ett val. Appen läser [tradingPlatform].
+     */
+    val tradingPlatformSetting: Flow<String?> = preferences.map { prefs -> prefs[tradingPlatformKey] }
+
+    /**
+     * Banken som gäller: användarens val, annars [TradingPlatform.DEFAULT] (Handelsbanken). Ett sparat värde
+     * som inte går att läsa ger också förvalet ([TradingPlatform.decode]).
+     */
+    val tradingPlatform: Flow<TradingPlatform> =
+        tradingPlatformSetting.map(TradingPlatform::decode).distinctUntilChanged()
+
+    suspend fun setTradingPlatform(platform: TradingPlatform) {
+        dataStore.edit { it[tradingPlatformKey] = platform.name }
+    }
+
+    /** Tillbaka till förvalet — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
+    suspend fun clearTradingPlatform() {
+        dataStore.edit { it.remove(tradingPlatformKey) }
     }
 
     /**

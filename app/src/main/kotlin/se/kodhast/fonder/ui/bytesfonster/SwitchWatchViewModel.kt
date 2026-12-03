@@ -38,6 +38,7 @@ import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.domain.usecase.TargetLevelPreselection
@@ -103,7 +104,7 @@ enum class SwitchWatchEmptyReason {
     /** Risknivån för säljfonden är okänd, även i källan — appen gissar aldrig en nivå. */
     NO_TARGET_LEVEL,
 
-    /** Ingen av de prövade fonderna på nivån gick att köpa hos Handelsbanken. */
+    /** Ingen av de prövade fonderna på nivån gick att köpa hos vald bank ([SwitchWatchDetail.tradingPlatform], SET-13). */
     NONE_AVAILABLE,
 
     /** Köpbarheten kunde inte kontrolleras (katalogen gick inte att hämta) — går att försöka igen. */
@@ -153,7 +154,13 @@ data class SwitchWatchDetail(
     /** Hur mycket profilen saknar på [profileSuggestedLevel], i hela procentenheter (avrundat). Null när den är null. */
     val profileGapPp: Int? = null,
     /** Varför listan är tom, bara när den är det och bevakningen är öppen — se [SwitchWatchEmptyReason]. */
-    val emptyReason: SwitchWatchEmptyReason? = null
+    val emptyReason: SwitchWatchEmptyReason? = null,
+    /**
+     * Banken den senaste sökningen efter förslag prövade köpbarheten mot (SET-13, issue #308) — tomlägets "gick att
+     * köpa hos …" hör till [emptyReason], inte till den aktuella inställningen. Ett byte av bank lämnar bevakningens
+     * sparade alternativ orörda; nya förslag hämtas mot den nya banken.
+     */
+    val tradingPlatform: TradingPlatform = TradingPlatform.DEFAULT
 ) {
     val hasChart: Boolean get() = sellSeries.isNotEmpty() || candidateSeries.isNotEmpty()
 
@@ -258,6 +265,9 @@ class SwitchWatchViewModel @AssistedInject constructor(
     private val sellSeries = MutableStateFlow<List<Pair<Long, Double>>>(emptyList())
     private val fillingCandidates = MutableStateFlow(false)
     private val emptyReason = MutableStateFlow<SwitchWatchEmptyReason?>(null)
+
+    /** Se [SwitchWatchDetail.tradingPlatform] — sätts när sökningen görs, tillsammans med [emptyReason]. */
+    private val searchedPlatform = MutableStateFlow(TradingPlatform.DEFAULT)
     private val message = MutableStateFlow<SwitchWatchMessage?>(null)
     private val profileSuggestion = MutableStateFlow<SwitchPlanCalc.LevelGap?>(null)
 
@@ -296,12 +306,12 @@ class SwitchWatchViewModel @AssistedInject constructor(
     private val retrySignal = RetrySignal()
 
     val uiState: StateFlow<SwitchWatchUiState> = combine(
-        combine(watch, preferencesRepository.switchWatchTtlDays, ::Pair),
+        combine(watch, preferencesRepository.switchWatchTtlDays, searchedPlatform, ::Triple),
         metadata,
         histories,
         sellSeries,
         combine(fillingCandidates, emptyReason, message, profileSuggestion, ::Transient)
-    ) { (watch, ttlDays), metadataByIsin, historyByIsin, sellPoints, (filling, reason, msg, suggestion) ->
+    ) { (watch, ttlDays, platform), metadataByIsin, historyByIsin, sellPoints, (filling, reason, msg, suggestion) ->
         if (watch == null) return@combine SwitchWatchUiState(watch = DetailUiState.Error(AppErrors.notFound()))
 
         val today = LocalDate.now()
@@ -360,7 +370,8 @@ class SwitchWatchViewModel @AssistedInject constructor(
             profileGapPp = suggestion?.gapPp?.roundToInt(),
             // Bara när listan faktiskt är tom: en handplockad kandidat efter ett misslyckat
             // förslag gör orsaken inaktuell, och en stängd bevakning föreslår inget alls.
-            emptyReason = reason.takeIf { rows.isEmpty() && watch.isOpen && !filling }
+            emptyReason = reason.takeIf { rows.isEmpty() && watch.isOpen && !filling },
+            tradingPlatform = platform
         )
         SwitchWatchUiState(watch = DetailUiState.Content(detail), fillingCandidates = filling, message = msg)
     }
@@ -501,6 +512,8 @@ class SwitchWatchViewModel @AssistedInject constructor(
             val owned = transactionRepository.observeFunds().first().mapNotNull { it.isin }.toSet()
             val watched = watch.candidates.map { it.isin }
             val search = fundMetadataRepository.searchSwitchCandidates(level, owned + watch.sellIsin + watched, watch.indexOnly)
+            // Banken sökningen faktiskt prövade köpbarheten mot – tomlägets "gick att köpa hos …".
+            searchedPlatform.value = search.platform
             val candidates = search.candidates
                 .take(missing)
                 .mapIndexed { index, candidate ->

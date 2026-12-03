@@ -43,6 +43,18 @@ interface FundMetadataDao {
 
     @Query("DELETE FROM fund_metadata")
     suspend fun deleteAll()
+
+    /**
+     * Gör varje sparad jämförelse mot billigare alternativ (ANA-9/HEM-6) till "aldrig jämförd" — vid byte av
+     * bank (SET-13, issue #308): alternativen prövades mot den gamla bankens utbud. Även de visade
+     * alternativen töms, så att Facit (SET-5) inte spelar in den gamla bankens alternativ som givna råd.
+     * Köpbarheten hos Handelsbanken (`availableAtHandelsbanken`) behåller sin betydelse och rörs inte.
+     */
+    @Query(
+        "UPDATE fund_metadata SET cheapestAlternativeIsin = NULL, cheapestAlternativeFee = NULL, " +
+            "shownAlternativeIsinsJson = '[]', comparisonResolvedAtEpochDay = NULL"
+    )
+    suspend fun clearComparisons()
 }
 
 /** Projektionsrad för [FundMetadataDao.getKnownRisks] — bara det risknivåuppslaget behöver. */

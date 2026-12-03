@@ -58,7 +58,7 @@ Paketnamnen är oförändrade (`se.kodhast.fonder.domain.…`). De use case som 
 DataStore eller schemaläggaren ligger kvar i `:app` i samma paket `domain/usecase`, eftersom
 repository-gränssnitten finns i `data/`: `RecordTransaction`, `SwitchPlanInputs`,
 `TargetLevelPreselection`, `PortfolioRiskSource`, `CachedRiskBaseSource`, `DismissedPlanSource`, `InProgressSwitches`, `SwitchTransitions` +
-`SwitchChoicesSource`, `SwitchQuestions` + `FollowedSuggestionLookup`, `TargetPortfolioSource`, `PendingDecisionsSource`
+`SwitchChoicesSource`, `SwitchQuestions` + `FollowedSuggestionLookup`, `TargetPortfolioSource`, `PendingProceedsSource`, `PendingDecisionsSource`
 (med `PendingDecisions`/`OpenSwitchWatch` i samma fil), `SwitchRows` (bygger på `PendingDecisions`)
 och `FacitSummary`. Inget i `:core` beror på Room – Room-entiteterna står i `data/room` och mappas
 till domänmodellerna i repository-lagret. Nedan visas `domain/` samlat; vilken modul en fil ligger i
@@ -82,8 +82,9 @@ data/
 ├── imports/      HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
 │                 (PDF-avräkningsnotor, flera filer samtidigt, #8-uppföljning)
 ├── repository/   TransactionRepository (Room) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
-│                 FundMetadataRepository (fondmetadata + Handelsbanken-köpbarhet + persisterad
+│                 FundMetadataRepository (fondmetadata + köpbarhet hos vald bank, SET-13 + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
+│                 TradingPlatformSwitch (bankbytet och sparade jämförelser under ett lås, SET-13) ·
 │                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
@@ -97,7 +98,7 @@ di/               Hilt-moduler (AppModule, StorageModule – Room-filen och Data
 domain/
 ├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
 │                 FundExposure + ExposureKind (en fonds bolag, land eller bransch med vikten som andel, #307) ·
-│                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
+│                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · TradingPlatform (valet "Handlar hos", SET-13) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction · Holding · RiskProfile/RiskProfileAnswers (#68)
 └── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) · ResultHeadline (Översiktens resultatrad, HEM-1) ·
                   FundAnalysisCalc (nyckeltal + säljsignaler per innehav, #16) ·
                   RealizedGainCalculator (delad anskaffningsmotor, genomsnittsmetoden, realiserat + kvarvarande resultat, #10, #192) ·
@@ -128,6 +129,10 @@ domain/
                   att sälja, ETF i hela andelar; beloppets tolkning – ren `:core`, HEM-18/ANA-16, #306) ·
                   TargetPortfolioSource (målportföljen mot innehaven ur cachen: positionerna byggs på ett ställe
                   för Målportfölj, Nya pengar och Besluts kort `TargetAdvice`, SET-12/HEM-18/ANA-16, #306) ·
+                  MoveProgressCalc (flytten: flyttat, kvar att sälja och på väg ur målet, innehaven och
+                  likviden per bevakning – ren `:core`, HEM-19, #309) ·
+                  PendingProceedsSource (likviden på väg per bevakning ur cachen och samma läsning av transaktionerna,
+                  planens regel där också ett köp i målet förbrukar likviden – Målportföljens kort Flytten, HEM-19, #309) ·
                   SwitchWatchCalc (utveckling sedan säljdagen för bevakade alternativ, ANA-12, #114) ·
                   SwitchPlanInputs (portföljläget bytesplanen och målnivåns förval räknas på: innehav med
                   värde, metadata, likvid på väg — en läsväg för bakgrundskörningen och förvalet, BYT-3) ·
@@ -164,7 +169,7 @@ ui/
 │                 (PDF-avräkningsnotor, #8-uppföljning)
 ├── settings/     SettingsScreen + ViewModel (tema, kursuppdatering, riskprofil-ingång SET-3/#68 …)
 ├── riskprofil/   RiskProfilScreen (EntityEditScreen) + ViewModel (enkät + målfördelning, SET-3, UI-15)
-├── malportfolj/  MalportfoljScreen (EntityDetailScreen, mål mot nuläge, HEM-18) · AndraMalportfoljScreen
+├── malportfolj/  MalportfoljScreen (EntityDetailScreen, mål mot nuläge, HEM-18, och Flytten, HEM-19) · AndraMalportfoljScreen
 │                 (EntityEditScreen, vikter per fond, SET-12) · NyaPengarScreen (EntityDetailScreen, kalkylatorn,
 │                 ANA-16) + en ViewModel var, alla på TargetPortfolioSource (#306)
 ├── bytesfonster/ SwitchWatchScreen + ViewModel (pågående byte: jämförelse av bevakade alternativ mellan
@@ -327,7 +332,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – senaste lyckade hämtning, även när källan inte gav några poster (TTL 7 dygn), nullbar = aldrig lyckats; `failedAttempts` (`NOT NULL DEFAULT 0`, misslyckade försök i rad) och `lastAttemptEpochDay` (senaste försöket), sedan 23→24 (#307) | nej, cache |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
-kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
+kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos", banken under "Handlar hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
 senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
 
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som

@@ -42,6 +42,7 @@ import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
@@ -251,6 +252,65 @@ class SwitchWatchViewModelTest {
 
         assertEquals(SwitchWatchEmptyReason.NONE_AVAILABLE, state.content.emptyReason)
         assertEquals(5, state.content.targetLevel)
+    }
+
+    @Test
+    fun `tomlaget bar banken sokningen provade kopbarheten mot`() = runTest(dispatcher) {
+        // SET-13, issue #308: "gick att köpa hos <bank>" – banken repositoryt säger att sökningen använde, inte
+        // inställningen (här fortfarande förvalet Handelsbanken).
+        val watchId = startWatch(targetLevel = 5)
+        assertEquals(TradingPlatform.HANDELSBANKEN, settledState(viewModel(watchId)).content.tradingPlatform)
+
+        metadataRepo.switchSearchPlatform = TradingPlatform.AVANZA
+        val state = settledState(viewModel(watchId))
+
+        assertEquals(SwitchWatchEmptyReason.NONE_AVAILABLE, state.content.emptyReason)
+        assertEquals(TradingPlatform.AVANZA, state.content.tradingPlatform)
+    }
+
+    @Test
+    fun `tomlaget behaller banken sokningen gjordes mot nar banken byts`() = runTest(dispatcher) {
+        // SET-13: "gick inte att köpa hos Handelsbanken" får inte bli "… hos Avanza" utan att någon sökt hos Avanza.
+        val watchId = startWatch(targetLevel = 5)
+        val vm = viewModel(watchId)
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            assertEquals(TradingPlatform.HANDELSBANKEN, vm.uiState.value.content.tradingPlatform)
+
+            preferences.setTradingPlatform(TradingPlatform.AVANZA)
+            advanceUntilIdle()
+            val state = vm.uiState.value
+            assertEquals(SwitchWatchEmptyReason.NONE_AVAILABLE, state.content.emptyReason)
+            assertEquals(TradingPlatform.HANDELSBANKEN, state.content.tradingPlatform)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `byte av bank mitt i ett pagaende byte lamnar de sparade alternativen ororda`() = runTest(dispatcher) {
+        val saved = listOf(
+            SwitchWatchCandidate(isin = "SE_A", name = "Fond SE_A", position = 0),
+            SwitchWatchCandidate(isin = "SE_B", name = "Fond SE_B", position = 1)
+        )
+        val watchId = startWatch(targetLevel = 5, candidates = saved)
+        val vm = viewModel(watchId)
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            preferences.setTradingPlatform(TradingPlatform.AVANZA)
+            advanceUntilIdle()
+            // Bankbytet ger ingen ny emission (skärmens bank följer sökningen), så läs det senaste tillståndet.
+            val state = vm.uiState.value
+            // Ingen sökning gjordes mot Avanza – skärmens bank är fortfarande den förslagen hörde till.
+            assertEquals(TradingPlatform.HANDELSBANKEN, state.content.tradingPlatform)
+            assertEquals(listOf("SE_A", "SE_B"), state.content.rows.map { it.isin }.sorted())
+            cancelAndIgnoreRemainingEvents()
+        }
+        // Inga nya förslag hämtas av bytet självt – nya förslag (nivåbyte, Försök igen) prövas mot den nya banken.
+        assertTrue(metadataRepo.switchCandidateCalls.isEmpty())
+        assertEquals(listOf("SE_A", "SE_B"), switchWatchRepo.watches.value.single().candidates.map { it.isin })
     }
 
     @Test

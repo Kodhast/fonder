@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -53,6 +54,7 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.ChartSeriesNormalizer
@@ -179,7 +181,13 @@ data class FondDetaljUiState(
     /** Dialogen "Ange avgift" är öppen; null = stängd. */
     val feeDialog: FeeDialogState? = null,
     /** En målportfölj finns (SET-12): rådet säger att förslagen inte visas, som Beslut (ANA-10, NAV-9). */
-    val hasTarget: Boolean = false
+    val hasTarget: Boolean = false,
+    /**
+     * Banken avgiftsjämförelsen räknades mot (SET-13, issue #308) — "verifierat köpbara hos …" (ANA-9). Inte den
+     * aktuella inställningen: byts banken räknas jämförelsen om, och till dess står den gamla banken kvar bredvid
+     * det gamla resultatet.
+     */
+    val tradingPlatform: TradingPlatform = TradingPlatform.DEFAULT
 ) {
     val loading: Boolean get() = fund is DetailUiState.Loading
 
@@ -214,8 +222,8 @@ sealed interface ComparisonUiState {
 /**
  * Resultatet av att jämföra innehavets avgift mot billigare, likvärdiga alternativ (ANA-9,
  * issue #59) — appens första rådgivande funktion (ANA-3:s tidigare "aldrig
- * rådgivning"-princip är struken, se KRAVLISTA). Beräknas en gång per skärmöppning
- * ("engångsuppdatering", samma princip som prisuppdateringen nedan), inte reaktivt vid varje
+ * rådgivning"-princip är struken, se KRAVLISTA). Beräknas en gång per skärmöppning och när banken
+ * byts (SET-13) ("engångsuppdatering", samma princip som prisuppdateringen nedan), inte reaktivt vid varje
  * NAV-tick, eftersom den kan kosta flera nätverksanrop (budgeterad köpbarhetsverifiering).
  */
 @Immutable
@@ -231,6 +239,9 @@ sealed interface FeeComparisonUiState {
 
     data class Found(val alternatives: ImmutableList<FeeComparisonCalc.Alternative>) : FeeComparisonUiState
 }
+
+/** Avgiftsjämförelsen (null = inte startad) och banken den räknades mot (SET-13). */
+private data class FeeComparisonRun(val state: FeeComparisonUiState? = null, val platform: TradingPlatform = TradingPlatform.DEFAULT)
 
 /** Metadatan ur [FundMetadataRepository.metadataFor] och vilka ISIN uppslaget gällde – en saknad rad betyder "okänd" först när ISIN:et är uppslaget. */
 private data class MetadataLookup(val byIsin: Map<String, FundMetadata> = emptyMap(), val lookedUp: Set<String> = emptySet())
@@ -352,7 +363,12 @@ class FondDetaljViewModel @AssistedInject constructor(
     /** Se [FondDetaljUiState.startedSwitchWatchId] — engångshändelse, inte ett bestående tillstånd. */
     private val startedSwitchWatchId = MutableStateFlow<Long?>(null)
     private val suggestedIsin = MutableStateFlow<String?>(null)
-    private val feeComparisonState = MutableStateFlow<FeeComparisonUiState?>(null)
+
+    /**
+     * Avgiftsjämförelsen och banken den räknades mot ([FondDetaljUiState.tradingPlatform]) i **ett** flöde: i två
+     * hade tillståndet kunnat visa den gamla bankens resultat med den nya bankens namn ett ögonblick.
+     */
+    private val feeComparisonState = MutableStateFlow(FeeComparisonRun())
 
     /** Se [FondDetaljUiState.priceRefreshing] — skärmens egen engångsuppdatering, inte WorkManager. */
     private val priceRefreshing = MutableStateFlow(false)
@@ -487,7 +503,7 @@ class FondDetaljViewModel @AssistedInject constructor(
         planInput,
         comparisons,
         switchWatchState
-    ) { state, feeComparison, plan, comparisonsByIsin, watchState ->
+    ) { state, (feeComparison, comparisonPlatform), plan, comparisonsByIsin, watchState ->
         // Metadatan behövs för fondens egen risknivå **och** för att kunna slå upp planens
         // fondnamn/risknivåer — begärs här, där båda ISIN-mängderna är kända, och landar via
         // `metadata`-flödet ovan utan att blockera tillståndet.
@@ -513,6 +529,7 @@ class FondDetaljViewModel @AssistedInject constructor(
         )
         state.copy(
             feeComparison = visibleFeeComparison.takeUnless { plan.hasTarget },
+            tradingPlatform = comparisonPlatform,
             riskLevel = state.content.isin?.let { plan.metadataByIsin[it]?.risk },
             // Med en målportfölj bara pågående byten (sålda, väntar på köp) – samma som Beslut (NAV-9).
             switchPlan = (if (plan.hasTarget) fundPlan.filter { it.inProgress } else fundPlan).toImmutableList(),
@@ -792,16 +809,21 @@ class FondDetaljViewModel @AssistedInject constructor(
             val isin = loaded.isin
             val holdingValue = loaded.holdingValue
             if (isin == null || holdingValue == null) {
-                feeComparisonState.value = FeeComparisonUiState.Unavailable
+                feeComparisonState.value = FeeComparisonRun(FeeComparisonUiState.Unavailable, preferencesRepository.tradingPlatform.first())
                 return@launch
             }
 
-            feeComparisonState.value = FeeComparisonUiState.Loading
-            val alternatives = fundMetadataRepository.suggestCheaperAlternatives(isin, holdingValue)
-            feeComparisonState.value = when {
-                alternatives == null -> FeeComparisonUiState.Unavailable
-                alternatives.isEmpty() -> FeeComparisonUiState.NoCheaperAlternative
-                else -> FeeComparisonUiState.Found(alternatives.toImmutableList())
+            // Köpbarheten prövas mot banken (SET-13): byts den räknas jämförelsen om, och en pågående mot den gamla
+            // banken avbryts – repositoryt sparar inte heller en jämförelse vars bank bytts medan den pågick.
+            preferencesRepository.tradingPlatform.collectLatest { platform ->
+                feeComparisonState.value = FeeComparisonRun(FeeComparisonUiState.Loading, platform)
+                val alternatives = fundMetadataRepository.suggestCheaperAlternatives(isin, holdingValue)
+                val result = when {
+                    alternatives == null -> FeeComparisonUiState.Unavailable
+                    alternatives.isEmpty() -> FeeComparisonUiState.NoCheaperAlternative
+                    else -> FeeComparisonUiState.Found(alternatives.toImmutableList())
+                }
+                feeComparisonState.value = FeeComparisonRun(result, platform)
             }
         }
     }

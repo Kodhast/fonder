@@ -110,6 +110,9 @@ data class TargetPortfolioSnapshot(
     }
 }
 
+/** [TargetPortfolioSnapshot] och transaktionerna den räknades ur – se [TargetPortfolioSource.observeWithTransactions]. */
+data class TargetPortfolioReading(val snapshot: TargetPortfolioSnapshot, val transactions: List<Transaction>)
+
 /** Åt vilket håll en fond avviker från målet (HEM-18). */
 enum class TargetSide {
     OVER,
@@ -201,7 +204,15 @@ class TargetPortfolioSource @Inject constructor(
     private val fundPriceRepository: FundPriceRepository
 ) {
 
-    fun observe(): Flow<TargetPortfolioSnapshot> = combine(
+    fun observe(): Flow<TargetPortfolioSnapshot> = observeWithTransactions().map { it.snapshot }.distinctUntilChanged()
+
+    /**
+     * Ögonblicksbilden med transaktionerna den räknades ur – bara Målportfölj, vars likvid på väg
+     * (HEM-19) ska räknas på **samma** läsning, så att ett nytt köp aldrig syns i innehaven men inte i
+     * likviden. Transaktionerna hålls utanför [TargetPortfolioSnapshot], så att dess likhet (och
+     * Besluts, Nya pengars) inte jämför hela listan.
+     */
+    fun observeWithTransactions(): Flow<TargetPortfolioReading> = combine(
         preferencesRepository.targetPortfolio,
         transactionRepository.observeFunds(),
         transactionRepository.observeTransactions()
@@ -209,7 +220,7 @@ class TargetPortfolioSource @Inject constructor(
         .flatMapLatest { (target, funds, transactions) ->
             val holdingIds = transactions.map { it.fundId }
             val ids = (holdingIds + target?.weights?.map { it.fundId }.orEmpty()).distinct()
-            fundPriceRepository.observeLatestPrices(ids).map { prices -> TargetPortfolioSnapshot.of(target, funds, transactions, prices) }
+            fundPriceRepository.observeLatestPrices(ids).map { prices -> TargetPortfolioReading(TargetPortfolioSnapshot.of(target, funds, transactions, prices), transactions) }
         }
         .distinctUntilChanged()
 
