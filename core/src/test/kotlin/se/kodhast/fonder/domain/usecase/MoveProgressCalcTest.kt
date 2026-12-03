@@ -14,7 +14,7 @@ import se.kodhast.fonder.domain.model.TargetWeight
 /**
  * Flytten (HEM-19, issue #309): flyttat = innehaven i målet, kvar att sälja = innehaven utanför, på väg =
  * likviden per bevakning. Mockupens påhittade portfölj: 84 200 kr i målet, 51 600 kr utanför, 12 000 kr
- * på väg → 62 %.
+ * på väg → 56 % (på väg ingår i nämnaren).
  */
 class MoveProgressCalcTest {
 
@@ -48,8 +48,8 @@ class MoveProgressCalcTest {
         assertEquals(84_200.0, result.movedKr, 1e-9)
         assertEquals(51_600.0, result.leftKr, 1e-9)
         assertEquals(12_000.0, result.onTheWayKr, 1e-9)
-        // 84 200 / 135 800 = 62,0 %; det som är på väg ingår inte i nämnaren.
-        assertEquals(62, result.movedPercent)
+        // 84 200 / (84 200 + 51 600 + 12 000) = 56,97 % → 56; det som är på väg ingår i nämnaren.
+        assertEquals(56, result.movedPercent)
         assertEquals(listOf("Fond RANTA", "Fond TILLV", "Fond SVSMA"), result.left.map { it.fund.name })
         assertEquals(listOf(MoveProgressCalc.OnTheWay("Europa Aktiefond", 12_000.0, 20_600)), result.onTheWay)
         assertTrue(result.inProgress)
@@ -81,16 +81,34 @@ class MoveProgressCalcTest {
 
         assertEquals(listOf("Europa Aktiefond", "Sverige Småbolag"), result.onTheWay.map { it.fundName })
         assertEquals(15_000.0, result.onTheWayKr, 1e-9)
-        assertEquals(100, result.movedPercent)
+        // 120 000 / 135 000 = 88,9 % → 88: ett sälj utan köp höjer inte andelen.
+        assertEquals(88, result.movedPercent)
         assertTrue(result.inProgress)
     }
 
     @Test
-    fun `allt pa vag - ingen andel att visa`() {
+    fun `allt pa vag - noll procent flyttat`() {
         val result = MoveProgressCalc.compute(target, emptyList(), listOf(pending(1, "Europa Aktiefond", 12_000.0, 20_600)))!!
+
+        assertEquals(0, result.movedPercent)
+        assertTrue(result.inProgress)
+    }
+
+    @Test
+    fun `allt utan kurs - ingen andel att visa`() {
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", null), holding("RANTA", null)), emptyList())!!
 
         assertNull(result.movedPercent)
         assertTrue(result.inProgress)
+    }
+
+    @Test
+    fun `andelen stiger forst nar kopet registreras`() {
+        val before = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 50_000.0), holding("RANTA", 50_000.0)), emptyList())!!
+        val sold = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 50_000.0)), listOf(pending(1, "Fond RANTA", 50_000.0, 20_600)))!!
+        val bought = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 100_000.0)), emptyList())!!
+
+        assertEquals(listOf(50, 50, 100), listOf(before.movedPercent, sold.movedPercent, bought.movedPercent))
     }
 
     @Test

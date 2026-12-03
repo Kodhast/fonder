@@ -66,7 +66,7 @@ class MalportfoljContentTest {
     /**
      * Mockupens flytt (#309): 84 200 kr i målet (Nordisk Global Index 59 000, Global Hållbar Index 25 200),
      * kvar att sälja Svensk Räntefond 5 000, Tillväxtmarknader Index 21 900 och Sverige Småbolag 24 700 kr,
-     * och Europa Aktiefond såld för 12 000 kr den 1 december utan köp → 62 %.
+     * och Europa Aktiefond såld för 12 000 kr den 1 december utan köp → 56 % (på väg i nämnaren).
      */
     private fun moveView(stage: MoveStage = MoveStage.MIDWAY, withoutPrice: Set<String> = emptySet()): TargetPortfolioView {
         val values = when (stage) {
@@ -159,7 +159,7 @@ class MalportfoljContentTest {
         composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView())) } }
 
         composeRule.onNodeWithText("Flytten", substring = true).assertExists()
-        composeRule.onNodeWithText("62 %", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("56 %", useUnmergedTree = true).assertExists()
         composeRule.onNode(hasContentDescription("Flyttat", substring = true), useUnmergedTree = true).assertExists()
         composeRule.onAllNodesWithText("Kvar att sälja", useUnmergedTree = true).assertCountEquals(2)
         composeRule.onNodeWithText(MoneyFormat.kr(51_600.0), useUnmergedTree = true).assertExists()

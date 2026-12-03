@@ -37,13 +37,14 @@ object MoveProgressCalc {
         val onTheWayKr: Double get() = onTheWay.sumOf { it.amountKr }
 
         /**
-         * Flyttat i hela procent av flyttat + kvar att sälja, avrundat **nedåt** – så att 100 % betyder
-         * att inget är kvar. Det som är på väg ingår inte. Null när båda är 0 kr (allt är på väg eller
-         * saknar kurs) – då finns ingen andel att visa.
+         * Flyttat i hela procent av flyttat + kvar att sälja + på väg, avrundat **nedåt** – så att 100 %
+         * betyder att inget är kvar eller på väg. Det som är på väg ingår i nämnaren: ett sälj höjer inte
+         * andelen, den stiger först när köpet registreras. Null när alla tre är 0 kr (allt saknar kurs) –
+         * då finns ingen andel att visa.
          */
         val movedPercent: Int?
             get() {
-                val whole = movedKr + leftKr
+                val whole = movedKr + leftKr + onTheWayKr
                 if (whole <= 0.0) return null
                 return floor(movedKr / whole * 100.0).toInt().coerceIn(0, 100)
             }

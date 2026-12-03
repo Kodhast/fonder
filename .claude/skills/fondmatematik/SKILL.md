@@ -195,8 +195,9 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
 - **Flytten** (HEM-19, #309): flyttat = Σ värdet av innehaven i målets fonder (hela värdet, även för en
   fond över målet), kvar att sälja = Σ värdet av innehaven utanför målet, på väg = likviden per
   bevakning enligt BYT-3 (`SwitchPlanCalc.pendingProceeds`, samma regel som planen). Andelen flyttat =
-  ⌊flyttat / (flyttat + kvar att sälja) × 100⌋ i hela procent, nedåt så att 100 % betyder att inget är
-  kvar; på väg ingår inte, och båda 0 ger ingen andel. Ett innehav utan kurs räknas inte och nämns.
+  ⌊flyttat / (flyttat + kvar att sälja + på väg) × 100⌋ i hela procent, nedåt så att 100 % betyder att
+  inget är kvar eller på väg. På väg ingår i nämnaren: ett sälj höjer inte andelen, den stiger först när
+  köpet registreras. Alla tre 0 ger ingen andel. Ett innehav utan kurs räknas inte och nämns.
   Samma fond hos två banker räknas som flyttad – appen vet inte var andelarna ligger. Ren summa, ingen
   golden behövs; `MoveProgressCalcTest`.
 

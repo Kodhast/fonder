@@ -161,8 +161,8 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
 }
 
 /**
- * Kortet **Flytten** (HEM-19): andelen flyttat i hela procent med stapeln (andelen saknas när allt är på
- * väg), beloppen flyttat, kvar att sälja och – bara när något är sålt men inte köpt för – på väg med en
+ * Kortet **Flytten** (HEM-19): andelen flyttat i hela procent med stapeln (andelen saknas när inget har
+ * kurs), beloppen flyttat, kvar att sälja och – bara när något är sålt men inte köpt för – på väg med en
  * mening per sålt byte, en fond utan kurs nämnd, och sist innehaven som är kvar att sälja med sina värden.
  */
 @Composable
