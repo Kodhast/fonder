@@ -28,6 +28,12 @@ class SwedishDateFormatTest {
     }
 
     @Test
+    fun `dag och hel månad i en mening`() {
+        assertEquals("1 december", SwedishDateFormat.dayMonthLong(LocalDate.of(2026, 12, 1)))
+        assertEquals("30 september", SwedishDateFormat.dayMonthLong(LocalDate.of(2026, 9, 30)))
+    }
+
+    @Test
     fun `dag kort månad och år`() {
         assertEquals("28 nov 2026", SwedishDateFormat.dayMonthYear(LocalDate.of(2026, 11, 28)))
         assertEquals("12 juni 2025", SwedishDateFormat.dayMonthYear(LocalDate.of(2025, 6, 12)))
