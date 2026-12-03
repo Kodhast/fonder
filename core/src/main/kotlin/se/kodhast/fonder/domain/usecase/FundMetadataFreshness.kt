@@ -44,5 +44,12 @@ object FundMetadataFreshness {
      */
     const val EXPOSURE_TTL_DAYS = 7L
 
+    /**
+     * Efter så här många misslyckade försök i rad (nätfel, oläsbart svar) för en fonds innehavsdata
+     * (issue #307) prövas den först efter [EXPOSURE_TTL_DAYS] räknat från senaste försöket, och en fond
+     * utan poster räknas då som "uppgift saknas" i stället för att vänta. Färre försök: nästa dag igen.
+     */
+    const val EXPOSURE_MAX_FAILED_ATTEMPTS = 3
+
     fun isStale(resolvedAtEpochDay: Long, today: LocalDate, ttlDays: Long = AVAILABILITY_TTL_DAYS): Boolean = resolvedAtEpochDay < today.toEpochDay() - ttlDays
 }

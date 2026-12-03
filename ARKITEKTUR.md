@@ -287,8 +287,13 @@ kopplas ihop mellan fonder på det **normaliserade bolagsnamnet** (`AvanzaExposu
 utan accenter, skiljetecken och bolagsformer som Inc/Corp/AB/SA/Holding, aktieslaget kvar – `alphabet a`),
 inte på `orderbookId`: id:t pekar på en notering, och samma bolag har olika noteringar i fondens och ETF:ens
 svar (Walmart `4008` mot `1706902`), och ETF-svaret saknar ISIN. Länder kopplas på landskoden och branscher
-på ETF-svarets kod (fondens svenska namn översätts). Ett fel från källan behåller cachen; en fond utan
-uppgift sparas som hämtad men tom. Till källan går bara fondens id. Töm databasen (SET-1) tömmer båda
+på ETF-svarets kod (fondens svenska namn översätts). Ett fel från källan (nätet, ett oläsbart svar –
+söket tredelat med `AvanzaJsonParser.lookupByIsin`) behåller cachade poster och räknar upp fondens misslyckade
+försök i `fund_exposure_fetches`; fonden provas inte igen samma dag, och efter tre i rad först när TTL:en gått
+räknat från senaste försöket. `refreshIfStale` tar aldrig provade fonder först, sedan förfallna efter äldsta
+hämtning, misslyckade sist, så en fond som felar inte äter budgeten. En lyckad hämtning nollställer. En fond
+utan uppgift sparas som hämtad men tom; en fond som aldrig hämtats men felat tre gånger ges också en tom lista
+(uppgift saknas) i stället för att vänta för alltid. Till källan går bara fondens id. Töm databasen (SET-1) tömmer båda
 tabellerna – ISIN:en i dem är innehavet.
 
 **Fonder som bara är kända via ISIN:** importmatchade fonder (`findFundByIsin`) har ISIN:et
@@ -319,7 +324,7 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FxRateEntity` | `fx_rates` | `currency`, `epochDay` | nej, cache från Riksbanken |
 | `FundMetadataEntity` | `fund_metadata` | `isin` | nej, cache från Avanza/Handelsbanken |
 | `FundExposureEntity` | `fund_exposures` | `fundIsin`, `kind` (`HOLDING`/`COUNTRY`/`SECTOR`), `key` (normaliserat bolagsnamn, landskod eller branschkod); fälten `name`, `weight` (andel 0–1), `portfolioDateEpochDay`, sedan 23→24 (#307) | nej, cache från Avanza; töms av SET-1 |
-| `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – hämtdagen per fond, även när källan inte gav några poster (TTL 7 dygn), sedan 23→24 (#307) | nej, cache |
+| `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – senaste lyckade hämtning, även när källan inte gav några poster (TTL 7 dygn), nullbar = aldrig lyckats; `failedAttempts` (`NOT NULL DEFAULT 0`, misslyckade försök i rad) och `lastAttemptEpochDay` (senaste försöket), sedan 23→24 (#307) | nej, cache |
 
 **DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
 kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos") ingår i backupen; cache och driftstatus (senaste kurssynk,

@@ -126,7 +126,8 @@ object PortfolioLookThroughCalc {
     /**
      * Genomlysningens läge för en portfölj (kortet "Vad fonderna äger" på Innehav, POR-13). Varje fond med
      * värde är i ett av tre lägen: **väntar** (har ISIN men har aldrig hämtats), **saknas** (hämtad utan
-     * uppgift, eller utan ISIN och kan därför aldrig hämtas) eller har uppgift.
+     * uppgift – dit räknar datalagret också tre misslyckade hämtningar i rad – eller utan ISIN och kan
+     * därför aldrig hämtas) eller har uppgift.
      * - [NoHoldings]: inget innehav med värde – kortet visas inte.
      * - [NotFetched]: ingen fond har uppgift, och minst en väntar.
      * - [Unavailable]: ingen fond har uppgift och ingen väntar – det kommer inte bli bättre av att vänta.

@@ -78,6 +78,19 @@ class Migration2324Test {
         assertTrue(stored.getValue("IE0000000003").rows.isEmpty())
         assertEquals(20_789L, stored.getValue("IE0000000003").fetch.fetchedAtEpochDay)
 
+        // Försöksspårningen: hämtdagen nullbar, försöken NOT NULL DEFAULT 0, försöksdagen nullbar.
+        db.openHelper.readableDatabase.query("PRAGMA table_info('fund_exposure_fetches')").use { cursor ->
+            val columns = generateSequence { if (cursor.moveToNext()) cursor.getString(1) to (cursor.getInt(3) to cursor.getString(4)) else null }.toMap()
+            assertEquals(0 to null, columns["fetchedAtEpochDay"])
+            assertEquals(1 to "0", columns["failedAttempts"])
+            assertEquals(0 to null, columns["lastAttemptEpochDay"])
+        }
+        dao.recordFailedAttempt("SE0000000005", attemptEpochDay = 20_790)
+        val failed = dao.getFetches(listOf("SE0000000005")).single()
+        assertEquals(null, failed.fetchedAtEpochDay)
+        assertEquals(1, failed.failedAttempts)
+        assertEquals(20_790L, failed.lastAttemptEpochDay)
+
         db.close()
     }
 }

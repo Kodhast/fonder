@@ -66,6 +66,25 @@ class FundExposureDaoTest {
     }
 
     @Test
+    fun recordFailedAttempt_raknar_upp_och_behaller_poster_tills_en_lyckad_hamtning_nollstaller() = runTest {
+        dao.replaceForFund("SE1", listOf(row("SE1", ExposureKind.HOLDING, "apple", 0.06)), 20_700)
+
+        dao.recordFailedAttempt("SE1", 20_788)
+        dao.recordFailedAttempt("SE1", 20_789)
+
+        val failed = dao.getByIsins(listOf("SE1")).single()
+        assertEquals(2, failed.fetch.failedAttempts)
+        assertEquals(20_789L, failed.fetch.lastAttemptEpochDay)
+        assertEquals(20_700L, failed.fetch.fetchedAtEpochDay)
+        assertEquals(listOf("apple"), failed.rows.map { it.key })
+
+        dao.replaceForFund("SE1", emptyList(), 20_790)
+        val reset = dao.getFetches(listOf("SE1")).single()
+        assertEquals(0, reset.failedAttempts)
+        assertEquals(20_790L, reset.lastAttemptEpochDay)
+    }
+
+    @Test
     fun en_okand_sort_i_tabellen_hoppas_over_vid_lasning() = runTest {
         dao.replaceForFund("SE1", listOf(FundExposureEntity("SE1", "FRAMTIDA_SORT", "X", "X", 0.1, null)), 20_789)
 

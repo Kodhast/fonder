@@ -127,6 +127,17 @@ class AvanzaExposureParserTest {
     }
 
     @Test
+    fun `en ETF-detaljvy utan exponeringar och utan ISIN kanns igen pa fondfakta och ger tom lista`() {
+        // Detaljvyn har aldrig `isin` (live 2026-12-02); fondfakta finns i varje riktigt svar.
+        val facts = """{"category":"Aktieindex","subCategory":"Nasdaq-100","issuer":"Testutgivaren","riskScore":"FOUR","introDate":"2020-01-01"}"""
+        assertEquals(emptyList<FundExposure>(), AvanzaExposureParser.parseEtfDetails(facts, etfIsin))
+        assertEquals(emptyList<FundExposure>(), AvanzaExposureParser.parseEtfDetails("""{"riskScore":"UNDEFINED"}""", etfIsin))
+        // Guiden utan diagram känns igen på fondens fält, men inte på ett namn ensamt.
+        assertEquals(emptyList<FundExposure>(), AvanzaExposureParser.parseFundGuide("""{"name":"Testfond Ränta","currency":"SEK"}""", fundIsin))
+        assertNull(AvanzaExposureParser.parseFundGuide("""{"name":"NotFoundError","message":"saknas"}""", fundIsin))
+    }
+
+    @Test
     fun `ett felobjekt eller tomt objekt ar inget svar om fonden och ger null, inte tom lista`() {
         assertNull(AvanzaExposureParser.parseFundGuide("""{"statusCode":404,"message":"Not found"}""", fundIsin))
         assertNull(AvanzaExposureParser.parseFundGuide("{}", fundIsin))

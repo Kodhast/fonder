@@ -38,13 +38,24 @@ import se.kodhast.fonder.testing.XNAS_SEARCH_HITS_EUR_ONLY
 /** Cachen i minnet, med samma ersätt-per-fond-semantik som Room-DAO:n. */
 private class InMemoryFundExposureDao : FundExposureDao {
     val rows = MutableStateFlow<List<FundExposureEntity>>(emptyList())
-    val fetches = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val states = MutableStateFlow<Map<String, FundExposureFetchEntity>>(emptyMap())
 
-    override fun observeAll(): Flow<List<FundExposureFetchWithRows>> = fetches.map { snapshot() }
+    /** Fonder vars `replaceForFund` kastar – ett skrivfel för just den fonden. */
+    val failingWrites = mutableSetOf<String>()
+
+    /** Senaste lyckade hämtdag per fond – bara fonder som någon gång hämtats. */
+    val fetchedAt: Map<String, Long> get() = states.value.mapNotNull { (isin, state) -> state.fetchedAtEpochDay?.let { isin to it } }.toMap()
+
+    override fun observeAll(): Flow<List<FundExposureFetchWithRows>> = states.map { snapshot() }
 
     override suspend fun getByIsins(isins: List<String>): List<FundExposureFetchWithRows> = snapshot().filter { it.fetch.fundIsin in isins }
 
-    override suspend fun getFetches(isins: List<String>): List<FundExposureFetchEntity> = fetches.value.filterKeys { it in isins }.map { (isin, day) -> FundExposureFetchEntity(isin, day) }
+    override suspend fun getFetches(isins: List<String>): List<FundExposureFetchEntity> = states.value.filterKeys { it in isins }.values.toList()
+
+    override suspend fun replaceForFund(fundIsin: String, rows: List<FundExposureEntity>, fetchedAtEpochDay: Long) {
+        if (fundIsin in failingWrites) throw IllegalStateException("skrivfel")
+        super.replaceForFund(fundIsin, rows, fetchedAtEpochDay)
+    }
 
     override suspend fun deleteRowsForFund(fundIsin: String) {
         rows.value = rows.value.filterNot { it.fundIsin == fundIsin }
@@ -55,7 +66,7 @@ private class InMemoryFundExposureDao : FundExposureDao {
     }
 
     override suspend fun upsertFetch(fetch: FundExposureFetchEntity) {
-        fetches.value = fetches.value + (fetch.fundIsin to fetch.fetchedAtEpochDay)
+        states.value = states.value + (fetch.fundIsin to fetch)
     }
 
     override suspend fun deleteAllRows() {
@@ -63,10 +74,10 @@ private class InMemoryFundExposureDao : FundExposureDao {
     }
 
     override suspend fun deleteAllFetches() {
-        fetches.value = emptyMap()
+        states.value = emptyMap()
     }
 
-    private fun snapshot() = fetches.value.map { (isin, day) -> FundExposureFetchWithRows(FundExposureFetchEntity(isin, day), rows.value.filter { it.fundIsin == isin }) }
+    private fun snapshot() = states.value.values.map { state -> FundExposureFetchWithRows(state, rows.value.filter { it.fundIsin == state.fundIsin }) }
 }
 
 /** Fondmetadatans cache – bara `orderbookId` per ISIN behövs här. */
@@ -168,7 +179,7 @@ class FundExposureRepositoryTest {
         // Ordningen: sort, sedan störst vikt först.
         assertEquals(ExposureKind.entries.toList(), exposures.map { it.kind }.distinct())
         assertEquals("apple", exposures.first().key)
-        assertEquals(today.toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
+        assertEquals(today.toEpochDay(), dao.fetchedAt.getValue("SE0000000001"))
     }
 
     @Test
@@ -193,7 +204,7 @@ class FundExposureRepositoryTest {
 
         assertEquals(1, repository.refreshIfStale(listOf(global), today = today.plusDays(1)))
         assertEquals(listOf("guide/878001"), source.calls)
-        assertEquals(today.plusDays(1).toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
+        assertEquals(today.plusDays(1).toEpochDay(), dao.fetchedAt.getValue("SE0000000001"))
     }
 
     @Test
@@ -207,7 +218,7 @@ class FundExposureRepositoryTest {
 
         assertEquals(before, repository.exposuresFor(listOf("SE0000000001")))
         assertTrue(before.getValue("SE0000000001").isNotEmpty())
-        assertEquals(today.minusDays(30).toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
+        assertEquals(today.minusDays(30).toEpochDay(), dao.fetchedAt.getValue("SE0000000001"))
     }
 
     @Test
@@ -220,11 +231,11 @@ class FundExposureRepositoryTest {
         repository.refreshIfStale(listOf(global), today = today)
 
         assertEquals(before, repository.exposuresFor(listOf("SE0000000001")))
-        assertEquals(today.minusDays(30).toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
+        assertEquals(today.minusDays(30).toEpochDay(), dao.fetchedAt.getValue("SE0000000001"))
     }
 
     @Test
-    fun `ett natfel for en aldrig hamtad fond lamnar den ohamtad - den provas igen nasta korning`() = runTest {
+    fun `ett natfel for en aldrig hamtad fond lamnar den vantande - den provas igen nasta dag, inte samma`() = runTest {
         val repository = repo()
         source.guides["878001"] = null
 
@@ -232,8 +243,106 @@ class FundExposureRepositoryTest {
 
         assertFalse("SE0000000001" in repository.observeExposures().first())
         source.guides["878001"] = FUND_GUIDE_WITH_EXPOSURES
-        assertEquals(1, repository.refreshIfStale(listOf(global), today = today))
+        assertEquals(0, repository.refreshIfStale(listOf(global), today = today))
+        assertEquals(1, repository.refreshIfStale(listOf(global), today = today.plusDays(1)))
         assertTrue(repository.observeExposures().first().getValue("SE0000000001").isNotEmpty())
+        // En lyckad hämtning nollställer försöken.
+        assertEquals(0, dao.states.value.getValue("SE0000000001").failedAttempts)
+    }
+
+    @Test
+    fun `ett misslyckat forsok raknas upp med forsoksdag och behaller poster och hamtdag`() = runTest {
+        val repository = repo()
+        repository.refreshIfStale(listOf(global), today = today.minusDays(30))
+        source.guides["878001"] = null
+
+        repository.refreshIfStale(listOf(global), today = today)
+        repository.refreshIfStale(listOf(global), today = today.plusDays(1))
+
+        val state = dao.states.value.getValue("SE0000000001")
+        assertEquals(2, state.failedAttempts)
+        assertEquals(today.plusDays(1).toEpochDay(), state.lastAttemptEpochDay)
+        assertEquals(today.minusDays(30).toEpochDay(), state.fetchedAtEpochDay)
+        assertTrue(repository.exposuresFor(listOf("SE0000000001")).getValue("SE0000000001").isNotEmpty())
+    }
+
+    @Test
+    fun `efter tre misslyckade forsok provas fonden forst efter TTL fran senaste forsoket och raknas som saknad`() = runTest {
+        val repository = repo()
+        val ttl = FundMetadataFreshness.EXPOSURE_TTL_DAYS
+        val max = FundMetadataFreshness.EXPOSURE_MAX_FAILED_ATTEMPTS
+        source.guides["878001"] = null
+
+        repeat(max) { day ->
+            assertEquals(1, repository.refreshIfStale(listOf(global), today = today.plusDays(day.toLong())))
+            // Färre än tre försök: väntar (saknas i kartan). Tre: uppgift saknas (tom lista).
+            val expected = if (day + 1 < max) null else emptyList<Any>()
+            assertEquals(expected, repository.observeExposures().first()["SE0000000001"])
+        }
+        val lastAttempt = today.plusDays(max - 1L)
+
+        assertEquals(0, repository.refreshIfStale(listOf(global), today = lastAttempt.plusDays(1)))
+        assertEquals(0, repository.refreshIfStale(listOf(global), today = lastAttempt.plusDays(ttl)))
+        assertEquals(1, repository.refreshIfStale(listOf(global), today = lastAttempt.plusDays(ttl + 1)))
+    }
+
+    @Test
+    fun `ordningen - aldrig provade forst, sedan forfallna efter aldsta hamtning, misslyckade sist`() = runTest {
+        val ny = Fund(fundId = "SHB4", name = "Testfond Ny", isin = "SE0000000004")
+        val repository = repo(mapOf("SE0000000001" to "878001", "SE0000000002" to "878002", "SE0000000004" to "878004"))
+        source.guides["878004"] = FUND_GUIDE_WITH_EXPOSURES
+        // Global misslyckades i går (ett försök), räntefonden hämtades för 20 dagar sedan, den nya aldrig.
+        source.guides["878001"] = null
+        repository.refreshIfStale(listOf(global), today = today.minusDays(1))
+        source.guides["878001"] = FUND_GUIDE_WITH_EXPOSURES
+        repository.refreshIfStale(listOf(ranta), today = today.minusDays(20))
+        source.calls.clear()
+
+        assertEquals(3, repository.refreshIfStale(listOf(global, ranta, ny), today = today))
+
+        assertEquals(listOf("guide/878004", "guide/878002", "guide/878001"), source.calls)
+    }
+
+    @Test
+    fun `en fond som felar ater inte budgeten for de andra`() = runTest {
+        val repository = repo()
+        source.guides["878001"] = null
+        repository.refreshIfStale(listOf(global), today = today.minusDays(1))
+        source.calls.clear()
+
+        // Budget 1: den aldrig provade räntefonden går före den misslyckade.
+        repository.refreshIfStale(listOf(global, ranta), limit = 1, today = today)
+
+        assertEquals(listOf("guide/878002"), source.calls)
+    }
+
+    @Test
+    fun `ett skrivfel for en fond hoppar inte over resten`() = runTest {
+        dao.failingWrites += "SE0000000001"
+
+        assertEquals(2, repo().refreshIfStale(listOf(global, ranta), today = today))
+
+        assertEquals(listOf("guide/878001", "guide/878002"), source.calls)
+        assertEquals(setOf("SE0000000002"), dao.fetchedAt.keys)
+    }
+
+    @Test
+    fun `ett fondsokssvar med bytt faltnamn raknas som olasbart, inte som att fonden saknas`() = runTest {
+        source.searchResponse = """{"fundSearchViews":[{"isinCode":"SE0000000001","name":"Testfond Global","orderbookId":"878001"}]}"""
+
+        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(global), today = today)
+
+        assertTrue(dao.fetchedAt.isEmpty())
+        assertEquals(1, dao.states.value.getValue("SE0000000001").failedAttempts)
+    }
+
+    @Test
+    fun `en ETF utan redovisade innehav sparas som hamtad men tom`() = runTest {
+        source.etfDetails["2143396"] = """{"category":"Aktieindex","issuer":"Testutgivaren","riskScore":"FOUR"}"""
+
+        repo().refreshIfStale(listOf(etf), today = today)
+
+        assertEquals(emptyList<Any>(), repo().observeExposures().first().getValue("IE0000000003"))
     }
 
     @Test
@@ -289,9 +398,9 @@ class FundExposureRepositoryTest {
         source.searchResponse = "<html>brandvägg</html>"
         repo(orderbookIds = emptyMap()).refreshIfStale(listOf(global), today = today)
         source.searchResponse = """{"statusCode":503}"""
-        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(global), today = today)
+        repo(orderbookIds = emptyMap()).refreshIfStale(listOf(global), today = today.plusDays(1))
 
-        assertTrue(dao.fetches.value.isEmpty())
+        assertTrue(dao.fetchedAt.isEmpty())
     }
 
     @Test
@@ -300,7 +409,7 @@ class FundExposureRepositoryTest {
 
         repo(orderbookIds = emptyMap()).refreshIfStale(listOf(etf), today = today)
 
-        assertTrue(dao.fetches.value.isEmpty())
+        assertTrue(dao.fetchedAt.isEmpty())
     }
 
     @Test
@@ -312,7 +421,7 @@ class FundExposureRepositoryTest {
         repository.refreshIfStale(listOf(global), today = today)
 
         assertTrue(repository.exposuresFor(listOf("SE0000000001")).getValue("SE0000000001").isNotEmpty())
-        assertEquals(today.minusDays(30).toEpochDay(), dao.fetches.value.getValue("SE0000000001"))
+        assertEquals(today.minusDays(30).toEpochDay(), dao.fetchedAt.getValue("SE0000000001"))
     }
 
     @Test
@@ -332,7 +441,7 @@ class FundExposureRepositoryTest {
 
         repo(orderbookIds = emptyMap()).refreshIfStale(listOf(etf), today = today)
 
-        assertTrue(dao.fetches.value.isEmpty())
+        assertTrue(dao.fetchedAt.isEmpty())
     }
 
     @Test
@@ -346,7 +455,7 @@ class FundExposureRepositoryTest {
         assertEquals(2, repository.refreshIfStale(listOf(ranta, global, etf), limit = 2, today = today))
 
         assertEquals(listOf("etf/2143396", "guide/878001"), source.calls)
-        assertEquals(today.minusDays(10).toEpochDay(), dao.fetches.value.getValue("SE0000000002"))
+        assertEquals(today.minusDays(10).toEpochDay(), dao.fetchedAt.getValue("SE0000000002"))
     }
 
     @Test

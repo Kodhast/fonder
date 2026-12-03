@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 24,
-    "identityHash": "5ea8ab24ee3aeb7161b8308c7f3527b8",
+    "identityHash": "6a03751007dc394ac2dd924855fbe598",
     "entities": [
       {
         "tableName": "funds",
@@ -764,7 +764,7 @@
       },
       {
         "tableName": "fund_exposure_fetches",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fundIsin` TEXT NOT NULL, `fetchedAtEpochDay` INTEGER NOT NULL, PRIMARY KEY(`fundIsin`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`fundIsin` TEXT NOT NULL, `fetchedAtEpochDay` INTEGER, `failedAttempts` INTEGER NOT NULL DEFAULT 0, `lastAttemptEpochDay` INTEGER, PRIMARY KEY(`fundIsin`))",
         "fields": [
           {
             "fieldPath": "fundIsin",
@@ -775,8 +775,19 @@
           {
             "fieldPath": "fetchedAtEpochDay",
             "columnName": "fetchedAtEpochDay",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "failedAttempts",
+            "columnName": "failedAttempts",
             "affinity": "INTEGER",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "lastAttemptEpochDay",
+            "columnName": "lastAttemptEpochDay",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -789,7 +800,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5ea8ab24ee3aeb7161b8308c7f3527b8')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6a03751007dc394ac2dd924855fbe598')"
     ]
   }
 }

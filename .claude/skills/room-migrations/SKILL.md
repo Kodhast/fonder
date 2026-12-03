@@ -14,8 +14,9 @@ allvarligaste formen av regel 1-brott. Se även skill `data-safety-backup` (rund
 - `data/room/AppDatabase.kt` — `version = 24`, `exportSchema = true`. Migreringarna
   `MIGRATION_1_2 … MIGRATION_23_24` ligger i `companion object` och samlas i `MIGRATIONS`.
   Senaste: `MIGRATION_23_24` skapar `fund_exposures` (fondernas innehav, länder och branscher ur Avanza,
-  nyckel `fundIsin`+`kind`+`key`) och `fund_exposure_fetches` (hämtdagen per fond, även för en fond utan
-  uppgift) — två nya cachetabeller utanför backupen, inga befintliga rader rörs (#307). Före den: `MIGRATION_22_23` lägger `funds.instrumentType` (`NOT NULL DEFAULT 'FUND'`, även i entiteten
+  nyckel `fundIsin`+`kind`+`key`) och `fund_exposure_fetches` (hämtläget per fond: nullbar `fetchedAtEpochDay`
+  för senaste lyckade hämtning, även utan uppgift, `failedAttempts` `NOT NULL DEFAULT 0` och nullbar
+  `lastAttemptEpochDay`, även i entiteten via `@ColumnInfo(defaultValue = "0")`) — två nya cachetabeller utanför backupen, inga befintliga rader rörs (#307). Före den: `MIGRATION_22_23` lägger `funds.instrumentType` (`NOT NULL DEFAULT 'FUND'`, även i entiteten
   via `@ColumnInfo(defaultValue = "FUND")`) och `funds.manualFeePercent` (nullbar utan default – avgiften
   angiven av användaren i procent; gamla rader har ingen, #304). Före den: `MIGRATION_21_22` skapar `suggestion_candidates` (bytesplansförslagens sparade
   köpkandidater, FK till `suggestion_records` med `ON DELETE CASCADE` och index på `recordId`,

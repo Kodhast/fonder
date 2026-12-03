@@ -168,4 +168,17 @@ class AvanzaJsonParserTest {
     fun `parseChart ger tom lista om svaret inte gar att tolka`() {
         assertEquals(emptyList<Any>(), AvanzaJsonParser.parseChart("inte json", currency = "SEK"))
     }
+
+    @Test
+    fun `lookupByIsin skiljer traff, saknad fond och olasbart svar`() {
+        assertEquals(AvanzaJsonParser.IsinLookup.Found(AvanzaJsonParser.findByIsin(searchResponse, "SE0004297927")!!), AvanzaJsonParser.lookupByIsin(searchResponse, "SE0004297927"))
+        assertEquals(AvanzaJsonParser.IsinLookup.NotFound, AvanzaJsonParser.lookupByIsin(searchResponse, "SE0000000000"))
+        assertEquals(AvanzaJsonParser.IsinLookup.NotFound, AvanzaJsonParser.lookupByIsin("""{"fundSearchViews":[]}""", "SE0004297927"))
+        // Ett bytt fältnamn: findByIsin säger null ("finns inte"), lookupByIsin att svaret inte gick att läsa (#307).
+        val renamed = """{"fundSearchViews":[{"isinCode":"SE0004297927","name":"Testfond","orderbookId":"1"}]}"""
+        assertNull(AvanzaJsonParser.findByIsin(renamed, "SE0004297927"))
+        assertEquals(AvanzaJsonParser.IsinLookup.Unreadable, AvanzaJsonParser.lookupByIsin(renamed, "SE0004297927"))
+        assertEquals(AvanzaJsonParser.IsinLookup.Unreadable, AvanzaJsonParser.lookupByIsin("""{"statusCode":503}""", "SE0004297927"))
+        assertEquals(AvanzaJsonParser.IsinLookup.Unreadable, AvanzaJsonParser.lookupByIsin("<html>brandvägg</html>", "SE0004297927"))
+    }
 }

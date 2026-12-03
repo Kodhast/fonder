@@ -84,7 +84,7 @@ object AvanzaExposureParser {
 
     /** Fondens guide (`fund-guide/guide/{orderbookId}`) för fonden [fundIsin]; null när svaret inte är guiden. */
     fun parseFundGuide(responseJson: String, fundIsin: String): List<FundExposure>? {
-        val root = parseObject(responseJson)?.takeIf { it.isAnswer("holdingChartData", "countryChartData", "sectorChartData") } ?: return null
+        val root = parseObject(responseJson)?.takeIf { it.isAnswer(GUIDE_FIELDS) } ?: return null
         val date = root.date("portfolioDate")
         return listOf(
             root.entries(fundIsin, ExposureKind.HOLDING, "holdingChartData", date) { item ->
@@ -103,7 +103,7 @@ object AvanzaExposureParser {
 
     /** ETF:ens detaljvy (`market-etf/{orderbookId}/details`) för ETF:en [fundIsin]; null när svaret inte är detaljvyn. */
     fun parseEtfDetails(responseJson: String, fundIsin: String): List<FundExposure>? {
-        val root = parseObject(responseJson)?.takeIf { it.isAnswer("fundExposures", "countryExposures", "sectorExposures") } ?: return null
+        val root = parseObject(responseJson)?.takeIf { it.isAnswer(ETF_DETAILS_FIELDS) } ?: return null
         val date = root.date("portfolioDate")
         return listOf(
             root.entries(fundIsin, ExposureKind.HOLDING, "fundExposures", date) { item ->
@@ -163,11 +163,24 @@ object AvanzaExposureParser {
     private class Raw(val key: String?, val name: String?, val weight: Double?)
 
     /**
-     * Sant när objektet är källans svar om fonden: det har någon av sorterna ([fields]), `portfolioDate` eller
-     * `isin`. Ett felobjekt (`{"statusCode":404,…}`) eller ett tomt objekt är det inte – det ska behålla cachen
-     * (null), inte sparas som "hämtad utan uppgift" i en hel TTL.
+     * Sant när objektet är ett riktigt svar från slutpunkten och inte ett felobjekt (`{"statusCode":404,…}`)
+     * eller `{}` – de ska behålla cachen (null), inte sparas som "hämtad utan uppgift" i en hel TTL: minst ett
+     * av [fields] finns. Listorna är fält som alltid fanns i de live-verifierade svaren (2026-12-02) och som
+     * ett felobjekt inte bär. ETF:ens detaljvy har inget `isin`; den känns igen på fondfakta
+     * (`category`, `issuer`, `riskScore` …), så en ETF utan redovisade innehav ger en tom lista, inte null.
+     * Guidens `name` räcker inte ensamt – ett felobjekt kan heta något – därför `isin`, `currency` m.fl.
      */
-    private fun JsonObject.isAnswer(vararg fields: String): Boolean = fields.any { it in this } || "portfolioDate" in this || "isin" in this
+    private fun JsonObject.isAnswer(fields: Set<String>): Boolean = fields.any { it in this }
+
+    /** Fält i ett riktigt `fund-guide/guide`-svar, se [isAnswer]. */
+    private val GUIDE_FIELDS = setOf(
+        "holdingChartData", "countryChartData", "sectorChartData", "portfolioDate", "isin", "currency", "fundType", "adminCompany", "navDate"
+    )
+
+    /** Fält i ett riktigt `market-etf/{id}/details`-svar, se [isAnswer]. */
+    private val ETF_DETAILS_FIELDS = setOf(
+        "fundExposures", "countryExposures", "sectorExposures", "portfolioDate", "category", "subCategory", "issuer", "riskScore", "introDate", "assetCategory"
+    )
 
     private fun parseObject(responseJson: String): JsonObject? = runCatching { json.parseToJsonElement(responseJson) as? JsonObject }.getOrNull()
 

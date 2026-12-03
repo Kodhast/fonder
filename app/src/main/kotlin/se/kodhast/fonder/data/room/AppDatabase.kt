@@ -571,7 +571,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         /**
          * Version 23 → 24 (issue #307): `fund_exposures` och `fund_exposure_fetches` — fondernas största
-         * innehav, länder och branscher ur Avanza, med dagen de hämtades per fond.
+         * innehav, länder och branscher ur Avanza, med hämtläget per fond (senaste lyckade hämtning,
+         * misslyckade försök i rad och senaste försöksdag – så en fond som felar gång på gång inte äter
+         * workerns budget varje körning).
          *
          * Två helt nya tabeller, inga befintliga rader eller kolumner rörs. Innehållet är härledd **cache**
          * som `fund_metadata` (7→8): går det förlorat hämtas det om av bakgrundsworkern, och det ingår
@@ -599,7 +601,9 @@ abstract class AppDatabase : RoomDatabase() {
                     """
                     CREATE TABLE IF NOT EXISTS `fund_exposure_fetches` (
                         `fundIsin` TEXT NOT NULL,
-                        `fetchedAtEpochDay` INTEGER NOT NULL,
+                        `fetchedAtEpochDay` INTEGER,
+                        `failedAttempts` INTEGER NOT NULL DEFAULT 0,
+                        `lastAttemptEpochDay` INTEGER,
                         PRIMARY KEY(`fundIsin`)
                     )
                     """.trimIndent()

@@ -1,10 +1,17 @@
 package se.kodhast.fonder.worker
 
+import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -57,6 +64,15 @@ class FundPriceUpdateWorkerExposureTest {
     }
 
     private val exposures = FakeFundExposureRepository()
+
+    @Before
+    fun mockLog() {
+        mockkStatic(Log::class)
+        every { Log.w(any<String>(), any<String>()) } returns 0
+    }
+
+    @After
+    fun unmockLog() = unmockkStatic(Log::class)
 
     private fun buy(id: Long, fund: Fund, shares: Double) = Transaction(id = id, fundId = fund.fundId, type = TransactionType.KOP, epochDay = 20_000, shares = shares, pricePerShare = 100.0)
 
@@ -119,6 +135,8 @@ class FundPriceUpdateWorkerExposureTest {
         )
 
         assertEquals(listOf("notis", "innehav"), order)
+        // Felet sväljs inte tyst: en allmän varning, utan fonduppgifter.
+        verify(exactly = 1) { Log.w("FundPriceUpdateWorker", "Innehavsdatan kunde inte fyllas på – försöker nästa körning") }
     }
 
     private fun preferences() = PreferencesRepository(PreferenceDataStoreFactory.create { tempFolder.newFile("exposure_${System.nanoTime()}.preferences_pb") })

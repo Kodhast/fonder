@@ -1,6 +1,7 @@
 package se.kodhast.fonder.worker
 
 import android.content.Context
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -182,6 +183,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          */
         const val KEY_SCAN_EXPOSURES = "scan_exposures"
 
+        private const val TAG = "FundPriceUpdateWorker"
+
         /**
          * Högst så här många fonder får sin innehavsdata hämtad per körning (issue #307). Varje fond
          * kostar ett eller två anrop (id-uppslaget sparas oftast in via fondmetadatans cache). Med
@@ -359,9 +362,11 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             if (scanSwitchPlan && decisionNotice != null) notifyDecisions(preferencesRepository, decisionNotice)
             // Innehavsdatan (#307) allra sist och isolerad: den är bara cache för genomlysningen, så den får
             // varken fördröja omräkningen och notisen eller fälla körningen (och ge en retry som hämtar alla
-            // kurser igen). Ett fel per fond loggas i repositoryt; fonderna prövas igen nästa backstop.
+            // kurser igen). Ett fel per fond loggas och räknas i repositoryt; ett fel som fäller hela skanningen
+            // (t.ex. läsningen av innehaven) loggas här – utan fonduppgifter – och allt prövas nästa backstop.
             if (scanExposures && fundExposureRepository != null) {
                 suspendRunCatching { scanExposures(transactionRepository, fundPriceRepository, fundExposureRepository) }
+                    .onFailure { Log.w(TAG, "Innehavsdatan kunde inte fyllas på – försöker nästa körning") }
             }
         }
 

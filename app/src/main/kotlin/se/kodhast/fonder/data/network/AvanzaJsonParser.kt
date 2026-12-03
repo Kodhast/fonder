@@ -45,12 +45,27 @@ object AvanzaJsonParser {
         .firstOrNull { it.isin.equals(isin, ignoreCase = true) }
         ?.toMatch()
 
+    /** Utfallet av [lookupByIsin]: träff, läsbart svar utan fonden, eller ett svar som inte gick att läsa. */
+    sealed interface IsinLookup {
+        data class Found(val match: SearchMatch) : IsinLookup
+
+        data object NotFound : IsinLookup
+
+        data object Unreadable : IsinLookup
+    }
+
     /**
-     * Sant när [responseJson] är ett fondsökssvar – ett objekt med listan `fundSearchViews`, även tom. En
-     * brandväggssida, ett felobjekt eller ett nytt format är det inte; [findByIsin] ger null för båda, så en
-     * anropare som måste skilja "fonden finns inte" från "svaret gick inte att läsa" frågar här först (#307).
+     * Som [findByIsin], men tredelat (#307): [IsinLookup.NotFound] bara när svaret är ett objekt med listan
+     * `fundSearchViews` (även tom) och varje träff gick att avkoda utan [isin] bland dem. En brandväggssida,
+     * ett felobjekt, en saknad lista eller en träff med bytt fältnamn är [IsinLookup.Unreadable] – för
+     * [findByIsin] är alla de null, som "finns inte". [findByIsin] är oförändrad för sina anropare.
      */
-    fun isSearchResponse(responseJson: String): Boolean = runCatching { (json.parseToJsonElement(responseJson) as? JsonObject)?.get("fundSearchViews") is JsonArray }.getOrDefault(false)
+    fun lookupByIsin(responseJson: String, isin: String): IsinLookup {
+        val hasList = runCatching { (json.parseToJsonElement(responseJson) as? JsonObject)?.get("fundSearchViews") is JsonArray }.getOrDefault(false)
+        val views = if (hasList) runCatching { json.decodeFromString<SearchResponse>(responseJson).fundSearchViews }.getOrNull() else null
+        views ?: return IsinLookup.Unreadable
+        return views.firstOrNull { it.isin.equals(isin, ignoreCase = true) }?.let { IsinLookup.Found(it.toMatch()) } ?: IsinLookup.NotFound
+    }
 
     /** Bästa (första, mest relevanta) träffen bland sökresultaten — används för namnsökning. */
     fun bestMatch(responseJson: String): SearchMatch? = searchViews(responseJson).firstOrNull()?.toMatch()

@@ -1,5 +1,6 @@
 package se.kodhast.fonder.data.room.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -44,22 +45,29 @@ data class FundExposureEntity(
 }
 
 /**
- * När innehavsdatan för fonden [fundIsin] senast hämtades (issue #307) – en rad per fond, **även när
- * källan inte gav några poster**. Utan den gick en fond utan innehavsdata (räntefond, fond-i-fond) inte
- * att skilja från en som aldrig hämtats, och den hade frågats vid varje körning. Färskheten prövas mot
- * `FundMetadataFreshness.EXPOSURE_TTL_DAYS`. Cache, som [FundExposureEntity].
+ * Hämtläget för innehavsdatan för fonden [fundIsin] (issue #307) – en rad per fond som **provats**, även
+ * när källan inte gav några poster eller försöket misslyckades. Cache, som [FundExposureEntity].
+ *
+ * - [fetchedAtEpochDay]: senaste lyckade hämtning (även utan poster – räntefond, fond-i-fond); null = har
+ *   aldrig lyckats. Färskheten prövas mot `FundMetadataFreshness.EXPOSURE_TTL_DAYS`.
+ * - [failedAttempts]: misslyckade försök i rad sedan senaste lyckade (nätfel, oläsbart svar); en lyckad
+ *   hämtning nollställer. Efter `FundMetadataFreshness.EXPOSURE_MAX_FAILED_ATTEMPTS` prövas fonden först
+ *   efter TTL:en räknat från [lastAttemptEpochDay], och utan poster räknas den som "uppgift saknas".
+ * - [lastAttemptEpochDay]: dagen för senaste försöket, lyckat eller inte – en fond provas högst en gång per dag.
  */
 @Entity(tableName = FundExposureFetchEntity.TABLE_NAME)
 data class FundExposureFetchEntity(
     @PrimaryKey val fundIsin: String,
-    val fetchedAtEpochDay: Long
+    val fetchedAtEpochDay: Long?,
+    @ColumnInfo(defaultValue = "0") val failedAttempts: Int = 0,
+    val lastAttemptEpochDay: Long? = fetchedAtEpochDay
 ) {
     companion object {
         const val TABLE_NAME = "fund_exposure_fetches"
     }
 }
 
-/** En hämtad fond med sina poster – en tom lista är "hämtad, ingen uppgift". Läses i en transaktion. */
+/** En provad fond med sina poster ur senaste lyckade hämtning. Läses i en transaktion. */
 data class FundExposureFetchWithRows(
     @Embedded val fetch: FundExposureFetchEntity,
     @Relation(parentColumn = "fundIsin", entityColumn = "fundIsin")
