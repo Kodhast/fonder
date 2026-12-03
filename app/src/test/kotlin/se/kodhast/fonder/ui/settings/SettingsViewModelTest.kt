@@ -59,6 +59,7 @@ import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.DriveBackupFile
@@ -395,6 +396,44 @@ class SettingsViewModelTest {
 
         assertEquals(0, fakeScheduler.switchPlanScans)
         assertNull(preferencesRepository.switchWatchTtlDaysSetting.first())
+    }
+
+    // --- Handlar hos (SET-13, issue #308) ---
+
+    @Test
+    fun `vald bank sparas visas och gor jamforelserna inaktuella med en omrakning`() = runTest(dispatcher) {
+        val preferencesRepository = PreferencesRepository(dataStore)
+        val vm = viewModel(preferencesRepository)
+
+        vm.uiState.test {
+            assertEquals(TradingPlatform.HANDELSBANKEN, awaitItem().tradingPlatform)
+            vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.AVANZA))
+            advanceUntilIdle()
+            assertEquals(TradingPlatform.AVANZA, expectMostRecentItem().tradingPlatform)
+        }
+        assertEquals(TradingPlatform.AVANZA, preferencesRepository.tradingPlatform.first())
+        // Jämförelserna prövades mot Handelsbankens utbud: de görs om, och bytesplanen räknas om.
+        assertEquals(1, fakeFundMetadataRepo.clearComparisonsCount)
+        assertEquals(1, fakeScheduler.switchPlanScans)
+
+        vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.HANDELSBANKEN))
+        advanceUntilIdle()
+        assertEquals(2, fakeFundMetadataRepo.clearComparisonsCount)
+        assertEquals(2, fakeScheduler.switchPlanScans)
+    }
+
+    @Test
+    fun `samma bank igen kostar ingen skanning men valet sparas`() = runTest(dispatcher) {
+        val preferencesRepository = PreferencesRepository(dataStore)
+        val vm = viewModel(preferencesRepository)
+
+        vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.HANDELSBANKEN))
+        advanceUntilIdle()
+
+        assertEquals(0, fakeFundMetadataRepo.clearComparisonsCount)
+        assertEquals(0, fakeScheduler.switchPlanScans)
+        // Ett uttryckligt val av förvalet står kvar om förvalet en dag ändras.
+        assertEquals(TradingPlatform.HANDELSBANKEN.name, preferencesRepository.tradingPlatformSetting.first())
     }
 
     // --- Notiser om väntande beslut (issue #311) ---

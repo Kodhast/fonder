@@ -66,6 +66,8 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
       (BYT-1–BYT-3, #143/#144)
 - [x] Vad fonderna äger på Innehav — största bolag, länder och branscher räknat genom fonderna och
       samma bolag i flera fonder som undre gräns (POR-13, POR-14, TP-23, #307)
+- [x] Handlar hos Handelsbanken eller Avanza — bytesförslag och billigare alternativ prövas mot vald
+      bank, hos Avanza utan fondlista (SET-13, #308, ej släppt)
 
 ---
 

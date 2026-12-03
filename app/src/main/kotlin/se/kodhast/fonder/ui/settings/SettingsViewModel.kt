@@ -35,6 +35,7 @@ import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.worker.FundPriceRefreshScheduler
 import se.kodhast.ui.common.UiError
@@ -72,6 +73,8 @@ data class SettingsUiState(
     val accountType: AccountType? = null,
     /** Bevakningstiden för pågående byten (SET-8, issue #244). */
     val switchWatchTtlDays: Long = SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS,
+    /** Banken användaren handlar hos (SET-13, issue #308) — köpbarheten för bytesförslagen prövas mot den. */
+    val tradingPlatform: TradingPlatform = TradingPlatform.DEFAULT,
     /** Sant medan en export eller återställning pågår — knapparna släcks, se [SettingsViewModel.export] (SET-6, issue #82). */
     val backupInProgress: Boolean = false,
     val backupMessage: BackupMessage? = null,
@@ -130,6 +133,9 @@ sealed interface SettingsEvent {
 
     /** Användaren valde bevakningstid för pågående byten (SET-8). */
     data class SetSwitchWatchTtl(val days: Long) : SettingsEvent
+
+    /** Banken användaren handlar hos (SET-13). */
+    data class SetTradingPlatform(val platform: TradingPlatform) : SettingsEvent
 
     /** Tömmer hela databasen (SET-1). */
     data object ClearDatabase : SettingsEvent
@@ -227,8 +233,8 @@ class SettingsViewModel @Inject constructor(
                 lastBackup = backup.lastBackup,
                 driveBackupNeedsAuth = backup.driveNeedsAuth
             )
-        }.combine(preferences.switchWatchTtlDays) { state, ttlDays ->
-            state.copy(switchWatchTtlDays = ttlDays)
+        }.combine(combine(preferences.switchWatchTtlDays, preferences.tradingPlatform, ::Pair)) { state, (ttlDays, platform) ->
+            state.copy(switchWatchTtlDays = ttlDays, tradingPlatform = platform)
         }.combine(benchmarkState) { state, benchmark ->
             state.copy(
                 chosenBenchmarkName = benchmark.chosenName,
@@ -252,6 +258,7 @@ class SettingsViewModel @Inject constructor(
             SettingsEvent.ClearBenchmark -> clearBenchmark()
             is SettingsEvent.SetAccountType -> setAccountType(event.type)
             is SettingsEvent.SetSwitchWatchTtl -> setSwitchWatchTtl(event.days)
+            is SettingsEvent.SetTradingPlatform -> setTradingPlatform(event.platform)
             SettingsEvent.ClearDatabase -> clearDatabase()
             SettingsEvent.ClearedMessageDismissed -> onClearedMessageDismissed()
             is SettingsEvent.Export -> export(event.write)
@@ -366,6 +373,22 @@ class SettingsViewModel @Inject constructor(
             val previous = preferences.switchWatchTtlDays.first()
             if (previous == days) return@launch
             preferences.setSwitchWatchTtlDays(days)
+            fundPriceRefreshScheduler.triggerSwitchPlanScan()
+        }
+    }
+
+    /**
+     * Sparar banken (SET-13, issue #308) och, vid ett faktiskt byte, gör sparade jämförelser mot billigare
+     * alternativ inaktuella — de prövades mot den gamla bankens utbud — och begär en omräkning av bytesplanen
+     * (HEM-8), vars kandidater också prövas mot banken. Samma bank igen kostar ingenting, men valet sparas
+     * ändå: ett uttryckligt val av förvalet ska stå kvar om förvalet en dag ändras.
+     */
+    private fun setTradingPlatform(platform: TradingPlatform) {
+        viewModelScope.launch {
+            val previous = preferences.tradingPlatform.first()
+            preferences.setTradingPlatform(platform)
+            if (previous == platform) return@launch
+            fundMetadataRepository.clearComparisons()
             fundPriceRefreshScheduler.triggerSwitchPlanScan()
         }
     }

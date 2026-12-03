@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import se.kodhast.fonder.R
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.HoldingHeadline
@@ -52,6 +53,7 @@ import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ComparisonChart
 import se.kodhast.fonder.ui.diagram.FundLineChart
 import se.kodhast.fonder.ui.navigation.TransactionFormKey
+import se.kodhast.fonder.ui.settings.labelRes
 import se.kodhast.fonder.ui.theme.Gain
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
 import se.kodhast.fonder.ui.theme.ReturnColors
@@ -599,9 +601,11 @@ private fun FeeComparisonDetails(
     val feeComparison = state.feeComparison ?: return
     Column {
         SwitchGroupLabel(stringResource(R.string.fee_comparison_title))
+        // Banken köpbarheten prövas mot (SET-13); hos Avanza säger texten vad "köpbar" betyder där.
+        val explain = stringResource(R.string.format_fee_comparison_explain, stringResource(state.tradingPlatform.labelRes()))
         ItemRowText(
             title = null,
-            subtitle = stringResource(R.string.fee_comparison_explain),
+            subtitle = if (state.tradingPlatform == TradingPlatform.AVANZA) "$explain ${stringResource(R.string.fee_comparison_avanza_note)}" else explain,
             modifier = Modifier.padding(bottom = Spacing.xs)
         )
         when (feeComparison) {

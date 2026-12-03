@@ -17,6 +17,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 
@@ -96,6 +97,14 @@ class BackupFingerprintTest {
             BackupFingerprint.of(payload),
             BackupFingerprint.of(payload.copy(notificationsEnabled = !payload.notificationsEnabled))
         )
+    }
+
+    @Test
+    fun `ett byte av bank ger ett annat fingeravtryck`() {
+        // SET-13, issue #308: banken styr vilka råd appen ger – ett användarval, till skillnad från Sök hos.
+        val avanza = payload.copy(tradingPlatform = TradingPlatform.AVANZA.name)
+        assertNotEquals(BackupFingerprint.of(payload), BackupFingerprint.of(avanza))
+        assertNotEquals(BackupFingerprint.of(avanza), BackupFingerprint.of(avanza.copy(tradingPlatform = TradingPlatform.HANDELSBANKEN.name)))
     }
 
     @Test

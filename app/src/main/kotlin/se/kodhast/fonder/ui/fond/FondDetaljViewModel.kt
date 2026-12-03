@@ -53,6 +53,7 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.ChartSeriesNormalizer
@@ -179,7 +180,9 @@ data class FondDetaljUiState(
     /** Dialogen "Ange avgift" är öppen; null = stängd. */
     val feeDialog: FeeDialogState? = null,
     /** En målportfölj finns (SET-12): rådet säger att förslagen inte visas, som Beslut (ANA-10, NAV-9). */
-    val hasTarget: Boolean = false
+    val hasTarget: Boolean = false,
+    /** Banken användaren handlar hos (SET-13, issue #308) — avgiftsjämförelsens "verifierat köpbara hos …" (ANA-9). */
+    val tradingPlatform: TradingPlatform = TradingPlatform.DEFAULT
 ) {
     val loading: Boolean get() = fund is DetailUiState.Loading
 
@@ -534,6 +537,7 @@ class FondDetaljViewModel @AssistedInject constructor(
         // fem flöden med olika typer, och körstatusen ska ändå inte kunna räkna om fondens data.
         state.copy(priceRefreshing = refreshing)
     }.combine(feeDialog) { state, dialog -> state.copy(feeDialog = dialog) }
+        .combine(preferencesRepository.tradingPlatform) { state, platform -> state.copy(tradingPlatform = platform) }
         // Sist i kedjan: ett läsfel i vilken källa som helst (fonden, kurserna, planen,
         // bevakningarna) visas som fel i stället för att krascha fondkortet (NFR-6).
         .catchAsDetailError(AppErrors) { FondDetaljUiState(fund = it) }

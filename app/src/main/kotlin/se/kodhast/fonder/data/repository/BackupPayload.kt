@@ -110,7 +110,16 @@ data class BackupPayload(
      * **val**, därför med. Default null, så en fil från före valet läses som förvalet (Avanza) utan
      * att [FORMAT_VERSION] höjs; en okänd form (en nyare app) blir också förvalet vid återställning.
      */
-    val fundSearchChoice: String? = null
+    val fundSearchChoice: String? = null,
+    /**
+     * Banken användaren handlar hos, valet "Handlar hos" (SET-13, issue #308), som
+     * [se.kodhast.fonder.domain.model.TradingPlatform.name], null om inget val gjorts — ett **val**, därför
+     * med. Default null, så en fil från före valet läses som förvalet (Handelsbanken) utan att
+     * [FORMAT_VERSION] höjs; ett okänt värde (en nyare app) blir också förvalet vid återställning. Till
+     * skillnad från [fundSearchChoice] räknas valet i fingeravtrycket ([BackupFingerprint]): det styr vilka
+     * råd appen ger, inte bara var en sökning går.
+     */
+    val tradingPlatform: String? = null
 ) {
     companion object {
         /**

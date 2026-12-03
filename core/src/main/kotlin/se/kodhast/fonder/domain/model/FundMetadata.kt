@@ -19,9 +19,9 @@ package se.kodhast.fonder.domain.model
  * @param tags Fondens dimension-taggar (`tagList`) — krävs för att filtrera en cachad rad
  *   offline med samma semantik som källans egen filtrering, se [se.kodhast.fonder.domain.usecase.FundScreenFilter].
  * @param availableAtHandelsbanken Null = inte prövat. Sätts bara av
- *   [se.kodhast.fonder.data.repository.FundMetadataRepository.resolveHandelsbankenAvailability],
- *   som ISIN-verifierar mot fondlista-katalogen — ren namnmatchning räcker inte
- *   (andelsklassfamiljer, se issue #45).
+ *   [se.kodhast.fonder.data.repository.FundMetadataRepository.resolveAvailability] när banken är
+ *   Handelsbanken (SET-13), som ISIN-verifierar mot fondlista-katalogen — ren namnmatchning räcker inte
+ *   (andelsklassfamiljer, se issue #45). Köpbarheten hos Avanza sparas inte här; den följer av källan.
  * @param cheapestAlternativeIsin ISIN för det billigaste verifierat köpbara alternativet med
  *   identisk exponering (ANA-9), eller null. [comparisonResolvedAtEpochDay] avgör om null
  *   betyder "aldrig jämfört" eller "jämfört, inget billigare hittades" — se den för

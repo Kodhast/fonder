@@ -343,7 +343,14 @@ class FundPriceUpdateWorkerTest {
             queriesRun.add(query)
             return queryResult
         }
-        override suspend fun resolveHandelsbankenAvailability(isin: String): Boolean? = null
+        override suspend fun resolveAvailability(isin: String): Boolean? = null
+
+        // Som DAO:ns fråga (SET-13): varje sparad jämförelse blir "aldrig jämförd".
+        override suspend fun clearComparisons() {
+            metadataByIsin.replaceAll { _, row ->
+                row.copy(cheapestAlternativeIsin = null, cheapestAlternativeFee = null, shownAlternativeIsins = emptyList(), comparisonResolvedAtEpochDay = null)
+            }
+        }
         override fun observeFilterVocabulary() = flowOf(FundFilterVocabulary())
         override suspend fun knownRiskLevels(): List<Int> = emptyList()
         override suspend fun findSwitchCandidates(level: Int, excludeIsins: Set<String>): List<SwitchPlanCalc.Candidate> {
@@ -609,6 +616,32 @@ class FundPriceUpdateWorkerTest {
 
         FundPriceUpdateWorker.scanComparisons(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, suggestionRepo)
 
+        assertEquals(listOf("SE_BILLIG", "SE_NASTBILLIG"), suggestionRepo.recorded.map { it.buyIsin })
+    }
+
+    @Test
+    fun `efter ett byte av bank gors jamforelserna om och den gamla bankens alternativ spelas inte in`() = runTest {
+        // SET-13, issue #308: alternativen prövades mot den gamla bankens utbud. Jämförelser som var färska före
+        // bytet görs om (högst MAX_COMPARISONS_PER_RUN per körning, störst värde först), och för innehavet utanför
+        // körningens budget finns ingen sparad lista kvar att spela in som ett givet råd.
+        val today = testDay
+        setUpHoldingWithCheaperAlternative()
+        addLevelFiveHolding("ANDRA", "Andra", totalFee = 1.0, shares = 50.0, day = today)
+        addLevelFiveHolding("TREDJE", "Tredje", totalFee = 1.0, shares = 10.0, day = today)
+        fundByIsin["SE_GAMMAL"] = Fund(fundId = "SE_GAMMAL", name = "Gammal bank", isin = "SE_GAMMAL")
+        isinChainPrices["SE_GAMMAL"] = FundPrice(fundId = "SE_GAMMAL", epochDay = today.toEpochDay(), nav = 10.0)
+        listOf("SE_HELD", "SE_ANDRA", "SE_TREDJE").forEach { isin ->
+            metadataByIsin[isin] = metadataByIsin.getValue(isin).copy(
+                comparisonResolvedAtEpochDay = today.toEpochDay(),
+                shownAlternativeIsins = listOf("SE_GAMMAL")
+            )
+        }
+        val suggestionRepo = FakeSuggestionRecordRepository()
+
+        fakeFundMetadataRepo.clearComparisons()
+        FundPriceUpdateWorker.scanComparisons(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, suggestionRepo, today)
+
+        assertEquals(listOf("SE_HELD", "SE_ANDRA"), suggestCheaperAlternativesCalls.map { it.first })
         assertEquals(listOf("SE_BILLIG", "SE_NASTBILLIG"), suggestionRepo.recorded.map { it.buyIsin })
     }
 

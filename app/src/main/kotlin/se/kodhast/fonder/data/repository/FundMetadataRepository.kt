@@ -21,6 +21,7 @@ import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.FundScreenSortDirection
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundMetadataFreshness
 import se.kodhast.fonder.domain.usecase.FundNameKey
@@ -44,17 +45,34 @@ interface FundMetadataRepository {
     suspend fun query(query: FundScreenQuery): List<FundMetadata>
 
     /**
-     * Köpbarhet hos Handelsbanken för en fond som redan finns i cachen (via [isin]) — null om
-     * fonden inte är känd sedan tidigare (ingen namn/ISIN att slå upp med). Verifierar en
-     * namnkandidat i fondlista-katalogen mot [isin] (samma princip som `ImportFundMatcher`,
-     * TP-13) i stället för att lita på namnmatchning ensam (andelsklassfamiljer, issue #45).
-     * Resultatet (träff eller miss) cachas med en egen TTL ([FundMetadataFreshness]) — så
-     * samma fond inte slås upp om vid varje anrop.
+     * Köpbarhet hos banken användaren handlar hos (SET-13, issue #308) för en fond som redan finns i
+     * cachen (via [isin]) — null om svaret är okänt. Banken läses ur
+     * [PreferencesRepository.tradingPlatform] vid varje anrop.
      *
-     * En bevakad ETF ([InstrumentType.ETF], issue #304) prövas aldrig: den handlas på börsen, inte
-     * via fondlista-katalogen, och svaret är null (okänt) utan nätanrop.
+     * - **Handelsbanken:** null om fonden inte är känd sedan tidigare (ingen namn/ISIN att slå upp
+     *   med). Verifierar en namnkandidat i fondlista-katalogen mot [isin] (samma princip som
+     *   `ImportFundMatcher`, TP-13) i stället för att lita på namnmatchning ensam (andelsklassfamiljer,
+     *   issue #45). Resultatet (träff eller miss) cachas med en egen TTL ([FundMetadataFreshness]) — så
+     *   samma fond inte slås upp om vid varje anrop. En bevakad ETF ([InstrumentType.ETF], issue #304)
+     *   prövas aldrig: den handlas på börsen, inte via fondlista-katalogen, och svaret är null (okänt)
+     *   utan nätanrop.
+     * - **Avanza:** sant för en fond vars rad i cachen hämtats ur Avanza inom
+     *   [FundMetadataFreshness.AVAILABILITY_TTL_DAYS] — utan något nätanrop och utan fondlista.
+     *   Kandidaterna kommer ur Avanzas fondlista (`fund-guide/list`), som skriver raden med dagens datum,
+     *   så en kandidat ur ett färskt svar är alltid köpbar. Varje rad i cachen kommer från Avanza (fondlistan,
+     *   eller för en bevakad ETF Avanzas notering i kronor), så en färsk rad är en fond Avanza säljer. En
+     *   saknad eller äldre rad (kandidater ur cachen när källan inte svarar) är null: okänt, inte nej.
+     *   Svaret cachas inte — det följer av källan, och `availableAtHandelsbanken` behåller sin betydelse.
+     *   Fondlistan säger inte om en fond är stängd för köp; en sådan räknas ändå som köpbar.
      */
-    suspend fun resolveHandelsbankenAvailability(isin: String): Boolean?
+    suspend fun resolveAvailability(isin: String): Boolean?
+
+    /**
+     * Gör varje sparad jämförelse mot billigare alternativ till "aldrig jämförd" (SET-13, issue #308): efter ett
+     * byte av bank prövades alternativen mot fel utbud. Nästa jämförelse (Fonddetalj, bakgrundsskanningen) görs
+     * mot den nya banken.
+     */
+    suspend fun clearComparisons()
 
     /** Senast kända filtervokabulär, se [se.kodhast.fonder.data.datastore.PreferencesRepository.fundFilterVocabulary]. */
     fun observeFilterVocabulary(): Flow<FundFilterVocabulary>
@@ -244,7 +262,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
 
     /**
      * En färsk [FundMetadata] från källan bär aldrig köpbarhet eller jämförelseresultat (de
-     * sätts bara av [resolveHandelsbankenAvailability] respektive [suggestCheaperAlternatives])
+     * sätts bara av [resolveAvailability] respektive [suggestCheaperAlternatives])
      * — utan den här sammanslagningen skulle varje ny livehämtning tyst nollställa redan
      * uppslagen köpbarhet/jämförelse för en fond som råkar dyka upp i resultatet igen, i strid
      * med att "både träff och miss cachas" (TP-21) och att en persisterad jämförelse (HEM-6,
@@ -262,7 +280,20 @@ class AvanzaFundMetadataRepository @Inject constructor(
         )
     }
 
-    override suspend fun resolveHandelsbankenAvailability(isin: String): Boolean? {
+    override suspend fun resolveAvailability(isin: String): Boolean? = when (preferencesRepository.tradingPlatform.first()) {
+        TradingPlatform.HANDELSBANKEN -> resolveHandelsbankenAvailability(isin)
+        TradingPlatform.AVANZA -> resolveAvanzaAvailability(isin)
+    }
+
+    override suspend fun clearComparisons() = dao.clearComparisons()
+
+    /** Avanza: en färsk rad ur Avanza är en fond Avanza säljer — se [resolveAvailability]. Inget nätanrop. */
+    private suspend fun resolveAvanzaAvailability(isin: String): Boolean? {
+        val cached = dao.getByIsin(isin) ?: return null
+        return true.takeUnless { FundMetadataFreshness.isStale(cached.fetchedAtEpochDay, LocalDate.now()) }
+    }
+
+    private suspend fun resolveHandelsbankenAvailability(isin: String): Boolean? {
         val cached = dao.getByIsin(isin) ?: return null
 
         val resolvedAt = cached.availabilityResolvedAtEpochDay
@@ -330,7 +361,7 @@ class AvanzaFundMetadataRepository @Inject constructor(
         val verified = mutableListOf<FeeComparisonCalc.Alternative>()
         for (alternative in ranked.take(MAX_VERIFICATION_ATTEMPTS)) {
             if (verified.size >= MAX_VERIFIED_ALTERNATIVES) break
-            if (resolveHandelsbankenAvailability(alternative.candidate.isin) == true) {
+            if (resolveAvailability(alternative.candidate.isin) == true) {
                 verified += alternative
             }
         }
@@ -514,10 +545,10 @@ class AvanzaFundMetadataRepository @Inject constructor(
         var lookupFailed = false
         for (metadata in eligible.take(MAX_SWITCH_VERIFICATION_ATTEMPTS)) {
             if (verified.size >= MAX_SWITCH_CANDIDATES) break
-            when (resolveHandelsbankenAvailability(metadata.isin)) {
+            when (resolveAvailability(metadata.isin)) {
                 true -> verified += SwitchPlanCalc.Candidate(metadata, metadata.developmentOneYear!!)
 
-                // Null = okänt, inte "nej" (se resolveHandelsbankenAvailability) — räknas
+                // Null = okänt, inte "nej" (se resolveAvailability) — räknas
                 // fortfarande bort, men utfallet säger att det inte gick att kontrollera.
                 null -> lookupFailed = true
 

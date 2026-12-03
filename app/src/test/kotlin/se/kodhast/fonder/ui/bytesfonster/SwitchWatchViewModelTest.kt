@@ -42,6 +42,7 @@ import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
@@ -251,6 +252,43 @@ class SwitchWatchViewModelTest {
 
         assertEquals(SwitchWatchEmptyReason.NONE_AVAILABLE, state.content.emptyReason)
         assertEquals(5, state.content.targetLevel)
+    }
+
+    @Test
+    fun `tomlaget bar banken anvandaren handlar hos`() = runTest(dispatcher) {
+        // SET-13, issue #308: "gick att köpa hos <bank>" – Handelsbanken som förval, Avanza när det valts.
+        val watchId = startWatch(targetLevel = 5)
+        assertEquals(TradingPlatform.HANDELSBANKEN, settledState(viewModel(watchId)).content.tradingPlatform)
+
+        preferences.setTradingPlatform(TradingPlatform.AVANZA)
+        val state = settledState(viewModel(watchId))
+
+        assertEquals(SwitchWatchEmptyReason.NONE_AVAILABLE, state.content.emptyReason)
+        assertEquals(TradingPlatform.AVANZA, state.content.tradingPlatform)
+    }
+
+    @Test
+    fun `byte av bank mitt i ett pagaende byte lamnar de sparade alternativen ororda`() = runTest(dispatcher) {
+        val saved = listOf(
+            SwitchWatchCandidate(isin = "SE_A", name = "Fond SE_A", position = 0),
+            SwitchWatchCandidate(isin = "SE_B", name = "Fond SE_B", position = 1)
+        )
+        val watchId = startWatch(targetLevel = 5, candidates = saved)
+        val vm = viewModel(watchId)
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            preferences.setTradingPlatform(TradingPlatform.AVANZA)
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertEquals(TradingPlatform.AVANZA, state.content.tradingPlatform)
+            assertEquals(listOf("SE_A", "SE_B"), state.content.rows.map { it.isin }.sorted())
+            cancelAndIgnoreRemainingEvents()
+        }
+        // Inga nya förslag hämtas av bytet självt – nya förslag (nivåbyte, Försök igen) prövas mot den nya banken.
+        assertTrue(metadataRepo.switchCandidateCalls.isEmpty())
+        assertEquals(listOf("SE_A", "SE_B"), switchWatchRepo.watches.value.single().candidates.map { it.isin })
     }
 
     @Test

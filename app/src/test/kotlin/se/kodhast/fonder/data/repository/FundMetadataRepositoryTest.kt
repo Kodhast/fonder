@@ -33,8 +33,10 @@ import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.FundMetadataFreshness
 import se.kodhast.fonder.domain.usecase.FundNameKey
+import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.testing.XNAS_SEARCH_HITS
 
 private class FakeAvanzaSource(var response: String = """{"fundListViews":[],"totalNoFunds":0,"filterCounts":{}}""") : AvanzaSource {
@@ -98,6 +100,11 @@ private class FakeFundMetadataDao : FundMetadataDao {
     }
     override suspend fun deleteAll() {
         stored.clear()
+    }
+    override suspend fun clearComparisons() {
+        stored.replaceAll { _, row ->
+            row.copy(cheapestAlternativeIsin = null, cheapestAlternativeFee = null, shownAlternativeIsinsJson = "[]", comparisonResolvedAtEpochDay = null)
+        }
     }
 }
 
@@ -348,16 +355,16 @@ class FundMetadataRepositoryTest {
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability fond som inte finns i cachen ger null`() = runTest {
+    fun `resolveAvailability fond som inte finns i cachen ger null`() = runTest {
         val fundPriceRepo = FakeFundPriceRepository()
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        assertNull(repository.resolveHandelsbankenAvailability("OKAND"))
+        assertNull(repository.resolveAvailability("OKAND"))
         assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability isin-verifierad traff satter true och cachar`() = runTest {
+    fun `resolveAvailability isin-verifierad traff satter true och cachar`() = runTest {
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Länsförsäkringar Sverige Index")
         val fundPriceRepo = FakeFundPriceRepository(
             catalog = catalogOf(LF_SVERIGE_INDEX_X1),
@@ -365,7 +372,7 @@ class FundMetadataRepositoryTest {
         )
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        val available = repository.resolveHandelsbankenAvailability("SE1")
+        val available = repository.resolveAvailability("SE1")
 
         assertEquals(true, available)
         assertEquals(true, dao.stored["SE1"]?.availableAtHandelsbanken)
@@ -373,7 +380,7 @@ class FundMetadataRepositoryTest {
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability ingen verifierad traff ger false och cachar missen`() = runTest {
+    fun `resolveAvailability ingen verifierad traff ger false och cachar missen`() = runTest {
         // Katalogen hämtades men innehöll ingen fond som ISIN-verifierade — ett riktigt svar,
         // som därför får cachas. Jämför testet nedan, där katalogen inte gick att hämta alls.
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Länsförsäkringar Sverige Index")
@@ -389,27 +396,27 @@ class FundMetadataRepositoryTest {
         )
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        val available = repository.resolveHandelsbankenAvailability("SE1")
+        val available = repository.resolveAvailability("SE1")
 
         assertEquals(false, available)
         assertEquals(false, dao.stored["SE1"]?.availableAtHandelsbanken)
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability tom katalog ger null och cachar inget`() = runTest {
+    fun `resolveAvailability tom katalog ger null och cachar inget`() = runTest {
         // Issue #153: källans brandväggskontroll gav en tom katalog, som lästes som "går inte att
         // köpa" och cachades i 30 dygn. Källan listar ~1500 fonder — tom är ett svar som inte kom fram.
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Helt Okänd Fond")
         val fundPriceRepo = FakeFundPriceRepository(catalog = FundCatalog(companies = emptyList(), funds = emptyList()))
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        assertNull(repository.resolveHandelsbankenAvailability("SE1"))
+        assertNull(repository.resolveAvailability("SE1"))
         assertNull(dao.stored["SE1"]?.availableAtHandelsbanken)
         assertNull(dao.stored["SE1"]?.availabilityResolvedAtEpochDay)
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability olast fondsida ger null i stallet for false`() = runTest {
+    fun `resolveAvailability olast fondsida ger null i stallet for false`() = runTest {
         // En namnträff vars sida inte gick att läsa (lookupIsin null) är okänd, inte en miss.
         dao.stored["SE1"] = fundMetadataEntity(isin = "SE1", name = "Länsförsäkringar Sverige Index")
         val fundPriceRepo = FakeFundPriceRepository(
@@ -418,12 +425,12 @@ class FundMetadataRepositoryTest {
         )
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        assertNull(repository.resolveHandelsbankenAvailability("SE1"))
+        assertNull(repository.resolveAvailability("SE1"))
         assertNull(dao.stored["SE1"]?.availableAtHandelsbanken)
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability utan katalog ger null, cachar inget och forsoker igen`() = runTest {
+    fun `resolveAvailability utan katalog ger null, cachar inget och forsoker igen`() = runTest {
         // Regression: en katalog som inte kunde hämtas gav tidigare ett `false` som såg
         // auktoritativt ut och cachades i AVAILABILITY_TTL_DAYS dygn — en enda offline-körning
         // kunde därmed tyst slå ut både ANA-9 och hela bytesplanen i en månad.
@@ -431,19 +438,19 @@ class FundMetadataRepositoryTest {
         val fundPriceRepo = FakeFundPriceRepository(catalog = null, isinByFundId = mapOf("X1" to "SE1"))
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        assertNull(repository.resolveHandelsbankenAvailability("SE1"))
+        assertNull(repository.resolveAvailability("SE1"))
         assertNull(dao.stored["SE1"]?.availableAtHandelsbanken)
         assertNull(dao.stored["SE1"]?.availabilityResolvedAtEpochDay)
 
         // Ingen cachad miss står i vägen när katalogen är tillgänglig igen.
         fundPriceRepo.catalog = catalogOf(LF_SVERIGE_INDEX_X1)
 
-        assertEquals(true, repository.resolveHandelsbankenAvailability("SE1"))
+        assertEquals(true, repository.resolveAvailability("SE1"))
         assertEquals(true, dao.stored["SE1"]?.availableAtHandelsbanken)
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability redan farsk cache anvands utan ny uppslagning`() = runTest {
+    fun `resolveAvailability redan farsk cache anvands utan ny uppslagning`() = runTest {
         dao.stored["SE1"] = fundMetadataEntity(
             isin = "SE1",
             name = "Fond",
@@ -453,14 +460,14 @@ class FundMetadataRepositoryTest {
         val fundPriceRepo = FakeFundPriceRepository()
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        val available = repository.resolveHandelsbankenAvailability("SE1")
+        val available = repository.resolveAvailability("SE1")
 
         assertEquals(true, available)
         assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability inaktuell cache loser upp pa nytt`() = runTest {
+    fun `resolveAvailability inaktuell cache loser upp pa nytt`() = runTest {
         dao.stored["SE1"] = fundMetadataEntity(
             isin = "SE1",
             name = "Länsförsäkringar Sverige Index",
@@ -473,7 +480,7 @@ class FundMetadataRepositoryTest {
         )
         val repository = repo(FakeAvanzaSource(), fundPriceRepo)
 
-        val available = repository.resolveHandelsbankenAvailability("SE1")
+        val available = repository.resolveAvailability("SE1")
 
         assertEquals(true, available)
         assertEquals(1, fundPriceRepo.fetchFundCatalogCallCount)
@@ -920,12 +927,12 @@ class FundMetadataRepositoryTest {
     }
 
     @Test
-    fun `resolveHandelsbankenAvailability provar aldrig en ETF mot fondlista-katalogen`() = runTest {
+    fun `resolveAvailability provar aldrig en ETF mot fondlista-katalogen`() = runTest {
         transactionRepository.funds.value = listOf(etfFund)
         dao.stored[etfIsin] = fundMetadataEntity(isin = etfIsin, name = "Xtrackers NASDAQ 100 UCITS ETF 1C")
         val fundPriceRepo = FakeFundPriceRepository()
 
-        assertNull(repo(FakeAvanzaSource(), fundPriceRepo).resolveHandelsbankenAvailability(etfIsin))
+        assertNull(repo(FakeAvanzaSource(), fundPriceRepo).resolveAvailability(etfIsin))
         assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
         assertNull(dao.stored[etfIsin]?.availabilityResolvedAtEpochDay)
     }
@@ -1209,6 +1216,124 @@ class FundMetadataRepositoryTest {
         val result = repository.findSwitchCandidates(level = 3, excludeIsins = emptySet())
 
         assertEquals(listOf("SE_HOG", "SE_MELLAN", "SE_LAG"), result.map { it.metadata.isin })
+    }
+
+    // --- Köpbarhet hos vald bank (SET-13, issue #308) ---
+
+    /** Kandidaten SE_CAND på nivå 3 ur Avanzas fondlista; [fundPriceRepo]s katalog saknar den (hos Handelsbanken inte köpbar). */
+    private suspend fun searchCandidateMissingInFondlista(fundPriceRepo: FakeFundPriceRepository): SwitchPlanCalc.CandidateSearch {
+        val candidateView = fundView("SE_CAND", "Kandidatfond", totalFee = 0.3, indexFund = false, tags = emptyList(), risk = 3, developmentOneYear = 0.12)
+        return repo(FakeAvanzaSource(fullListJson(1, listOf(candidateView))), fundPriceRepo).searchSwitchCandidates(level = 3, excludeIsins = emptySet())
+    }
+
+    @Test
+    fun `Avanza - kandidaterna ur fondlistan ar kopbara utan nagon fraga mot fondlista`() = runTest {
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        val fundPriceRepo = FakeFundPriceRepository(catalog = UNRELATED_CATALOG)
+
+        val search = searchCandidateMissingInFondlista(fundPriceRepo)
+
+        assertEquals(listOf("SE_CAND"), search.candidates.map { it.metadata.isin })
+        assertFalse(search.lookupFailed)
+        assertEquals("ingen fråga mot fondlista-katalogen", 0, fundPriceRepo.fetchFundCatalogCallCount)
+        assertEquals("inget ISIN-uppslag mot fondlista", 0, fundPriceRepo.lookupIsinCallCount)
+        // Svaret cachas inte: kolumnen gäller Handelsbanken och behåller sin betydelse.
+        assertNull(dao.stored["SE_CAND"]?.availableAtHandelsbanken)
+        assertNull(dao.stored["SE_CAND"]?.availabilityResolvedAtEpochDay)
+    }
+
+    @Test
+    fun `Handelsbanken - samma kandidat provas mot fondlista och ar inte kopbar`() = runTest {
+        // Förvalet: beteendet före SET-13 är oförändrat.
+        assertEquals(TradingPlatform.HANDELSBANKEN, preferencesRepository.tradingPlatform.first())
+        val fundPriceRepo = FakeFundPriceRepository(catalog = UNRELATED_CATALOG)
+
+        val search = searchCandidateMissingInFondlista(fundPriceRepo)
+
+        assertTrue(search.candidates.isEmpty())
+        assertFalse(search.lookupFailed)
+        assertEquals(1, fundPriceRepo.fetchFundCatalogCallCount)
+        assertEquals(false, dao.stored["SE_CAND"]?.availableAtHandelsbanken)
+    }
+
+    @Test
+    fun `Avanza - billigare alternativ verifieras utan fondlista`() = runTest {
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        val heldTags = listOf("Aktiefond" to "TYPE", "Sverige" to "COMMON_REGION", "Index" to "INDEX")
+        val heldView = fundView("SE_HELD", "Sverigefond Index A", totalFee = 0.73, indexFund = true, tags = heldTags)
+        val candidateView = fundView("SE_CAND", "Sverigefond Index B", totalFee = 0.21, indexFund = true, tags = heldTags)
+        val source = FakeAvanzaSource()
+        source.enqueue(fullListJson(1, listOf(heldView)), fullListJson(1, listOf(candidateView)))
+        val fundPriceRepo = FakeFundPriceRepository(catalog = null)
+
+        val result = repo(source, fundPriceRepo).suggestCheaperAlternatives("SE_HELD", holdingValue = 300_000.0)
+
+        assertEquals(listOf("SE_CAND"), result?.map { it.candidate.isin })
+        assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
+        assertEquals("SE_CAND", dao.stored["SE_HELD"]?.cheapestAlternativeIsin)
+    }
+
+    @Test
+    fun `Avanza - en rad som inte hamtats nyligen eller saknas ar okand, inte kopbar`() = runTest {
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        val today = LocalDate.now().toEpochDay()
+        dao.stored["SE_FARSK"] = cachedEntity("SE_FARSK", "Färsk", fetchedAtEpochDay = today - FundMetadataFreshness.AVAILABILITY_TTL_DAYS)
+        dao.stored["SE_GAMMAL"] = cachedEntity("SE_GAMMAL", "Gammal", fetchedAtEpochDay = today - FundMetadataFreshness.AVAILABILITY_TTL_DAYS - 1)
+        val fundPriceRepo = FakeFundPriceRepository()
+        val repository = repo(FakeAvanzaSource(), fundPriceRepo)
+
+        assertEquals(true, repository.resolveAvailability("SE_FARSK"))
+        assertNull(repository.resolveAvailability("SE_GAMMAL"))
+        assertNull(repository.resolveAvailability("OKAND"))
+        assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
+    }
+
+    @Test
+    fun `Avanza - kandidater ur en gammal cache nar kallan inte svarar sager att kontrollen misslyckades`() = runTest {
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        dao.stored["SE_CAND"] = cachedEntity("SE_CAND", "Kandidatfond", fetchedAtEpochDay = LocalDate.now().toEpochDay() - 60)
+            .copy(risk = 3, developmentOneYear = 0.12)
+
+        val search = repo(FailingAvanzaSource()).searchSwitchCandidates(level = 3, excludeIsins = emptySet())
+
+        assertTrue(search.candidates.isEmpty())
+        assertTrue("okänt, inte nej – Pågående byte erbjuder Försök igen (ANA-13)", search.lookupFailed)
+    }
+
+    @Test
+    fun `Avanza - en bevakad ETF med rad ur Avanzas notering raknas som kopbar utan natanrop`() = runTest {
+        // Raden skrivs bara när ETF:en har en notering i kronor hos Avanza (issue #304).
+        preferencesRepository.setTradingPlatform(TradingPlatform.AVANZA)
+        transactionRepository.funds.value = listOf(etfFund)
+        dao.stored[etfIsin] = cachedEntity(etfIsin, "Xtrackers NASDAQ 100 UCITS ETF 1C")
+        val source = FakeAvanzaSource()
+        val fundPriceRepo = FakeFundPriceRepository()
+
+        assertEquals(true, repo(source, fundPriceRepo).resolveAvailability(etfIsin))
+        assertEquals(0, source.instrumentSearchCount + source.etfDetailsCount + source.fetchFundListCallCount)
+        assertEquals(0, fundPriceRepo.fetchFundCatalogCallCount)
+    }
+
+    @Test
+    fun `clearComparisons gor sparade jamforelser till aldrig jamforda men ror inte kopbarheten`() = runTest {
+        val today = LocalDate.now().toEpochDay()
+        dao.stored["SE_HELD"] = cachedEntity("SE_HELD", "Innehavet").copy(
+            availableAtHandelsbanken = true,
+            availabilityResolvedAtEpochDay = today,
+            cheapestAlternativeIsin = "SE_CAND",
+            cheapestAlternativeFee = 0.21,
+            shownAlternativeIsinsJson = "[\"SE_CAND\"]",
+            comparisonResolvedAtEpochDay = today
+        )
+
+        repo(FakeAvanzaSource()).clearComparisons()
+
+        val row = dao.stored.getValue("SE_HELD").toDomain()
+        assertNull(row.cheapestAlternativeIsin)
+        assertNull(row.cheapestAlternativeFee)
+        assertEquals(emptyList<String>(), row.shownAlternativeIsins)
+        assertNull("inaktuell: görs om av nästa jämförelse (HEM-6)", row.comparisonResolvedAtEpochDay)
+        assertEquals(true, row.availableAtHandelsbanken)
     }
 
     private fun fundMetadataEntity(

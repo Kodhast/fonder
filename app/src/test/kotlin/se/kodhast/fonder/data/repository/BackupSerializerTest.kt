@@ -30,6 +30,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.TimeHorizon
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 
@@ -50,6 +51,7 @@ class BackupSerializerTest {
         switchWatchTtlDays = 60L,
         notificationsEnabled = true,
         fundSearchChoice = FundSearchChoice.Company("4711").encoded,
+        tradingPlatform = TradingPlatform.AVANZA.name,
         funds = listOf(
             Fund(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"),
             // Issue #304: en börshandlad fond med avgiften angiven av användaren (0,20 %). Fond A har
@@ -279,7 +281,7 @@ class BackupSerializerTest {
                 "formatVersion", "exportedAtEpochMillis", "funds", "transactions",
                 "suggestionRecords", "switchWatches", "suggestionDismissals", "riskProfile", "accountType",
                 "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled", "targetPortfolio",
-                "fundSearchChoice"
+                "fundSearchChoice", "tradingPlatform"
             ),
             root.keys
         )
@@ -405,6 +407,26 @@ class BackupSerializerTest {
         assertNull(gammal.fundSearchChoice)
         assertEquals(FundSearchChoice.Avanza, FundSearchChoice.decode(gammal.fundSearchChoice))
         assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
+    }
+
+    @Test
+    fun `Handlar hos-valet overlever och en aldre fil utan det lases som Handelsbanken`() {
+        // SET-13, issue #308: ett val, därför i kontraktet. En fil från före valet saknar nyckeln helt —
+        // samma formatversion, och återställningen ger då förvalet (Handelsbanken).
+        val restored = BackupSerializer.decode(BackupSerializer.encode(fullPayload())).getOrThrow()
+        assertEquals("AVANZA", restored.tradingPlatform)
+        assertEquals(TradingPlatform.AVANZA, TradingPlatform.decode(restored.tradingPlatform))
+
+        val utanVal = BackupSerializer.encode(fullPayload()).replace(Regex(",\\s*\"tradingPlatform\": \"[^\"]*\""), "")
+        assertFalse(utanVal.contains("tradingPlatform"))
+        val gammal = BackupSerializer.decode(utanVal).getOrThrow()
+        assertNull(gammal.tradingPlatform)
+        assertEquals(TradingPlatform.HANDELSBANKEN, TradingPlatform.decode(gammal.tradingPlatform))
+        assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
+
+        // En bank från en nyare app läses, och blir förvalet vid återställningen – aldrig en avvisad fil.
+        val nyare = BackupSerializer.decode(BackupSerializer.encode(fullPayload().copy(tradingPlatform = "NORDNET"))).getOrThrow()
+        assertEquals(TradingPlatform.HANDELSBANKEN, TradingPlatform.decode(nyare.tradingPlatform))
     }
 
     @Test
@@ -643,8 +665,14 @@ class BackupSerializerTest {
     fun `en fil fran fore paketbytet lases utan att nagot tappas`() {
         val text = checkNotNull(javaClass.getResource("/backup/fore-paketbytet-253.json")).readText()
         // Filen är äldre än fondens instrumenttyp och angivna avgift (#304) och valet Notiser (#311) och målportföljen (#306): de
-        // läses som standardvärden, och de nycklarna är de enda som skiljer dagens kodning från filen. Likaså valet Sök hos (#327).
-        val expected = fullPayload().utanInstrumentfalten().copy(notificationsEnabled = false, targetPortfolio = null, fundSearchChoice = null)
+        // läses som standardvärden, och de nycklarna är de enda som skiljer dagens kodning från filen. Likaså valet Sök hos (#327)
+        // och valet Handlar hos (#308).
+        val expected = fullPayload().utanInstrumentfalten().copy(
+            notificationsEnabled = false,
+            targetPortfolio = null,
+            fundSearchChoice = null,
+            tradingPlatform = null
+        )
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
         assertEquals(expected, BackupSerializer.decode(text).getOrThrow())
@@ -664,6 +692,6 @@ class BackupSerializerTest {
         val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
 
         /** Toppnivåfält som tillkommit efter filen i testet ovan, alla med default. */
-        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice")
+        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform")
     }
 }

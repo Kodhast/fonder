@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.merge
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundDao
+import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.daos.SuggestionDismissalDao
 import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
 import se.kodhast.fonder.data.room.daos.SwitchWatchDao
@@ -28,6 +29,7 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchWithCandidates
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.FundSearchChoice
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 /**
@@ -82,6 +84,7 @@ class LocalBackupRepository @Inject constructor(
     private val suggestionRecordDao: SuggestionRecordDao,
     private val switchWatchDao: SwitchWatchDao,
     private val suggestionDismissalDao: SuggestionDismissalDao,
+    private val fundMetadataDao: FundMetadataDao,
     private val preferences: PreferencesRepository
 ) : BackupRepository {
 
@@ -101,7 +104,8 @@ class LocalBackupRepository @Inject constructor(
         switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
         targetPortfolio = preferences.targetPortfolio.first(),
         notificationsEnabled = preferences.notificationsEnabled.first(),
-        fundSearchChoice = preferences.fundSearchChoiceSetting.first()
+        fundSearchChoice = preferences.fundSearchChoiceSetting.first(),
+        tradingPlatform = preferences.tradingPlatformSetting.first()
     )
 
     /**
@@ -202,6 +206,14 @@ class LocalBackupRepository @Inject constructor(
             payload.fundSearchChoice
                 ?.let { preferences.setFundSearchChoice(FundSearchChoice.decode(it)) }
                 ?: preferences.clearFundSearchChoice()
+            // "Handlar hos" (SET-13, issue #308): samma sak – en fil utan valet ger förvalet Handelsbanken, ett okänt
+            // värde likaså. Byter återställningen bank gjordes cachens jämförelser mot fel utbud: de görs om
+            // (samma regel som bytet i Inställningar).
+            val platformBefore = preferences.tradingPlatform.first()
+            payload.tradingPlatform
+                ?.let { preferences.setTradingPlatform(TradingPlatform.decode(it)) }
+                ?: preferences.clearTradingPlatform()
+            if (TradingPlatform.decode(payload.tradingPlatform) != platformBefore) fundMetadataDao.clearComparisons()
             // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
             // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()
@@ -220,7 +232,8 @@ class LocalBackupRepository @Inject constructor(
  * DataStore-halvan av [LocalBackupRepository.observeChanges]: en signal när en inställning som räknas i
  * fingeravtrycket ([BackupFingerprint]) ändras, med en första signal per inställning. Bara de – inte valet
  * "Sök hos", som ingår i kopian men inte i fingeravtrycket – och bara vid en verklig ändring: DataStore ger ett
- * nytt värde i varje flöde vid varje skrivning, också av driftstatus som senaste kursuppdatering.
+ * nytt värde i varje flöde vid varje skrivning, också av driftstatus som senaste kursuppdatering. Banken (SET-13)
+ * läses rå, som i kopian: ett första uttryckligt val av förvalet ändrar fingeravtrycket.
  */
 internal fun contractSettingChanges(preferences: PreferencesRepository): Flow<Unit> = merge(
     preferences.riskProfile.distinctUntilChanged().map { },
@@ -229,7 +242,8 @@ internal fun contractSettingChanges(preferences: PreferencesRepository): Flow<Un
     preferences.chosenBenchmarkIsin.distinctUntilChanged().map { },
     preferences.switchWatchTtlDaysSetting.distinctUntilChanged().map { },
     preferences.targetPortfolio.distinctUntilChanged().map { },
-    preferences.notificationsEnabled.distinctUntilChanged().map { }
+    preferences.notificationsEnabled.distinctUntilChanged().map { },
+    preferences.tradingPlatformSetting.distinctUntilChanged().map { }
 )
 
 /** Room-tabellerna som bär backup-kontraktet — se [LocalBackupRepository.observeChanges]. */

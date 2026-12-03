@@ -407,7 +407,9 @@
     <string name="analys_sharpe_explain" formatted="false">Avkastning i förhållande till risken (svängningarna). Högre är bättre — du har fått mer betalt per enhet risk. Under 0 betyder att fonden gått back under perioden. Ett jämförelsetal mellan fonder, inte ett betyg på om du ska sälja. Räknas på samma 3 eller 1 år som volatiliteten. Riskfri ränta är satt till 0 %, så kvoten blir något högre än i fondbolagens egna siffror.</string>
     <!-- Billigare alternativ (ANA-9, issue #59) — appens första rådgivande kort -->
     <string name="fee_comparison_title">Billigare alternativ</string>
-    <string name="fee_comparison_explain">Jämför totalavgift mellan fonder med samma fondtyp, region, inriktning och indexstatus, verifierat köpbara hos Handelsbanken. Jämför inte innehav, historisk avkastning eller risk — bara avgiften för samma sorts exponering.</string>
+    <!-- %1$s: banken användaren handlar hos (SET-13), t.ex. "Handelsbanken". -->
+    <string name="format_fee_comparison_explain">Jämför totalavgift mellan fonder med samma fondtyp, region, inriktning och indexstatus, verifierat köpbara hos %1$s. Jämför inte innehav, historisk avkastning eller risk — bara avgiften för samma sorts exponering.</string>
+    <string name="fee_comparison_avanza_note">Köpbar betyder här att fonden finns i Avanzas fondlista. Listan visar inte om en fond är stängd för köp, så kontrollera hos Avanza innan du byter.</string>
     <string name="fee_comparison_loading">Letar efter billigare alternativ …</string>
     <string name="fee_comparison_unavailable">Kunde inte jämföras — fonden saknar ISIN eller känd avgift.</string>
     <string name="fee_comparison_none_cheaper">Redan bland de billigaste i sin kategori.</string>
@@ -499,6 +501,11 @@
     <string name="settings_riskprofile_body">Sätt en målfördelning för portföljen och jämför den mot dina innehav.</string>
     <!-- Kontotyp (SET-4, issue #70) -->
     <string name="settings_account_type_section">Kontotyp</string>
+    <!-- Handlar hos (SET-13, issue #308) -->
+    <string name="settings_trading_platform_section">Handlar hos</string>
+    <string name="settings_trading_platform_body">Bytesförslag och billigare alternativ visar bara fonder som går att köpa hos banken du väljer.</string>
+    <string name="trading_platform_handelsbanken">Handelsbanken</string>
+    <string name="trading_platform_avanza">Avanza</string>
     <string name="settings_switch_watch_ttl_section">Bevakning av byten</string>
     <string name="settings_switch_watch_ttl_body">Hur många dagar ett pågående byte bevakas efter säljdagen. Så länge räknas likviden som pengar på väg i bytesplanen. Sedan stängs bytet som utgånget.</string>
     <string name="settings_switch_watch_ttl_note">Väljer du en kortare tid stängs öppna byten som är äldre än så. Ett stängt byte öppnas inte igen.</string>
@@ -730,7 +737,7 @@
     <string name="switch_watch_filling">Hämtar förslag på alternativ…</string>
     <string name="switch_watch_empty_body">Inga alternativ bevakas än. Lägg till de fonder du överväger att byta till.</string>
     <string name="format_switch_watch_empty_no_level">Appen känner inte till risknivån för %1$s, så den kan inte föreslå alternativ. Lägg till egna nedan.</string>
-    <string name="format_switch_watch_empty_none_available">Ingen av de bästa fonderna på risknivå %1$d gick att köpa hos Handelsbanken. Lägg till egna nedan.</string>
+    <string name="format_switch_watch_empty_none_available">Ingen av de bästa fonderna på risknivå %1$d gick att köpa hos %2$s. Lägg till egna nedan.</string>
     <string name="switch_watch_empty_lookup_failed">Det gick inte att kontrollera vilka fonder som går att köpa just nu.</string>
     <string name="switch_watch_retry">Försök igen</string>
     <string name="switch_watch_level_title">Köp på risknivå</string>
@@ -746,7 +753,7 @@
     <string name="format_switch_watch_alternatives_heading_index">Sedan säljdagen · nivå %1$d · indexfonder</string>
     <string name="switch_watch_index_only">Bara indexfonder</string>
     <string name="format_switch_watch_empty_index_title">Inga köpbara indexfonder på nivå %1$d</string>
-    <string name="format_switch_watch_empty_index_body">Ingen av de bästa indexfonderna på risknivå %1$d gick att köpa hos Handelsbanken. Stäng av ”Bara indexfonder”, välj en annan nivå eller lägg till egna nedan.</string>
+    <string name="format_switch_watch_empty_index_body">Ingen av de bästa indexfonderna på risknivå %1$d gick att köpa hos %2$s. Stäng av ”Bara indexfonder”, välj en annan nivå eller lägg till egna nedan.</string>
     <string name="switch_watch_level_footer">Byter du nivå hämtar appen nya förslag på den nivån. Alternativ du lagt till själv ligger kvar. Likviden räknas på vald nivå i bytesplanen.</string>
     <string name="switch_watch_missing_title">Bevakningen finns inte</string>
     <string name="switch_watch_missing_body">Det pågående bytet har tagits bort eller återställts bort. Starta en ny bevakning från Sålda fonder eller från ett bytesförslag.</string>

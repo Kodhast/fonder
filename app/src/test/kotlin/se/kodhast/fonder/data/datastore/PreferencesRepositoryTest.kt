@@ -31,6 +31,7 @@ import se.kodhast.fonder.domain.model.RiskProfileAnswers
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.TimeHorizon
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 /**
@@ -341,6 +342,36 @@ class PreferencesRepositoryTest {
         dataStore.edit { it[stringPreferencesKey("fund_search_choice")] = "nordnet" }
 
         assertEquals(FundSearchChoice.Avanza, repository.fundSearchChoice.first())
+    }
+
+    // --- Handlar hos (SET-13, issue #308) ---
+
+    @Test
+    fun `Handlar hos ar Handelsbanken innan nagot val gjorts`() = runTest {
+        assertNull(repository.tradingPlatformSetting.first())
+        assertEquals(TradingPlatform.HANDELSBANKEN, repository.tradingPlatform.first())
+    }
+
+    @Test
+    fun `Handlar hos rundturar for varje val och kan nollstallas`() = runTest {
+        listOf(TradingPlatform.AVANZA, TradingPlatform.HANDELSBANKEN).forEach { platform ->
+            repository.setTradingPlatform(platform)
+            assertEquals(platform, repository.tradingPlatform.first())
+            assertEquals(platform.name, repository.tradingPlatformSetting.first())
+        }
+
+        repository.clearTradingPlatform()
+        assertNull(repository.tradingPlatformSetting.first())
+        assertEquals(TradingPlatform.HANDELSBANKEN, repository.tradingPlatform.first())
+    }
+
+    @Test
+    fun `ett okant sparat Handlar hos-varde lases som Handelsbanken`() = runTest {
+        dataStore.edit { it[stringPreferencesKey("trading_platform")] = "NORDNET" }
+
+        assertEquals(TradingPlatform.HANDELSBANKEN, repository.tradingPlatform.first())
+        // Det råa värdet står kvar – säkerhetskopian skriver det användaren (eller en nyare app) sparat.
+        assertEquals("NORDNET", repository.tradingPlatformSetting.first())
     }
 
     // --- Trasig inställningsfil ---

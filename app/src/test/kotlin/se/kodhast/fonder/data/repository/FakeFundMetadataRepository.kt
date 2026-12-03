@@ -27,7 +27,14 @@ open class FakeFundMetadataRepository(
 
     override suspend fun query(query: FundScreenQuery): List<FundMetadata> = emptyList()
 
-    override suspend fun resolveHandelsbankenAvailability(isin: String): Boolean? = null
+    override suspend fun resolveAvailability(isin: String): Boolean? = null
+
+    /** Antal [clearComparisons]-anrop — driver att ett byte av bank gör jämförelserna inaktuella (SET-13). */
+    var clearComparisonsCount = 0
+
+    override suspend fun clearComparisons() {
+        clearComparisonsCount++
+    }
 
     override fun observeFilterVocabulary(): Flow<FundFilterVocabulary> = flowOf(FundFilterVocabulary())
 

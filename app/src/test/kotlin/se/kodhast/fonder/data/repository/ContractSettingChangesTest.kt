@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.FundSearchChoice
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.testing.testPreferencesRepository
 
 /**
@@ -31,7 +32,7 @@ class ContractSettingChangesTest {
         contractSettingChanges(preferences).test {
             // En första signal per inställning.
             advanceUntilIdle()
-            repeat(7) { awaitItem() }
+            repeat(8) { awaitItem() }
             expectNoEvents()
 
             preferences.setFundSearchChoice(FundSearchChoice.AllCompanies)
@@ -42,6 +43,14 @@ class ContractSettingChangesTest {
             preferences.setThemeMode(ThemeMode.DARK)
             advanceUntilIdle()
             awaitItem()
+            expectNoEvents()
+
+            // Banken (SET-13) räknas i fingeravtrycket – ett byte signalerar, samma bank igen gör det inte.
+            preferences.setTradingPlatform(TradingPlatform.AVANZA)
+            advanceUntilIdle()
+            awaitItem()
+            preferences.setTradingPlatform(TradingPlatform.AVANZA)
+            advanceUntilIdle()
             expectNoEvents()
             cancelAndIgnoreRemainingEvents()
         }

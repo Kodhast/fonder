@@ -40,6 +40,7 @@ import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.BackupReminderCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.ui.navigation.PickedFundEffect
@@ -176,6 +177,7 @@ fun SettingsScreen(
         onClearBenchmark = { viewModel.onEvent(SettingsEvent.ClearBenchmark) },
         onAccountTypeSelect = { viewModel.onEvent(SettingsEvent.SetAccountType(it)) },
         onSwitchWatchTtlSelect = { viewModel.onEvent(SettingsEvent.SetSwitchWatchTtl(it)) },
+        onTradingPlatformSelect = { viewModel.onEvent(SettingsEvent.SetTradingPlatform(it)) },
         onNotificationsToggle = onNotificationsToggle,
         onExportBackup = { exportPicker.launch("fonder-backup-${LocalDate.now()}.json") },
         onRestoreBackup = { restorePicker.launch(BACKUP_MIME_TYPES) },
@@ -210,6 +212,7 @@ fun SettingsContent(
     onClearBenchmark: () -> Unit = {},
     onAccountTypeSelect: (AccountType) -> Unit = {},
     onSwitchWatchTtlSelect: (Long) -> Unit = {},
+    onTradingPlatformSelect: (TradingPlatform) -> Unit = {},
     onNotificationsToggle: (Boolean) -> Unit = {},
     onExportBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
@@ -280,6 +283,19 @@ fun SettingsContent(
                             options = AccountType.entries.map { stringResource(it.labelRes()) },
                             selectedIndex = AccountType.entries.indexOf(state.accountType),
                             onSelect = { onAccountTypeSelect(AccountType.entries[it]) }
+                        )
+                    }
+                )
+                AppDivider()
+                // Banken köpbarheten prövas mot (SET-13, issue #308) — samma val som kontotypen (regel 4).
+                ItemRow(
+                    title = stringResource(R.string.settings_trading_platform_section),
+                    subtitle = stringResource(R.string.settings_trading_platform_body),
+                    below = {
+                        AppSegmentedChoice(
+                            options = TradingPlatform.entries.map { stringResource(it.labelRes()) },
+                            selectedIndex = TradingPlatform.entries.indexOf(state.tradingPlatform),
+                            onSelect = { onTradingPlatformSelect(TradingPlatform.entries[it]) }
                         )
                     }
                 )

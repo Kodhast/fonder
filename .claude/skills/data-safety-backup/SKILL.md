@@ -52,7 +52,9 @@ legacy-fältet `targetRiskLevel`), kontotyp (SET-4), temaval, den egenvalda refe
 (`notificationsEnabled`, issue #311 – default falskt, alltid skrivet vid återställning) och målportföljen per
 fond (`targetPortfolio`, #306: vikter per `fundId`, null = inget mål; en ogiltig eller saknad i filen
 tar bort ett befintligt mål vid återställning) samt valet Sök hos i Fondsök (`fundSearchChoice`, #327: strängformen
-av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet, okänd form likaså).
+av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet, okänd form likaså) och valet Handlar hos
+(`tradingPlatform`, #308: `TradingPlatform.name`, null = inget val → Handelsbanken; saknad i filen ger förvalet, okänt
+värde likaså; byter en återställning bank töms cachens sparade jämförelser, `FundMetadataDao.clearComparisons`).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata` och fondernas innehavsdata
 `fund_exposures`/`fund_exposure_fetches` (bolag, länder och branscher ur Avanza, #307). Härledd cache som
@@ -144,7 +146,7 @@ arbetsnamn `fonder_drive_backup` och `fonder_drive_backup_now` avregistreras vid
 
 | Del | Var | Vad |
 |---|---|---|
-| `BackupFingerprint` | `data/repository/BackupFingerprint.kt` | SHA-256 över `BackupSerializer.encode` av en normaliserad payload: `exportedAtEpochMillis = 0`, `Fund.fondlistaFundId` bortplockad, bara kvitterade förslag (`followed != null`) och utan sina köpkandidater, av bevakningarnas kandidater bara de användaren lagt till (`MANUELL`, utan id/position/nollpunkt), utgångna bevakningar (`UTGANGEN`) räknade som öppna, valet Sök hos (`fundSearchChoice`) bortplockat, listor sorterade. Det som bakgrunden själv skriver ska inte ge en påminnelse. **Undantag för ett användarval:** `fundSearchChoice` (#327) ingår i kopian så att det följer med en återställning, men är ett sökläge och inget innehav – ett byte av sökkälla ska inte ge påminnelsen (HEM-12); det står därför inte heller i `contractSettingChanges`. Nytt fält i kontraktet följer med automatiskt – är det något bakgrunden skriver, eller ett sådant sökläge, normalisera bort det här, i `contractSettingChanges` och i `BackupFingerprintTest`. |
+| `BackupFingerprint` | `data/repository/BackupFingerprint.kt` | SHA-256 över `BackupSerializer.encode` av en normaliserad payload: `exportedAtEpochMillis = 0`, `Fund.fondlistaFundId` bortplockad, bara kvitterade förslag (`followed != null`) och utan sina köpkandidater, av bevakningarnas kandidater bara de användaren lagt till (`MANUELL`, utan id/position/nollpunkt), utgångna bevakningar (`UTGANGEN`) räknade som öppna, valet Sök hos (`fundSearchChoice`) bortplockat, listor sorterade. Det som bakgrunden själv skriver ska inte ge en påminnelse. **Undantag för ett användarval:** `fundSearchChoice` (#327) ingår i kopian så att det följer med en återställning, men är ett sökläge och inget innehav – ett byte av sökkälla ska inte ge påminnelsen (HEM-12); det står därför inte heller i `contractSettingChanges`. Valet Handlar hos (`tradingPlatform`, #308) **räknas** däremot – det styr vilka råd appen ger – och står i `contractSettingChanges` (rått värde). Nytt fält i kontraktet följer med automatiskt – är det något bakgrunden skriver, eller ett sådant sökläge, normalisera bort det här, i `contractSettingChanges` och i `BackupFingerprintTest`. |
 | `BackupStatusRepository` | `data/repository/BackupStatusRepository.kt` | `recordBackup(json, target)` efter varje lyckad kopia **och** återställning – fingeravtryck och antal ur **exakt** den sträng som skrevs eller lästes, aldrig ur en ny läsning; `reminder` = `observeChanges` → debounce → `snapshot` → `BackupReminderCalc`. Ingen skrivväg behöver flagga ändringar. |
 | `BackupReminderCalc` | `domain/usecase/BackupReminderCalc.kt` | Ren regel: ingen data → ingen påminnelse; ingen kopia → påminnelse; annat fingeravtryck → påminnelse med antal nya transaktioner. |
 

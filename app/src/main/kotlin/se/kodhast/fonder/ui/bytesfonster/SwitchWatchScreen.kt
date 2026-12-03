@@ -33,6 +33,7 @@ import se.kodhast.fonder.ui.components.copyableFundName
 import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ComparisonChart
 import se.kodhast.fonder.ui.navigation.PickedFundEffect
+import se.kodhast.fonder.ui.settings.labelRes
 import se.kodhast.ui.common.DetailUiState
 import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.AppCard
@@ -289,13 +290,14 @@ private fun ColumnScope.SwitchWatchSections(
 @Composable
 private fun EmptyCandidates(state: SwitchWatchUiState) {
     val content = state.content
+    val bank = stringResource(content.tradingPlatform.labelRes())
     val text = when {
         state.fillingCandidates -> stringResource(R.string.switch_watch_filling)
 
         // Med filtret är "inga köpbara indexfonder" ett annat besked än inga
         // köpbara fonder alls — och det säger vad som går att ändra (issue #150).
         content.emptyBecauseOfIndexFilter && content.targetLevel != null ->
-            stringResource(R.string.format_switch_watch_empty_index_body, content.targetLevel)
+            stringResource(R.string.format_switch_watch_empty_index_body, content.targetLevel, bank)
 
         // Tre orsaker som förr delade samma text (issue #149) — var och en
         // säger vad användaren kan göra åt den.
@@ -305,7 +307,7 @@ private fun EmptyCandidates(state: SwitchWatchUiState) {
 
             SwitchWatchEmptyReason.NONE_AVAILABLE ->
                 content.targetLevel
-                    ?.let { stringResource(R.string.format_switch_watch_empty_none_available, it) }
+                    ?.let { stringResource(R.string.format_switch_watch_empty_none_available, it, bank) }
                     ?: stringResource(R.string.switch_watch_empty_body)
 
             SwitchWatchEmptyReason.LOOKUP_FAILED -> stringResource(R.string.switch_watch_empty_lookup_failed)
