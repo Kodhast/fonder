@@ -4,9 +4,12 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.max
 import kotlin.math.min
+import se.kodhast.fonder.domain.model.ExposureKind
+import se.kodhast.fonder.domain.model.FundExposure
+import se.kodhast.fonder.domain.model.Holding
 
 /**
- * Genomlysning av portföljen (POR-12, POR-13, issue #307): vad fonderna äger sammanlagt per bolag,
+ * Genomlysning av portföljen (POR-13, POR-14, issue #307): vad fonderna äger sammanlagt per bolag,
  * land och bransch, hur mycket fonderna överlappar och hur stor del av varje fond de kända bolagen
  * täcker. Definitionen står i skill `fondmatematik` → "Genomlysning"; golden-värdena kommer ur
  * `python tools/fondmatte/fondmatte.py golden tools/fondmatte/genomlysning.json`.
@@ -32,6 +35,12 @@ object PortfolioLookThroughCalc {
 
     /** Uppgifter äldre än så här många dagar märks som gamla ([Result.isStale]). */
     const val STALE_AFTER_DAYS = 100L
+
+    /**
+     * Minsta överlapp som visas: ett par under en halv procent blir "minst 0 %" i hela procent och säger
+     * ingenting, så det utelämnas ([Result.shownOverlaps]).
+     */
+    const val MIN_SHOWN_OVERLAP = 0.005
 
     /** En post i en fond: bolag (normaliserat namn), land eller bransch. [weight] är andel 0–1 av fonden. */
     data class LookThroughEntry(val key: String, val name: String, val weight: Double)
@@ -107,8 +116,59 @@ object PortfolioLookThroughCalc {
         /** Summan av de medräknade fondernas värde (värde > 0). */
         val totalValueKr: Double
     ) {
+        /** [overlaps] som är minst [MIN_SHOWN_OVERLAP] – de par Innehav visar (POR-14). */
+        val shownOverlaps: List<Overlap> get() = overlaps.filter { it.fraction >= MIN_SHOWN_OVERLAP }
+
         /** Sant när den äldsta uppgiften är mer än [STALE_AFTER_DAYS] dagar gammal den dagen. */
         fun isStale(today: LocalDate): Boolean = oldestPortfolioDate?.let { ChronoUnit.DAYS.between(it, today) > STALE_AFTER_DAYS } ?: false
+    }
+
+    /**
+     * Genomlysningens läge för en portfölj (kortet "Vad fonderna äger" på Innehav, POR-13):
+     * - [NoHoldings]: inget innehav med värde – kortet visas inte.
+     * - [NotFetched]: innehavsdata har aldrig hämtats för någon av fonderna – den hämtas vid nästa kursuppdatering.
+     * - [Unavailable]: hämtad, men ingen fond har någon uppgift (t.ex. bara räntefonder).
+     * - [Available]: minst en fond har uppgift i någon sort.
+     */
+    sealed interface Status {
+        data object NoHoldings : Status
+
+        data object NotFetched : Status
+
+        data object Unavailable : Status
+
+        data class Available(val result: Result) : Status
+    }
+
+    /**
+     * Innehaven som [LookThroughFund] – det enda stället innehavsdatan ([FundExposure], per ISIN) möter
+     * innehaven. Fondens värde är [Holding.currentValue], samma värde som exponeringskartan (POR-9) väger
+     * med; utan värde blir det 0 och fonden räknas inte. Ett ISIN som saknas i [exposuresByIsin] (aldrig
+     * hämtat) och en tom lista (hämtad utan uppgift) ger båda `null` i varje sort, liksom en sort fonden
+     * saknar poster i. [LookThroughFund.portfolioDate] är fondens äldsta `portfolioDate`.
+     */
+    fun fundsOf(holdings: List<Holding>, exposuresByIsin: Map<String, List<FundExposure>>): List<LookThroughFund> = holdings.map { holding ->
+        val exposures = holding.fund.isin?.let { exposuresByIsin[it] }.orEmpty()
+        fun entries(kind: ExposureKind): List<LookThroughEntry>? = exposures.filter { it.kind == kind }.map { LookThroughEntry(it.key, it.name, it.weight) }.takeIf { it.isNotEmpty() }
+        LookThroughFund(
+            fundId = holding.fund.fundId,
+            name = holding.fund.name,
+            valueKr = holding.currentValue ?: 0.0,
+            holdings = entries(ExposureKind.HOLDING),
+            countries = entries(ExposureKind.COUNTRY),
+            sectors = entries(ExposureKind.SECTOR),
+            portfolioDate = exposures.mapNotNull { it.portfolioDateEpochDay }.minOrNull()?.let(LocalDate::ofEpochDay)
+        )
+    }
+
+    /** Läget för [holdings] med innehavsdatan [exposuresByIsin], se [Status]. */
+    fun status(holdings: List<Holding>, exposuresByIsin: Map<String, List<FundExposure>>): Status {
+        val valued = holdings.filter { (it.currentValue ?: 0.0).let { v -> v.isFinite() && v > 0.0 } }
+        if (valued.isEmpty()) return Status.NoHoldings
+        if (valued.none { holding -> holding.fund.isin?.let { it in exposuresByIsin } == true }) return Status.NotFetched
+        val result = compute(fundsOf(valued, exposuresByIsin))
+        val empty = listOf(result.holdings, result.countries, result.sectors).all { it.entries.isEmpty() }
+        return if (empty) Status.Unavailable else Status.Available(result)
     }
 
     private class Counted(val fund: LookThroughFund, val valueKr: Double)

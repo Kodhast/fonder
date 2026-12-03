@@ -206,10 +206,10 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
 - **Länder och branscher:** de 5 största plus "Övriga" = 1 − de fem (lägst 0), där vikter under 1 i
   en fond hamnar. **Bolag:** de största; summan är en undre gräns eftersom bara toppinnehaven är kända.
 - **Överlapp** för ett fondpar = Σ min(vikt A, vikt B) över gemensamma bolag – en **undre gräns**,
-  visas "minst X %". Bara par > 0, fallande. **Täckning** per fond = summan av de kända bolagens vikter.
+  visas "minst X %". Bara par > 0, fallande; Innehav visar par från en halv procent (`MIN_SHOWN_OVERLAP`), lägre blir "minst 0 %". **Täckning** per fond = summan av de kända bolagens vikter.
 - **Datum:** äldsta `portfolioDate` bland medräknade fonder med någon uppgift; äldre än 100 dagar
   märks (`STALE_AFTER_DAYS`, exakt 100 är inte gammalt).
-- I appen: `PortfolioLookThroughCalc` (`:core`, POR-12, POR-13). Golden: `look_through` i
+- I appen: `PortfolioLookThroughCalc` (`:core`, POR-13, POR-14). Golden: `look_through` i
   `fondmatte.py golden` (fixtur `genomlysning.json`), `PortfolioLookThroughCalcTest`.
 
 ## Golden-värden: så bevisas en formel

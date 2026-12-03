@@ -114,6 +114,8 @@ domain/
                   ManualFee (avgiften användaren anger: tolkning, källans först, årskostnad, POR-11) ·
                   AvanzaSearchRule (när Fondsök frågar Avanza: valet Avanza eller ingen katalogträff, minst 3 tecken, fördröjning, NAV-3/POR-11) ·
                   PortfolioExposureCalc (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) ·
+                  PortfolioLookThroughCalc (genomlysning: bolag/länder/branscher genom fonderna, överlapp som undre gräns,
+                  innehavsdatan mot innehaven och kortets läge, POR-13/POR-14, #307) ·
                   RiskProfileCalc (målrisknivå ur enkätsvar, SET-3, #68) ·
                   PortfolioRiskCalc (innehavens värdeviktade risknivå, HEM-7, #68) ·
                   SwitchEffectCalc (riskkortets läge, andel per nivå mot målet och bytesplanens effekt per
@@ -151,7 +153,7 @@ ui/
 ├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, vägen till Facit, NAV-9/HEM-14) ·
 │                 TargetAdviceCard ("Mot målportföljen" i stället för riskkortet när ett mål finns, #306)
 ├── facit/        FacitScreen + ViewModel (utfallet av inspelade förslag, skärm i stacken under Beslut, SET-5)
-├── portfolj/     PortfoljScreen + ViewModel (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66)
+├── portfolj/     PortfoljScreen + ViewModel (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) · LookThroughCard ("Vad fonderna äger", POR-13/POR-14, #307)
 ├── transaktioner/TransaktionerScreen + ViewModel (fliken Händelser: filter Alla/Köp/Sälj, årets realiserade
 │                 resultat, sälj med realiserat resultat per rad, #10) · TransactionFormScreen (EntityEditScreen) + ViewModel (registrera köp/sälj, avgift, sälj alla, UI-15)
 ├── fond/         FondDetaljScreen (EntityDetailScreen) + ViewModel (bytesbeslut överst: bytesplan + billigare alternativ med

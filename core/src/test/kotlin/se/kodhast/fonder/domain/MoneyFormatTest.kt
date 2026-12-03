@@ -62,6 +62,14 @@ class MoneyFormatTest {
     }
 
     @Test
+    fun `percentWhole ger hela procent avrundat halvt uppat (POR-13)`() {
+        assertEquals("62 %", MoneyFormat.percentWhole(0.62))
+        assertEquals("3 %", MoneyFormat.percentWhole(0.025))
+        assertEquals("31 %", MoneyFormat.percentWhole(0.3149))
+        assertEquals("0 %", MoneyFormat.percentWhole(0.0))
+    }
+
+    @Test
     fun `decimal ger tva decimaler och akta minustecken`() {
         assertTrue("fick: ${MoneyFormat.decimal(0.8)}", MoneyFormat.decimal(0.8).contains("0,80"))
         assertTrue(MoneyFormat.decimal(-0.4).startsWith("−"))

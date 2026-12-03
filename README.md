@@ -64,6 +64,8 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] Byten: bevakningen kopplad till sälj- och köptransaktionen, bytesväljaren i formulär och
       PDF-import, likvid på väg i bytesplanen och omräkning efter varje transaktion
       (BYT-1–BYT-3, #143/#144)
+- [x] Vad fonderna äger på Innehav — största bolag, länder och branscher räknat genom fonderna och
+      samma bolag i flera fonder som undre gräns (POR-13, POR-14, TP-23, #307)
 
 ---
 
@@ -138,7 +140,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
-| 1.14.0 | **Enklare för nybörjare och Avanza:** Översikt säger "Du har tjänat/tappat" med ett råd och en knapp (HEM-1, HEM-13), Fonddetalj leder med innehavet och ett råd (ANA-10), Innehav visar fondlistan först (POR-12), belopp utan ören från 1 000 kr (UI-20). **Målportfölj** per fond och kalkylatorn **Nya pengar** (SET-12, HEM-18, ANA-16, #323). **ETF:er** via Avanza (TP-22, POR-11, #318) och **Avanzas fonder i Fondsök**, Avanza förvalt (#328). **Ändra en transaktion** utan att bryta bytet (TRX-10, #319). **Notiser** när ett beslut väntar, av som förval (SET-11, BYT-6, #320). **Facit** på det verkliga säljbeloppet (SET-5, #325). ISK-parametrar för 2027 (#313), småfel i text och siffror (#316), beräkningar och PDF-import utanför huvudtråden (#315). Backupformatet oförändrat. |
+| 1.14.0 | **Enklare för nybörjare och Avanza:** Översikt säger "Du har tjänat/tappat" med ett råd och en knapp (HEM-1, HEM-13), Fonddetalj leder med innehavet och ett råd (ANA-10), Innehav visar fondlistan först (POR-12) och **vad fonderna äger** – största bolag, länder och branscher genom fonderna och samma bolag i flera fonder (POR-13, POR-14, TP-23, #307), belopp utan ören från 1 000 kr (UI-20). **Målportfölj** per fond och kalkylatorn **Nya pengar** (SET-12, HEM-18, ANA-16, #323). **ETF:er** via Avanza (TP-22, POR-11, #318) och **Avanzas fonder i Fondsök**, Avanza förvalt (#328). **Ändra en transaktion** utan att bryta bytet (TRX-10, #319). **Notiser** när ett beslut väntar, av som förval (SET-11, BYT-6, #320). **Facit** på det verkliga säljbeloppet (SET-5, #325). ISK-parametrar för 2027 (#313), småfel i text och siffror (#316), beräkningar och PDF-import utanför huvudtråden (#315). Backupformatet oförändrat. |
 | 1.13.2 | **Lika kort överallt** (android-ui #145, 5.7.0): 16 dp mellan kort och grupper (också fondens detaljvy och beslutsskärmen), radhörn 10 inuti kort; inställningarnas grupper är `SettingsGroup`. android-ui 5.6.0 → 5.7.0. |
 | 1.13.1 | **Snackbar vid utloggning** (android-ui #142, avatarmenyerna lika i alla appar): efter Logga ut visar appen snackbaren "Du är utloggad." (NAV-7, TP-6). |
 | 1.13.0 | **Snackbar vid ny version** (android-ui #142): när en nyare release finns visar appen en snackbar "Ny version X finns" med åtgärden **Hämta**, en gång per version (NAV-10). android-ui 5.4.0 → 5.6.0. |

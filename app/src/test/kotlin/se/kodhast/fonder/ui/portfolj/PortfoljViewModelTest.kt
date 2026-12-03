@@ -1,5 +1,6 @@
 package se.kodhast.fonder.ui.portfolj
 
+import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -24,13 +25,16 @@ import org.junit.Before
 import org.junit.Test
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
+import se.kodhast.fonder.data.repository.FakeFundExposureRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
+import se.kodhast.fonder.domain.model.ExposureKind
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
+import se.kodhast.fonder.domain.model.FundExposure
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
@@ -40,6 +44,7 @@ import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
+import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.testing.CountingDispatcher
 import se.kodhast.fonder.testing.FailingUntilRetry
@@ -104,7 +109,10 @@ class PortfoljViewModelTest {
 
     private val computation = CountingDispatcher(dispatcher)
 
-    private fun viewModel() = PortfoljViewModel(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler, computation)
+    /** Innehavsdatans cache (#307): ISIN saknas = aldrig hämtad, tom lista = hämtad utan uppgift. */
+    private val fakeExposureRepo = FakeFundExposureRepository()
+
+    private fun viewModel(today: () -> LocalDate = LocalDate::now) = PortfoljViewModel(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeExposureRepo, fakeScheduler, computation, today)
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
 
@@ -129,7 +137,7 @@ class PortfoljViewModelTest {
         val failingRepo = object : TransactionRepository by fakeTransactionRepo {
             override fun observeTransactions(): Flow<List<Transaction>> = flow { throw DataError.Database }
         }
-        val vm = PortfoljViewModel(failingRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler, computation)
+        val vm = PortfoljViewModel(failingRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeExposureRepo, fakeScheduler, computation, LocalDate::now)
         vm.uiState.test {
             var state = awaitItemSkipping { it.loading }
             assertEquals(DataError.Database, state.error?.cause)
@@ -145,7 +153,7 @@ class PortfoljViewModelTest {
         val flakyRepo = object : TransactionRepository by fakeTransactionRepo {
             override fun observeTransactions(): Flow<List<Transaction>> = source.guard { fakeTransactionRepo.observeTransactions() }
         }
-        val vm = PortfoljViewModel(flakyRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeScheduler, computation)
+        val vm = PortfoljViewModel(flakyRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeExposureRepo, fakeScheduler, computation, LocalDate::now)
         vm.uiState.test {
             val state = awaitRecoveryAfterRetry(source, { vm.onEvent(PortfoljEvent.Retry) }, { it.loading }, { it.error })
             assertTrue(state.isEmpty)
@@ -575,6 +583,111 @@ class PortfoljViewModelTest {
 
             assertEquals(5, state.riskLevels[medRisk.fundId])
             assertNull("Fond utan ISIN har ingen känd risk och ska inte gissas", state.riskLevels[utanIsin.fundId])
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // ─── Genomlysningen, kortet "Vad fonderna äger" (POR-13, POR-14, issue #307) ─────────────────
+
+    private val lookThroughToday = LocalDate.of(2026, 12, 3)
+    private val globalFund = Fund(fundId = "GLOB", name = "Nordisk Global Index", isin = "SE0000000001")
+    private val techFund = Fund(fundId = "TEKN", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000000002")
+
+    /** Global värd 800 kr, Teknik värd 200 kr. */
+    private fun holdGlobalAndTech() {
+        funds.value = listOf(globalFund, techFund)
+        transactions.value = listOf(buy(globalFund, LocalDate.ofEpochDay(1), 8.0, 100.0), buy(techFund, LocalDate.ofEpochDay(1), 2.0, 100.0))
+        latestPrices.value = mapOf(
+            globalFund.fundId to FundPrice(fundId = globalFund.fundId, epochDay = 5, nav = 100.0),
+            techFund.fundId to FundPrice(fundId = techFund.fundId, epochDay = 5, nav = 100.0)
+        )
+    }
+
+    private fun exposure(fund: Fund, kind: ExposureKind, key: String, weight: Double, date: LocalDate = LocalDate.of(2026, 10, 31)) = FundExposure(fundIsin = fund.isin!!, kind = kind, key = key, name = key, weight = weight, portfolioDateEpochDay = date.toEpochDay())
+
+    private suspend fun ReceiveTurbine<PortfoljUiState>.awaitLookThrough(): PortfoljUiState = awaitItemSkipping { it.loading || it.holdings.any { h -> h.currentValue == null } }
+
+    @Test
+    fun `genomlysningen vager fondernas bolag pa innehavens varde och visar overlappet (POR-13, POR-14)`() = runTest(dispatcher) {
+        holdGlobalAndTech()
+        fakeExposureRepo.exposures.value = mapOf(
+            globalFund.isin!! to listOf(exposure(globalFund, ExposureKind.HOLDING, "Apple", 0.05), exposure(globalFund, ExposureKind.COUNTRY, "US", 0.6)),
+            techFund.isin!! to listOf(exposure(techFund, ExposureKind.HOLDING, "Apple", 0.10), exposure(techFund, ExposureKind.COUNTRY, "US", 1.0))
+        )
+        viewModel { lookThroughToday }.uiState.test {
+            val state = awaitLookThrough()
+            val result = (state.lookThrough as PortfolioLookThroughCalc.Status.Available).result
+            // 0,8 × 5 % + 0,2 × 10 % = 6 %
+            assertEquals("Apple", result.holdings.entries.single().name)
+            assertEquals(0.06, result.holdings.entries.single().fraction, 1e-9)
+            assertEquals(0.68, result.countries.entries.single().fraction, 1e-9)
+            assertEquals(0.05, result.shownOverlaps.single().fraction, 1e-9)
+            assertEquals(LocalDate.of(2026, 10, 31), result.oldestPortfolioDate)
+            assertFalse(state.lookThroughStale)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en fond utan uppgift redovisas som saknad med sin andel av portfoljen (POR-13)`() = runTest(dispatcher) {
+        holdGlobalAndTech()
+        fakeExposureRepo.exposures.value = mapOf(
+            globalFund.isin!! to listOf(exposure(globalFund, ExposureKind.HOLDING, "Apple", 0.05)),
+            techFund.isin!! to emptyList()
+        )
+        viewModel { lookThroughToday }.uiState.test {
+            val result = (awaitLookThrough().lookThrough as PortfolioLookThroughCalc.Status.Available).result
+            val missing = result.holdings.missingFunds.single()
+            assertEquals(techFund.name, missing.name)
+            assertEquals(0.2, missing.portfolioFraction, 1e-9)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `aldrig hamtat for nagon fond ger NotFetched och foljer cachen nar den fylls (POR-13)`() = runTest(dispatcher) {
+        holdGlobalAndTech()
+        viewModel { lookThroughToday }.uiState.test {
+            assertEquals(PortfolioLookThroughCalc.Status.NotFetched, awaitLookThrough().lookThrough)
+            fakeExposureRepo.exposures.value = mapOf(globalFund.isin!! to listOf(exposure(globalFund, ExposureKind.SECTOR, "TECH", 0.3)))
+            val updated = awaitItemSkipping { it.lookThrough == PortfolioLookThroughCalc.Status.NotFetched }
+            assertTrue(updated.lookThrough is PortfolioLookThroughCalc.Status.Available)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `hamtat men ingen fond har uppgift ger Unavailable (POR-13)`() = runTest(dispatcher) {
+        holdGlobalAndTech()
+        fakeExposureRepo.exposures.value = mapOf(globalFund.isin!! to emptyList(), techFund.isin!! to emptyList())
+        viewModel { lookThroughToday }.uiState.test {
+            assertEquals(PortfolioLookThroughCalc.Status.Unavailable, awaitLookThrough().lookThrough)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `uppgift aldre an 100 dagar marks som gammal (POR-13)`() = runTest(dispatcher) {
+        holdGlobalAndTech()
+        fakeExposureRepo.exposures.value = mapOf(
+            globalFund.isin!! to listOf(exposure(globalFund, ExposureKind.HOLDING, "Apple", 0.05, date = LocalDate.of(2026, 6, 30))),
+            techFund.isin!! to listOf(exposure(techFund, ExposureKind.HOLDING, "Apple", 0.10))
+        )
+        viewModel { lookThroughToday }.uiState.test {
+            val state = awaitLookThrough()
+            assertEquals(LocalDate.of(2026, 6, 30), (state.lookThrough as PortfolioLookThroughCalc.Status.Available).result.oldestPortfolioDate)
+            assertTrue(state.lookThroughStale)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `tom portfolj ger inget genomlysningskort (POR-13)`() = runTest(dispatcher) {
+        fakeExposureRepo.exposures.value = mapOf(globalFund.isin!! to listOf(exposure(globalFund, ExposureKind.HOLDING, "Apple", 0.05)))
+        viewModel { lookThroughToday }.uiState.test {
+            val state = awaitItemSkipping { it.loading }
+            assertTrue(state.isEmpty)
+            assertEquals(PortfolioLookThroughCalc.Status.NoHoldings, state.lookThrough)
             cancelAndIgnoreRemainingEvents()
         }
     }

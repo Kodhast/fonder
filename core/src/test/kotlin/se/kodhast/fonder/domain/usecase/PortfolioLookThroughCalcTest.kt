@@ -12,7 +12,7 @@ import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc.LookThroughFund
 import se.kodhast.fonder.domain.usecase.PortfolioLookThroughCalc.MissingFund
 
 /**
- * [PortfolioLookThroughCalc] (POR-12, POR-13, issue #307). Golden-värdena kommer ur
+ * [PortfolioLookThroughCalc] (POR-13, POR-14, issue #307). Golden-värdena kommer ur
  * `python tools/fondmatte/fondmatte.py golden tools/fondmatte/genomlysning.json` → `look_through.<fall>`;
  * fallens namn står i testnamnen. Påhittade fonder, bolag, vikter och värden.
  */
