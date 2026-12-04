@@ -221,4 +221,20 @@ class ImportOrdersScreenTest {
     fun `skärmdump dubblettrad och överhoppade rader`() = composeRule.captureLightAndDark("ImportOrders_duplicate") {
         Review(avanzaState)
     }
+
+    @Test
+    fun `en fil med bara overhoppade rader sager det och redovisar raderna i stallet for ett lasfel (IMP-7)`() {
+        val onlySkipped = ImportOrdersUiState(
+            filesSelected = true,
+            switchReady = true,
+            skippedRows = persistentListOf(
+                ImportSkippedRows("transaktioner.xlsx", mapOf("Insättning" to 2), unreadable = 0, otherCurrencyByType = mapOf("Köp" to 1))
+            )
+        )
+        composeRule.setContent { FonderTheme { Review(onlySkipped) } }
+
+        composeRule.onNodeWithText("Inga köp eller sälj i filen. Raderna nedan importeras inte.").assertIsDisplayed()
+        composeRule.onNodeWithText("Hoppades över i transaktioner.xlsx: Insättning (2), Köp i annan valuta (1)").assertIsDisplayed()
+        composeRule.onNodeWithText("Försök igen").assertDoesNotExist()
+    }
 }

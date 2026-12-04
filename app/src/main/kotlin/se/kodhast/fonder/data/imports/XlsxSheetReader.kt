@@ -104,14 +104,29 @@ object XlsxSheetReader {
     private fun parseRow(row: Element, sharedStrings: List<String>): Map<String, String> {
         val cellNodes = row.getElementsByTagName("c")
         val cells = mutableMapOf<String, String>()
+        // `r` är valfritt i formatet: en cell utan det står i kolumnen efter föregående cell.
+        var previous = -1
         for (i in 0 until cellNodes.length) {
             val cell = cellNodes.item(i) as Element
-            val ref = cell.getAttribute("r")
-            val column = ref.takeWhile { it.isLetter() }
-            if (column.isBlank()) continue
+            val column = cell.getAttribute("r").takeWhile { it.isLetter() }.ifBlank { columnName(previous + 1) }
+            previous = columnIndex(column)
             cells[column] = cellText(cell, sharedStrings)
         }
         return cells
+    }
+
+    /** "A" → 0, "Z" → 25, "AA" → 26. */
+    internal fun columnIndex(column: String): Int = column.fold(0) { acc, c -> acc * 26 + (c.uppercaseChar() - 'A' + 1) } - 1
+
+    /** 0 → "A", 25 → "Z", 26 → "AA". */
+    internal fun columnName(index: Int): String {
+        var n = index + 1
+        val name = StringBuilder()
+        while (n > 0) {
+            name.insert(0, 'A' + (n - 1) % 26)
+            n = (n - 1) / 26
+        }
+        return name.toString()
     }
 
     private fun cellText(cell: Element, sharedStrings: List<String>): String = when (cell.getAttribute("t")) {

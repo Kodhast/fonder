@@ -439,13 +439,19 @@ class ImportOrdersViewModelTest {
         // Varje skanning kostar en forcerad kursuppdatering plus källfrågor — en import med många
         // rader ska koalesceras till en (BYT-2).
         findFundByIsinResult = nordeaFund
-        val vm = viewModel(PdfTextExtractor { NORDEA_TEXT })
+        // Tre olika köp — likadana notor vore dubbletter av varandra och förvalda som bortvalda (IMP-11).
+        val vm = viewModel(PdfTextExtractor { bytes -> String(bytes) })
 
         vm.uiState.test {
             awaitItem()
-            vm.onFilesRead(listOf("nota1.pdf" to ByteArray(0), "nota2.pdf" to ByteArray(0), "nota3.pdf" to ByteArray(0)))
+            vm.onFilesRead(
+                listOf("16", "17", "18").mapIndexed { index, shares ->
+                    "nota${index + 1}.pdf" to NORDEA_TEXT.replace("16.9862 16.9862", "$shares.9862 $shares.9862").toByteArray()
+                }
+            )
             var state = awaitItemSkipping { it.loading || !it.switchReady }
             assertEquals(3, state.rows.size)
+            assertTrue(state.rows.all { it.included })
 
             vm.onEvent(ImportOrdersEvent.Import)
             state = awaitItem()
@@ -832,7 +838,7 @@ class ImportOrdersViewModelTest {
     }
 
     @Test
-    fun `en avanza-fil utan kop eller salj ger lasfelet men raknas inte som otolkbar`() = runTest(dispatcher) {
+    fun `en avanza-fil med bara overhoppade rader ger inget lasfel utan redovisar raderna`() = runTest(dispatcher) {
         val csv = "$csvHeader\n2026-11-02;9100001;Insättning;Insättning;;;50000;SEK;;;;;\n"
         val vm = viewModel(noPdf)
 
@@ -841,8 +847,86 @@ class ImportOrdersViewModelTest {
             vm.onFilesRead(listOf("transaktioner.csv" to csv.toByteArray()))
             val state = awaitItemSkipping { it.loading || !it.switchReady }
 
-            assertEquals(DataError.ImportNoTransactions, state.error?.cause)
+            assertNull(state.error)
+            assertTrue(state.noOrdersOnlySkipped)
+            assertEquals(mapOf("Insättning" to 1), state.skippedRows.single().countsByType)
             assertTrue(state.unparsedFileNames.isEmpty())
+            assertFalse(state.canImport)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en csv utan csv-andelse kanns igen pa rubrikraden`() = runTest(dispatcher) {
+        fundsByIsin += exempelbolaget.isin!! to exempelbolaget
+        val csv = "$csvHeader\n2026-11-05;9100002;Köp;Exempelbolaget B;10;250,5;-2 506,50;SEK;1,50;;SEK;SE0000000302;\n"
+        val vm = viewModel(noPdf)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onFilesRead(listOf("transaktioner" to csv.toByteArray()))
+            val state = awaitItemSkipping { it.loading || !it.switchReady }
+
+            assertEquals("SE0000000302", state.rows.single().transaction.isin)
+            assertTrue(state.unparsedFileNames.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en andrad rad kontrolleras igen utan att krysset andras`() = runTest(dispatcher) {
+        findFundByIsinResult = nordeaFund
+        fakeTransactionRepo.addTransaction(
+            Transaction(fundId = nordeaFund.fundId, type = TransactionType.KOP, epochDay = LocalDate.of(2020, 3, 13).toEpochDay(), shares = 17.5, pricePerShare = 294.36)
+        )
+        val vm = viewModel(PdfTextExtractor { NORDEA_TEXT })
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onFilesRead(listOf("nota.pdf" to ByteArray(0)))
+            var state = awaitItemSkipping { it.loading || !it.switchReady }
+            val row = state.rows.single()
+            assertFalse(row.alreadyExists)
+            assertTrue(row.included)
+
+            // Antalet rättas till det sparade köpets: raden märks, men förblir ikryssad.
+            vm.onEvent(ImportOrdersEvent.SharesTextChange(row.transaction, "17,5"))
+            state = awaitItemSkipping { !it.rows.single().alreadyExists }
+            assertTrue(state.rows.single().included)
+
+            vm.onEvent(ImportOrdersEvent.PriceTextChange(row.transaction, "300"))
+            state = awaitItemSkipping { it.rows.single().alreadyExists }
+            assertTrue(state.rows.single().included)
+
+            vm.onEvent(ImportOrdersEvent.PriceTextChange(row.transaction, "294,36"))
+            awaitItemSkipping { !it.rows.single().alreadyExists }
+            vm.onEvent(ImportOrdersEvent.DateChange(row.transaction, LocalDate.of(2020, 3, 16)))
+            state = awaitItemSkipping { it.rows.single().alreadyExists }
+            assertTrue(state.rows.single().included)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `samma nota vald tva ganger ar en dubblett och filerna med samma namn kolliderar inte`() = runTest(dispatcher) {
+        findFundByIsinResult = nordeaFund
+        val vm = viewModel(PdfTextExtractor { NORDEA_TEXT })
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onFilesRead(listOf("nota.pdf" to ByteArray(0), "nota.pdf" to ByteArray(0)))
+            var state = awaitItemSkipping { it.loading || !it.switchReady }
+
+            assertEquals(2, state.rows.size)
+            assertEquals(listOf(0, 1), state.rows.map { it.transaction.sourceFileIndex })
+            assertTrue(state.rows[0].transaction != state.rows[1].transaction)
+            assertEquals(listOf(false, true), state.rows.map { it.alreadyExists })
+            assertEquals(listOf(true, false), state.rows.map { it.included })
+
+            // Ett kryss på den andra raden rör bara den.
+            vm.onEvent(ImportOrdersEvent.IncludedChange(state.rows[1].transaction, true))
+            state = awaitItemSkipping { !it.rows[1].included }
+            assertEquals(listOf(true, true), state.rows.map { it.included })
             cancelAndIgnoreRemainingEvents()
         }
     }

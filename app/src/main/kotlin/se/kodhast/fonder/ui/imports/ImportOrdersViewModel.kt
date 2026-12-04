@@ -121,6 +121,9 @@ data class ImportOrdersUiState(
         return !sale.readyToImport
     }
 
+    /** Filerna lästes men gav inga köp eller sälj, bara överhoppade rader (IMP-7) — skärmen säger det i stället för ett läsfel. */
+    val noOrdersOnlySkipped: Boolean get() = filesSelected && !loading && error == null && rows.isEmpty() && skippedRows.isNotEmpty()
+
     /** Någon rad har en bytesfråga — skärmen förklarar då att säljen importeras före köpen. */
     val hasSwitchQuestions: Boolean get() = rows.any { it.switchField?.hidden == false }
 }
@@ -152,11 +155,13 @@ sealed interface ImportOrdersEvent {
     data object Import : ImportOrdersEvent
 }
 
+/** En PDF börjar med `%PDF`. */
+private val PDF_MAGIC = "%PDF".toByteArray(Charsets.US_ASCII)
+
 /**
  * Importerar exakta fondtransaktioner från Handelsbankens PDF-avräkningsnotor (order-
  * bekräftelser) och Avanzas transaktionsexport (IMP-10), en eller flera filer samtidigt (issue
- * #8-uppföljning). Filtypen avgörs av innehållet: en zip är Avanzas `.xlsx`, ett namn på `.csv` samma
- * export som text, allt annat läses som PDF. Till skillnad från
+ * #8-uppföljning). Filtypen avgörs av innehållet, se [parseFile]. Till skillnad från
  * [ImportHoldingsViewModel] (en aggregerad innehavssnapshot med uppskattat inköpsdatum) är
  * datum/kurs/antal här redan exakta — bara fondmatchningen kan behöva bekräftas/rättas.
  *
@@ -244,10 +249,15 @@ class ImportOrdersViewModel @Inject constructor(
             // En fil som inte gav någonting alls — varken transaktioner eller överhoppade rader — räknas upp (IMP-7).
             val unparsedFileNames = parsedByFile.filter { (_, parsed) -> parsed == null || (parsed.transactions.isEmpty() && parsed.skipped?.isEmpty != false) }.map { it.first }
             val skippedRows = parsedByFile.mapNotNull { (_, parsed) -> parsed?.skipped?.takeUnless { it.isEmpty } }
-            val transactions = parsedByFile.flatMap { (_, parsed) -> parsed?.transactions.orEmpty() }
+            // Filens plats bland de valda skiljer två filer med samma namn åt, och avgör vilken som är dubbletten (IMP-11).
+            val transactions = parsedByFile.flatMapIndexed { fileIndex, (_, parsed) -> parsed?.transactions.orEmpty().map { it.copy(sourceFileIndex = fileIndex) } }
 
             if (transactions.isEmpty()) {
-                _uiState.update { it.copy(loading = false, unparsedFileNames = unparsedFileNames.toImmutableList(), error = AppErrors.map(DataError.ImportNoTransactions)) }
+                // Bara överhoppade rader (t.ex. en export med enbart insättningar): inget läsfel, raderna redovisas (IMP-7).
+                val error = if (skippedRows.isEmpty()) AppErrors.map(DataError.ImportNoTransactions) else null
+                _uiState.update {
+                    it.copy(loading = false, unparsedFileNames = unparsedFileNames.toImmutableList(), skippedRows = skippedRows.toImmutableList(), error = error)
+                }
                 return@launch
             }
 
@@ -273,17 +283,26 @@ class ImportOrdersViewModel @Inject constructor(
         }
     }
 
-    /** Avanzas export (zip-baserad `.xlsx`, eller `.csv`) eller en avräkningsnota (PDF). */
-    private suspend fun parseFile(name: String, bytes: ByteArray): ParsedFile? = if (XlsxSheetReader.isZip(bytes) || name.endsWith(".csv", ignoreCase = true)) {
-        AvanzaTransactionsParser.parse(bytes, name)?.let { ParsedFile(it.transactions, it.skipped) }
-    } else {
-        ParsedFile(AvrakningsnotaPdfParser.parse(pdfTextExtractor.extractText(bytes), name), skipped = null)
+    /**
+     * Tolken väljs på innehållet, inte på filnamnet: en zip är Avanzas `.xlsx`, `%PDF` en avräkningsnota, och
+     * annars avgör rubrikraden om det är Avanzas export som text (CSV) – utan den prövas PDF-läsaren.
+     */
+    private suspend fun parseFile(name: String, bytes: ByteArray): ParsedFile? = when {
+        XlsxSheetReader.isZip(bytes) -> avanza(name, bytes)
+        isPdf(bytes) -> pdf(name, bytes)
+        else -> avanza(name, bytes) ?: pdf(name, bytes)
     }
 
+    private fun avanza(name: String, bytes: ByteArray): ParsedFile? = AvanzaTransactionsParser.parse(bytes, name)?.let { ParsedFile(it.transactions, it.skipped) }
+
+    private suspend fun pdf(name: String, bytes: ByteArray) = ParsedFile(AvrakningsnotaPdfParser.parse(pdfTextExtractor.extractText(bytes), name), skipped = null)
+
+    private fun isPdf(bytes: ByteArray): Boolean = bytes.size >= PDF_MAGIC.size && bytes.copyOfRange(0, PDF_MAGIC.size).contentEquals(PDF_MAGIC)
+
     /**
-     * Märker raderna som redan finns bland de sparade transaktionerna (IMP-11). Med [preselect] väljs de
-     * dessutom bort — bara när filerna läses; en senare ändring av fonden flyttar märkningen men rör
-     * inte användarens kryss.
+     * Märker raderna som redan finns bland de sparade transaktionerna eller i en tidigare vald fil (IMP-11).
+     * Med [preselect] väljs de dessutom bort — bara när filerna läses; en senare ändring av fond, datum,
+     * antal eller kurs flyttar märkningen men rör inte användarens kryss.
      */
     private fun List<ImportOrderRowUiState>.withDuplicates(preselect: Boolean): List<ImportOrderRowUiState> {
         val candidates = map { row ->
@@ -292,7 +311,7 @@ class ImportOrdersViewModel @Inject constructor(
             val price = SwedishNumberFormat.parse(row.priceText) ?: return@map null
             Transaction(fundId = fund.fundId, type = row.transaction.type, epochDay = row.date.toEpochDay(), shares = shares, pricePerShare = price)
         }
-        val duplicates = ImportDuplicates.find(candidates, existingTransactions)
+        val duplicates = ImportDuplicates.find(candidates, existingTransactions, map { it.transaction.sourceFileIndex })
         return mapIndexed { index, row ->
             val exists = index in duplicates
             if (preselect && exists) row.copy(alreadyExists = true, included = false) else row.copy(alreadyExists = exists)
@@ -339,8 +358,7 @@ class ImportOrdersViewModel @Inject constructor(
     }
 
     private fun onFundOverride(transaction: ImportedOrderTransaction, fund: Fund?) {
-        updateRow(transaction) { it.copy(matchedFund = fund, matchConfidence = null) }
-        _uiState.update { it.copy(rows = it.rows.withDuplicates(preselect = false).toImmutableList()) }
+        updateRow(transaction, recheckDuplicates = true) { it.copy(matchedFund = fund, matchConfidence = null) }
     }
 
     private fun onIncludedChange(transaction: ImportedOrderTransaction, included: Boolean) {
@@ -348,16 +366,16 @@ class ImportOrdersViewModel @Inject constructor(
     }
 
     private fun onDateChange(transaction: ImportedOrderTransaction, date: LocalDate) {
-        updateRow(transaction) { it.copy(date = date) }
+        updateRow(transaction, recheckDuplicates = true) { it.copy(date = date) }
     }
 
     // Andelar och kurs påverkar inte bytesfrågorna — de räknas inte om vid varje tangenttryck.
     private fun onSharesTextChange(transaction: ImportedOrderTransaction, text: String) {
-        updateRow(transaction, recomputeSwitch = false) { it.copy(sharesText = text) }
+        updateRow(transaction, recomputeSwitch = false, recheckDuplicates = true) { it.copy(sharesText = text) }
     }
 
     private fun onPriceTextChange(transaction: ImportedOrderTransaction, text: String) {
-        updateRow(transaction, recomputeSwitch = false) { it.copy(priceText = text) }
+        updateRow(transaction, recomputeSwitch = false, recheckDuplicates = true) { it.copy(priceText = text) }
     }
 
     /** Svaret på radens bytesfråga. Ett köp som avslutar en säljrads bevakning sparas som en pekare på säljraden. */
@@ -370,14 +388,19 @@ class ImportOrdersViewModel @Inject constructor(
         }
     }
 
-    /** [recomputeSwitch] bara när det som frågorna beror på ändrats: med/utan, fond, datum eller ett svar. */
+    /**
+     * [recomputeSwitch] bara när det som frågorna beror på ändrats: med/utan, fond, datum eller ett svar.
+     * [recheckDuplicates] när det dubblettkontrollen jämför ändrats: fond, datum, antal eller kurs (IMP-11).
+     */
     private fun updateRow(
         transaction: ImportedOrderTransaction,
         recomputeSwitch: Boolean = true,
+        recheckDuplicates: Boolean = false,
         transform: (ImportOrderRowUiState) -> ImportOrderRowUiState
     ) {
         _uiState.update { state ->
-            val updated = state.copy(rows = state.rows.map { if (it.transaction == transaction) transform(it) else it }.toImmutableList())
+            val rows = state.rows.map { if (it.transaction == transaction) transform(it) else it }
+            val updated = state.copy(rows = (if (recheckDuplicates) rows.withDuplicates(preselect = false) else rows).toImmutableList())
             if (recomputeSwitch) updated.withSwitchFields() else updated
         }
     }

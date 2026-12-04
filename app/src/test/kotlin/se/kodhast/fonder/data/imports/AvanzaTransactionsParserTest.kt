@@ -143,4 +143,19 @@ class AvanzaTransactionsParserTest {
 
         assertEquals("Fond Å", checkNotNull(result).transactions.single().fundName)
     }
+
+    @Test
+    fun `kop och salj i annan valuta an kronor importeras inte utan raknas per typ`() {
+        val csv = "$csvHeader\n" +
+            "2026-11-03;1;Köp;US-fonden;2;10,5;-21;USD;;10,9;USD;US0000000001;\n" +
+            "2026-11-04;1;Köp;Kronfond i dollar;2;100;-200;SEK;;;USD;SE0000000304;\n" +
+            "2026-11-05;1;Sälj;Fond utan valuta;2;100;200;;;;SEK;SE0000000305;\n" +
+            "2026-11-06;1;Köp;Kronfonden;2;100;-200;SEK;;;SEK;SE0000000306;\n"
+
+        val result = checkNotNull(parseCsv(csv))
+
+        assertEquals(listOf("SE0000000306"), result.transactions.map { it.isin })
+        assertEquals(mapOf("Köp" to 2, "Sälj" to 1), result.skipped.otherCurrencyByType)
+        assertTrue(result.skipped.countsByType.isEmpty())
+    }
 }

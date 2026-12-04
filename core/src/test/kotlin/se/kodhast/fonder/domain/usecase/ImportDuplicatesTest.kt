@@ -64,4 +64,23 @@ class ImportDuplicatesTest {
     fun `utan sparade transaktioner finns inga dubbletter`() {
         assertEquals(emptySet<Int>(), ImportDuplicates.find(listOf(tx()), emptyList()))
     }
+
+    @Test
+    fun `en rad lika med en rad ur en tidigare vald fil ar en dubblett`() {
+        val imported = listOf(tx(), tx(), tx(shares = 1.0))
+
+        // Fil 0: raderna 0 och 2; fil 1: rad 1. Bara rad 1 – samma som rad 0 ur en tidigare fil – är en dubblett.
+        assertEquals(setOf(1), ImportDuplicates.find(imported, emptyList(), fileIndices = listOf(0, 1, 0)))
+    }
+
+    @Test
+    fun `likadana rader i samma fil ar inga dubbletter av varandra`() {
+        assertEquals(emptySet<Int>(), ImportDuplicates.find(listOf(tx(), tx()), emptyList(), fileIndices = listOf(0, 0)))
+    }
+
+    @Test
+    fun `ordningen i listan spelar ingen roll, filordningen avgor`() {
+        // Raden ur den senare filen står först (sälj före köp i granskningen) – den är ändå dubbletten.
+        assertEquals(setOf(0), ImportDuplicates.find(listOf(tx(), tx()), emptyList(), fileIndices = listOf(1, 0)))
+    }
 }

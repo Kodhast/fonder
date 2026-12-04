@@ -12,6 +12,8 @@ import se.kodhast.fonder.domain.model.Transaction
  * Antal och kurs jämförs med tolerans för avrundning ([SHARES_TOLERANCE], [PRICE_TOLERANCE]): ett
  * köp inskrivet för hand med två decimaler ska känna igen exportens fyra.
  *
+ * En rad som är lika med en rad ur en tidigare vald fil i samma import är också en dubblett.
+ *
  * Varje sparad transaktion förbrukas av högst en rad: två likadana köp samma dag i filen mot ett
  * sparat ger en dubblett, inte två – det andra köpet kan vara ett verkligt köp till.
  */
@@ -31,7 +33,15 @@ object ImportDuplicates {
      * inte jämföras och är aldrig en dubblett. Raderna prövas i ordning; varje sparad transaktion
      * matchar högst en rad.
      */
-    fun find(candidates: List<Transaction?>, existing: List<Transaction>): Set<Int> {
+    fun find(candidates: List<Transaction?>, existing: List<Transaction>): Set<Int> = find(candidates, existing, fileIndices = List(candidates.size) { 0 })
+
+    /**
+     * Som [find], och dessutom: en rad som är [same] som en rad ur en **tidigare vald fil** ([fileIndices],
+     * samma ordning som [candidates]) är också en dubblett – samma avräkningsnota eller export vald två gånger
+     * i samma import. Rader ur samma fil jämförs inte med varandra: två likadana köp i en export är två köp.
+     */
+    fun find(candidates: List<Transaction?>, existing: List<Transaction>, fileIndices: List<Int>): Set<Int> {
+        require(fileIndices.size == candidates.size) { "en filindex per rad" }
         val unused = existing.toMutableList()
         val duplicates = mutableSetOf<Int>()
         candidates.forEachIndexed { index, candidate ->
@@ -39,6 +49,8 @@ object ImportDuplicates {
             val match = unused.indexOfFirst { same(candidate, it) }
             if (match >= 0) {
                 unused.removeAt(match)
+                duplicates += index
+            } else if (candidates.indices.any { other -> fileIndices[other] < fileIndices[index] && candidates[other]?.let { same(candidate, it) } == true }) {
                 duplicates += index
             }
         }

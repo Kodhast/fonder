@@ -26,6 +26,10 @@ import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
  * Bara `Köp` och `Sälj` blir transaktioner. Antal, kurs, belopp och courtage sparas som magnitud –
  * riktningen bärs av typen (tecknet på Antal vid sälj är inte verifierat mot en riktig fil). Övriga
  * typer räknas per typ i [Result.skipped]. Kolumnen `Konto` läses aldrig.
+ *
+ * Appen räknar i kronor. Ett köp eller sälj vars `Transaktionsvaluta` eller `Instrumentvaluta` inte är
+ * `SEK` – eller är tom – importeras inte utan räknas som "i annan valuta"; att räkna om med `Valutakurs`
+ * vore en gissning om vilken kurs exporten avser. Saknas kolumnen helt kontrolleras den inte.
  */
 object AvanzaTransactionsParser {
 
@@ -37,6 +41,9 @@ object AvanzaTransactionsParser {
     private const val AMOUNT = "belopp"
     private const val FEE = "courtage"
     private const val ISIN = "isin"
+    private const val TRANSACTION_CURRENCY = "transaktionsvaluta"
+    private const val INSTRUMENT_CURRENCY = "instrumentvaluta"
+    private const val SEK = "SEK"
 
     /** Rubriker som måste finnas; `Belopp` och `Courtage` är valfria. */
     private val REQUIRED = listOf(DATE, TYPE, NAME, SHARES, PRICE, ISIN)
@@ -59,22 +66,8 @@ object AvanzaTransactionsParser {
 
     /** Bladets celler i kolumnordning (A, B, … Z, AA, …), med tomma celler som tom text. */
     private fun xlsxRows(bytes: ByteArray): List<List<String>> = XlsxSheetReader.read(bytes).map { cells ->
-        val width = cells.keys.maxOfOrNull(::columnIndex)?.plus(1) ?: 0
-        List(width) { index -> cells[columnName(index)].orEmpty() }
-    }
-
-    /** "A" → 0, "Z" → 25, "AA" → 26. */
-    private fun columnIndex(column: String): Int = column.fold(0) { acc, c -> acc * 26 + (c.uppercaseChar() - 'A' + 1) } - 1
-
-    private fun columnName(index: Int): String {
-        var n = index + 1
-        val name = StringBuilder()
-        while (n > 0) {
-            val rem = (n - 1) % 26
-            name.insert(0, 'A' + rem)
-            n = (n - 1) / 26
-        }
-        return name.toString()
+        val width = cells.keys.maxOfOrNull(XlsxSheetReader::columnIndex)?.plus(1) ?: 0
+        List(width) { index -> cells[XlsxSheetReader.columnName(index)].orEmpty() }
     }
 
     /** UTF-8 (med eller utan BOM); en fil som inte är giltig UTF-8 läses som Windows-1252. */
@@ -132,6 +125,7 @@ object AvanzaTransactionsParser {
 
         val transactions = mutableListOf<ImportedOrderTransaction>()
         val skipped = linkedMapOf<String, Int>()
+        val otherCurrency = linkedMapOf<String, Int>()
         var unreadable = 0
 
         rows.forEachIndexed { rowIndex, row ->
@@ -151,10 +145,16 @@ object AvanzaTransactionsParser {
                     return@forEachIndexed
                 }
             }
+            // Appen räknar i kronor: ett köp eller sälj i annan valuta importeras inte som kronor.
+            val currencies = listOf(TRANSACTION_CURRENCY, INSTRUMENT_CURRENCY).filter { it in columns }.map { cell(it).uppercase() }
+            if (currencies.any { it != SEK }) {
+                otherCurrency[typeText] = (otherCurrency[typeText] ?: 0) + 1
+                return@forEachIndexed
+            }
             val transaction = toTransaction(type, ::cell, sourceFileName, rowIndex)
             if (transaction == null) unreadable++ else transactions += transaction
         }
-        return Result(transactions, ImportSkippedRows(sourceFileName, skipped, unreadable))
+        return Result(transactions, ImportSkippedRows(sourceFileName, skipped, unreadable, otherCurrency))
     }
 
     private fun toTransaction(

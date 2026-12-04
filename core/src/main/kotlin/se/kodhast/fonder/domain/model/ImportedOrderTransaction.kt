@@ -10,6 +10,7 @@ package se.kodhast.fonder.domain.model
  *
  * @param fee courtage i kr (positivt), 0 när filen inte anger något.
  * @param sourceRow radens plats i filen – skiljer två annars likadana rader i samma fil åt.
+ * @param sourceFileIndex filens plats bland de valda filerna – skiljer två filer med samma namn åt.
  */
 data class ImportedOrderTransaction(
     val isin: String,
@@ -22,5 +23,6 @@ data class ImportedOrderTransaction(
     val amount: Double,
     val sourceFileName: String,
     val fee: Double = 0.0,
-    val sourceRow: Int = 0
+    val sourceRow: Int = 0,
+    val sourceFileIndex: Int = 0
 )

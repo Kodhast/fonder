@@ -42,6 +42,8 @@ import se.kodhast.ui.theme.Spacing
 private val IMPORT_ORDERS_MIME_TYPES = arrayOf(
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-excel",
+    "application/octet-stream",
     "text/csv",
     "text/comma-separated-values",
     "text/plain"
@@ -129,7 +131,7 @@ fun ImportOrdersContent(
         commit = stringResource(R.string.import_orders_commit_button, state.rows.count { it.readyToImport }),
         canCommit = state.canImport,
         onCommit = onImport,
-        key = { "${it.transaction.isin}-${it.transaction.epochDay}-${it.transaction.shares}-${it.transaction.sourceFileName}-${it.transaction.sourceRow}" },
+        key = { "${it.transaction.isin}-${it.transaction.epochDay}-${it.transaction.shares}-${it.transaction.sourceFileName}-${it.transaction.sourceFileIndex}-${it.transaction.sourceRow}" },
         modifier = modifier,
         header = if (header) ({ ImportOrdersIntro(state) }) else null
     ) { rowState ->
@@ -162,6 +164,13 @@ private fun ImportOrdersIntro(state: ImportOrdersUiState) {
                 color = MaterialTheme.colorScheme.error
             )
         }
+        if (state.noOrdersOnlySkipped) {
+            Text(
+                stringResource(R.string.import_orders_no_orders),
+                style = AppTheme.typography.itemSubtitle,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         state.skippedRows.forEach { skipped ->
             Text(
                 skippedRowsText(skipped),
@@ -179,10 +188,11 @@ private fun ImportOrdersIntro(state: ImportOrdersUiState) {
     }
 }
 
-/** "Hoppades över i fil.xlsx: Insättning (2), Utdelning (1), 1 köp eller sälj som inte gick att läsa". */
+/** "Hoppades över i fil.xlsx: Insättning (2), Köp i annan valuta (1), 1 köp eller sälj som inte gick att läsa". */
 @Composable
 private fun skippedRowsText(skipped: ImportSkippedRows): String {
-    val types = skipped.countsByType.map { (type, count) -> stringResource(R.string.format_import_orders_skipped_type, type, count) }
+    val types = skipped.countsByType.map { (type, count) -> stringResource(R.string.format_import_orders_skipped_type, type, count) } +
+        skipped.otherCurrencyByType.map { (type, count) -> stringResource(R.string.format_import_orders_skipped_other_currency, type, count) }
     val unreadable = skipped.unreadable.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.format_import_orders_skipped_unreadable, it, it) }
     return stringResource(R.string.format_import_orders_skipped, skipped.fileName, (types + listOfNotNull(unreadable)).joinToString(", "))
 }
