@@ -46,8 +46,8 @@ object AvrakningsnotaPdfParser {
         val fundName = lines.getOrNull(isinLineIndex - 1).orEmpty()
         val fundCompanyName = lines.getOrNull(isinLineIndex - 2).orEmpty()
 
-        return lines.mapNotNull { line ->
-            parseTransactionLine(line, isin, fundName, fundCompanyName, sourceFileName)
+        return lines.mapIndexedNotNull { index, line ->
+            parseTransactionLine(line, isin, fundName, fundCompanyName, sourceFileName)?.copy(sourceRow = index)
         }
     }
 

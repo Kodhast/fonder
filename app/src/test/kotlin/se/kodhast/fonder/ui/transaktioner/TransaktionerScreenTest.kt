@@ -46,7 +46,7 @@ import se.kodhast.ui.testing.runListScreenContract
 
 /**
  * Fliken Händelser i JVM med Robolectric: listramens kontrakt (laddning, tomt med "Ny transaktion" och
- * "Importera avräkningsnota", fel med "Försök igen", NFR-6, TRX-7), filterraden (TRX-3), kortet med årets
+ * "Importera transaktioner", fel med "Försök igen", NFR-6, TRX-7), filterraden (TRX-3), kortet med årets
  * realiserade resultat (TRX-4), säljraden med vinst, förlust och osäkert resultat (SLD-1/SLD-2), det
  * uppskattade datumet med förklaring och rättning (TRX-9), och
  * skärmdumpar ljust + mörkt i "Alla", "Sälj" och utan transaktioner enligt mockupen. Radernas utfällning, bevakning och radering testas
@@ -108,7 +108,7 @@ class TransaktionerScreenTest {
             itemText = "Sverige Småbolag",
             emptyTitle = "Inga transaktioner",
             addLabel = null,
-            emptyActions = listOf("Ny transaktion", "Importera avräkningsnota")
+            emptyActions = listOf("Ny transaktion", "Importera transaktioner")
         ) { state, _, onRetry ->
             TransaktionerContent(state = TransaktionerUiState(list = state), onRetry = onRetry)
         }
@@ -128,7 +128,7 @@ class TransaktionerScreenTest {
         }
         composeRule.onNode(hasText("Alla") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertIsDisplayed()
         composeRule.onNodeWithText("Ny transaktion").performClick()
-        composeRule.onNodeWithText("Importera avräkningsnota").performClick()
+        composeRule.onNodeWithText("Importera transaktioner").performClick()
         assertEquals("ny;import;", opened)
     }
 

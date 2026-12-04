@@ -31,7 +31,7 @@ import se.kodhast.ui.components.ENTITY_REFRESH_TAG
 
 /**
  * Innehav utan innehav och med läsfel i JVM med Robolectric: det tomma lägets "Ny transaktion" och
- * "Importera avräkningsnota" (POR-10), läsfelets "Försök igen" (NFR-6) och skärmdumpar ljust + mörkt
+ * "Importera transaktioner" (POR-10), läsfelets "Försök igen" (NFR-6) och skärmdumpar ljust + mörkt
  * enligt mockupen. Innehaven själva testas instrumenterat i `androidTest/…/ui/portfolj/PortfoljScreenTest`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -58,7 +58,7 @@ class PortfoljContentTest {
         }
         composeRule.onNodeWithText("Inga innehav ännu").assertIsDisplayed()
         composeRule.onNodeWithText("Ny transaktion").performClick()
-        composeRule.onNodeWithText("Importera avräkningsnota").performClick()
+        composeRule.onNodeWithText("Importera transaktioner").performClick()
         assertEquals("ny;import;", opened)
     }
 

@@ -448,7 +448,7 @@ class SettingsScreenTest {
         }
 
         composeRule.onNodeWithText("Importera innehav").performScrollTo().performClick()
-        composeRule.onNodeWithText("Importera avräkningsnotor").performScrollTo().performClick()
+        composeRule.onNodeWithText("Importera transaktioner").performScrollTo().performClick()
 
         assertEquals(1, holdings)
         assertEquals(1, orders)
