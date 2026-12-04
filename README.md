@@ -3,7 +3,7 @@
 App för att hålla koll på fonder: ladda kurser, registrera transaktioner, räkna ut värde
 och visa utveckling i diagram — med molnbackup via Google Drive.
 
-> Version: 1.14.0 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
+> Version: 1.15.0 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
 
 **Kravspecifikation:** [KRAVLISTA.md](KRAVLISTA.md) · **Utvecklingsregler:** [CLAUDE.md](CLAUDE.md)
 
@@ -26,7 +26,7 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] Kurshistorik sedan första köpet, utan datumtak (#7-uppföljning, källan utnyttjad fullt ut i #37)
 - [x] Import av exakta transaktioner från PDF-avräkningsnotor, flera samtidigt (#8-uppföljning)
 - [x] Import av köp och sälj från Avanzas transaktionsexport (Excel eller CSV), rader som redan
-      finns förvalda som bortvalda (IMP-10, IMP-11, #305, ej släppt)
+      finns förvalda som bortvalda (IMP-10, IMP-11, #305, 1.15.0)
 - [x] Töm databasen från Inställningar, med bekräftelse (SET-1)
 - [x] Realiserat resultat (genomsnittsmetoden, som K4) och avgifter vid försäljning, på säljraderna i Händelser (#10, sedan 0.62.0 ingen egen vy)
 - [x] Hem — startskärm med portföljens dag/vecka/månadsresultat (#14)
@@ -146,7 +146,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
-| ej släppt | **Importera transaktioner från Avanza** (#305): plusmenyns och Inställningars import heter nu Importera transaktioner och tar Avanzas transaktionsexport (Excel eller CSV) bredvid Handelsbankens avräkningsnotor – köp och sälj med courtage, övriga rader redovisade per typ (IMP-6, IMP-7, IMP-10). En rad som redan finns bland transaktionerna är förvald som bortvald och märkt (IMP-11). |
+| 1.15.0 | **Importera transaktioner från Avanza** (#305): plusmenyns och Inställningars import heter nu Importera transaktioner och tar Avanzas transaktionsexport (Excel eller CSV) bredvid Handelsbankens avräkningsnotor – köp och sälj med courtage, övriga rader redovisade per typ (IMP-6, IMP-7, IMP-10). En rad som redan finns bland transaktionerna är förvald som bortvald och märkt (IMP-11). |
 | 1.14.0 | **Enklare för nybörjare och Avanza:** Översikt säger "Du har tjänat/tappat" med ett råd och en knapp (HEM-1, HEM-13), Fonddetalj leder med innehavet och ett råd (ANA-10), Innehav visar fondlistan först (POR-12) och **vad fonderna äger** – största bolag, länder och branscher genom fonderna och samma bolag i flera fonder (POR-13, POR-14, TP-23, #307), belopp utan ören från 1 000 kr (UI-20). **Målportfölj** per fond och kalkylatorn **Nya pengar** (SET-12, HEM-18, ANA-16, #323). **ETF:er** via Avanza (TP-22, POR-11, #318) och **Avanzas fonder i Fondsök**, Avanza förvalt (#328). **Ändra en transaktion** utan att bryta bytet (TRX-10, #319). **Notiser** när ett beslut väntar, av som förval (SET-11, BYT-6, #320). **Facit** på det verkliga säljbeloppet (SET-5, #325). **Handlar hos** Handelsbanken eller Avanza: bytesförslag och billigare alternativ bara bland fonder som går att köpa hos banken (SET-13, #308). **Flytten** på Målportfölj: flyttat, kvar att sälja och på väg mellan bankerna; ersätter kortet "Utanför målet" (HEM-19, #309). ISK-parametrar för 2027 (#313), småfel i text och siffror (#316), periodvalet på en rad, helt "1." i bytesplanen och säljets färg efter resultatet i Händelser (TRX-1, UI-12, #334), beräkningar och PDF-import utanför huvudtråden (#315). Backupen får bankvalet; äldre filer läses och ger Handelsbanken. |
 | 1.13.2 | **Lika kort överallt** (android-ui #145, 5.7.0): 16 dp mellan kort och grupper (också fondens detaljvy och beslutsskärmen), radhörn 10 inuti kort; inställningarnas grupper är `SettingsGroup`. android-ui 5.6.0 → 5.7.0. |
 | 1.13.1 | **Snackbar vid utloggning** (android-ui #142, avatarmenyerna lika i alla appar): efter Logga ut visar appen snackbaren "Du är utloggad." (NAV-7, TP-6). |
