@@ -83,4 +83,21 @@ class ImportDuplicatesTest {
         // Raden ur den senare filen står först (sälj före köp i granskningen) – den är ändå dubbletten.
         assertEquals(setOf(0), ImportDuplicates.find(listOf(tx(), tx()), emptyList(), fileIndices = listOf(1, 0)))
     }
+
+    @Test
+    fun `en rad ur en tidigare fil forbrukas av hogst en rad i en senare fil`() {
+        // Fil 0: ett köp; fil 1: två likadana köp. Bara ett av dem är en dubblett.
+        assertEquals(1, ImportDuplicates.find(listOf(tx(), tx(), tx()), emptyList(), fileIndices = listOf(0, 1, 1)).size)
+        assertEquals(setOf(1), ImportDuplicates.find(listOf(tx(), tx(), tx()), emptyList(), fileIndices = listOf(0, 1, 1)))
+    }
+
+    @Test
+    fun `svaret beror inte pa listordningen`() {
+        // Samma rader i omvänd ordning: fil 0 förbrukar det sparade köpet, fil 1:s rad blir dubblett mot fil 0.
+        val forward = ImportDuplicates.find(listOf(tx(), tx(), tx()), listOf(tx()), fileIndices = listOf(0, 1, 1))
+        val reversed = ImportDuplicates.find(listOf(tx(), tx(), tx()), listOf(tx()), fileIndices = listOf(1, 1, 0))
+
+        assertEquals(setOf(0, 1), forward)
+        assertEquals(setOf(2, 0), reversed)
+    }
 }

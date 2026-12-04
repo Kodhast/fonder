@@ -27,9 +27,9 @@ import se.kodhast.fonder.domain.usecase.SwedishNumberFormat
  * riktningen bärs av typen (tecknet på Antal vid sälj är inte verifierat mot en riktig fil). Övriga
  * typer räknas per typ i [Result.skipped]. Kolumnen `Konto` läses aldrig.
  *
- * Appen räknar i kronor. Ett köp eller sälj vars `Transaktionsvaluta` eller `Instrumentvaluta` inte är
- * `SEK` – eller är tom – importeras inte utan räknas som "i annan valuta"; att räkna om med `Valutakurs`
- * vore en gissning om vilken kurs exporten avser. Saknas kolumnen helt kontrolleras den inte.
+ * Appen räknar i kronor. Ett köp eller sälj vars `Transaktionsvaluta` eller `Instrumentvaluta` anger en
+ * annan valuta än `SEK` importeras inte utan räknas som "i annan valuta"; att räkna om med `Valutakurs`
+ * vore en gissning om vilken kurs exporten avser. En tom cell eller en saknad kolumn räknas som kronor.
  */
 object AvanzaTransactionsParser {
 
@@ -147,7 +147,8 @@ object AvanzaTransactionsParser {
             }
             // Appen räknar i kronor: ett köp eller sälj i annan valuta importeras inte som kronor.
             val currencies = listOf(TRANSACTION_CURRENCY, INSTRUMENT_CURRENCY).filter { it in columns }.map { cell(it).uppercase() }
-            if (currencies.any { it != SEK }) {
+            // En tom valutacell räknas som kronor; bara en angiven annan valuta avvisas.
+            if (currencies.any { it.isNotEmpty() && it != SEK }) {
                 otherCurrency[typeText] = (otherCurrency[typeText] ?: 0) + 1
                 return@forEachIndexed
             }

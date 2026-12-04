@@ -27,8 +27,10 @@ import se.kodhast.fonder.domain.usecase.SwitchOption
 import se.kodhast.fonder.ui.components.ImportCompleteDialog
 import se.kodhast.fonder.ui.transaktioner.SwitchDecisionField
 import se.kodhast.fonder.ui.transaktioner.labelRes
+import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.AppTextField
+import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.DateField
 import se.kodhast.ui.components.LoadingDialog
 import se.kodhast.ui.components.R as UiR
@@ -37,7 +39,9 @@ import se.kodhast.ui.theme.Spacing
 
 /**
  * Filtyperna filväljaren erbjuder: avräkningsnotor (PDF) och Avanzas transaktionsexport (xlsx, eller
- * CSV — som enheter rapporterar under flera mime-typer).
+ * CSV — som enheter rapporterar under flera mime-typer). `application/vnd.ms-excel` finns för CSV-filer
+ * som märks så; en gammal binär `.xls` stöds inte och räknas som otolkbar (IMP-7). `octet-stream` för
+ * filer utan känd typ — tolken väljs ändå på innehållet.
  */
 private val IMPORT_ORDERS_MIME_TYPES = arrayOf(
     "application/pdf",
@@ -133,7 +137,7 @@ fun ImportOrdersContent(
         onCommit = onImport,
         key = { "${it.transaction.isin}-${it.transaction.epochDay}-${it.transaction.shares}-${it.transaction.sourceFileName}-${it.transaction.sourceFileIndex}-${it.transaction.sourceRow}" },
         modifier = modifier,
-        header = if (header) ({ ImportOrdersIntro(state) }) else null
+        header = if (header) ({ ImportOrdersIntro(state, onPick) }) else null
     ) { rowState ->
         ImportOrderRowCard(
             rowState = rowState,
@@ -149,9 +153,12 @@ fun ImportOrdersContent(
     }
 }
 
-/** Överst i granskningen: filer som inte gick att tolka, rader som hoppades över (IMP-7) och hur bytesfrågorna läses. */
+/**
+ * Överst i granskningen: filer som inte gick att tolka, rader som hoppades över (IMP-7) och hur bytesfrågorna läses.
+ * Blev ingenting importerbart erbjuds "Välj andra filer" ([onPick]), som läsfelets "Försök igen".
+ */
 @Composable
-private fun ImportOrdersIntro(state: ImportOrdersUiState) {
+private fun ImportOrdersIntro(state: ImportOrdersUiState, onPick: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         if (state.unparsedFileNames.isNotEmpty()) {
             Text(
@@ -177,6 +184,9 @@ private fun ImportOrdersIntro(state: ImportOrdersUiState) {
                 style = AppTheme.typography.itemSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (state.noOrdersOnlySkipped) {
+            AppButton(stringResource(R.string.import_orders_pick_other_files), onPick, variant = ButtonVariant.Secondary)
         }
         if (state.hasSwitchQuestions) {
             Text(

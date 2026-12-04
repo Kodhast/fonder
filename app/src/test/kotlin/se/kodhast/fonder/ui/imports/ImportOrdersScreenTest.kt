@@ -231,10 +231,27 @@ class ImportOrdersScreenTest {
                 ImportSkippedRows("transaktioner.xlsx", mapOf("Insättning" to 2), unreadable = 0, otherCurrencyByType = mapOf("Köp" to 1))
             )
         )
-        composeRule.setContent { FonderTheme { Review(onlySkipped) } }
+        var picks = 0
+        composeRule.setContent {
+            FonderTheme {
+                ImportOrdersContent(
+                    state = onlySkipped,
+                    onFundOverride = { _, _ -> },
+                    onIncludedChange = { _, _ -> },
+                    onDateChange = { _, _ -> },
+                    onSharesTextChange = { _, _ -> },
+                    onPriceTextChange = { _, _ -> },
+                    onSwitchSelect = { _, _ -> },
+                    onImport = {},
+                    onPick = { picks++ }
+                )
+            }
+        }
 
-        composeRule.onNodeWithText("Inga köp eller sälj i filen. Raderna nedan importeras inte.").assertIsDisplayed()
+        composeRule.onNodeWithText("Inga köp eller sälj kunde importeras.").assertIsDisplayed()
         composeRule.onNodeWithText("Hoppades över i transaktioner.xlsx: Insättning (2), Köp i annan valuta (1)").assertIsDisplayed()
         composeRule.onNodeWithText("Försök igen").assertDoesNotExist()
+        composeRule.onNodeWithText("Välj andra filer").performClick()
+        assertEquals(1, picks)
     }
 }

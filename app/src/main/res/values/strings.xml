@@ -682,7 +682,8 @@
     <string name="format_import_orders_skipped">Hoppades över i %1$s: %2$s</string>
     <string name="format_import_orders_skipped_type">%1$s (%2$d)</string>
     <string name="format_import_orders_skipped_other_currency">%1$s i annan valuta (%2$d)</string>
-    <string name="import_orders_no_orders">Inga köp eller sälj i filen. Raderna nedan importeras inte.</string>
+    <string name="import_orders_no_orders">Inga köp eller sälj kunde importeras.</string>
+    <string name="import_orders_pick_other_files">Välj andra filer</string>
     <plurals name="format_import_orders_skipped_unreadable">
         <item quantity="one">%1$d köp eller sälj som inte gick att läsa</item>
         <item quantity="other">%1$d köp eller sälj som inte gick att läsa</item>

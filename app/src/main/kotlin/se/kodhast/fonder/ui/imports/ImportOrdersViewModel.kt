@@ -369,13 +369,21 @@ class ImportOrdersViewModel @Inject constructor(
         updateRow(transaction, recheckDuplicates = true) { it.copy(date = date) }
     }
 
-    // Andelar och kurs påverkar inte bytesfrågorna — de räknas inte om vid varje tangenttryck.
+    // Andelar och kurs påverkar inte bytesfrågorna — de räknas inte om vid varje tangenttryck. Dubbletterna
+    // kontrolleras om bara när texten ger ett nytt tal ("17" → "17," gör det inte, och inte en halvskriven text).
     private fun onSharesTextChange(transaction: ImportedOrderTransaction, text: String) {
-        updateRow(transaction, recomputeSwitch = false, recheckDuplicates = true) { it.copy(sharesText = text) }
+        updateRow(transaction, recomputeSwitch = false, recheckDuplicates = newNumber(transaction, text) { it.sharesText }) { it.copy(sharesText = text) }
     }
 
     private fun onPriceTextChange(transaction: ImportedOrderTransaction, text: String) {
-        updateRow(transaction, recomputeSwitch = false, recheckDuplicates = true) { it.copy(priceText = text) }
+        updateRow(transaction, recomputeSwitch = false, recheckDuplicates = newNumber(transaction, text) { it.priceText }) { it.copy(priceText = text) }
+    }
+
+    /** Sant när [text] går att tolka och ger ett annat tal än radens nuvarande [field]. */
+    private fun newNumber(transaction: ImportedOrderTransaction, text: String, field: (ImportOrderRowUiState) -> String): Boolean {
+        val value = SwedishNumberFormat.parse(text) ?: return false
+        val current = _uiState.value.rows.firstOrNull { it.transaction == transaction }?.let(field)?.let(SwedishNumberFormat::parse)
+        return value != current
     }
 
     /** Svaret på radens bytesfråga. Ett köp som avslutar en säljrads bevakning sparas som en pekare på säljraden. */
