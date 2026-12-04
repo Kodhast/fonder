@@ -5,7 +5,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +26,7 @@ import org.robolectric.annotation.Config
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.ImportSkippedRows
 import se.kodhast.fonder.domain.model.ImportedOrderTransaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.SwitchDecision
@@ -35,7 +40,8 @@ import se.kodhast.fonder.ui.transaktioner.SwitchOptionUi
 /**
  * Granskningen av avräkningsnotorna med bytesväljaren per rad (IMP-6/BYT-2, issue #144): säljen
  * före köpen, ett köp som avslutar bytet en säljrad ovan startar, och skärmdump ljust + mörkt
- * enligt mockupen "Importera avräkningsnotor – granskning". Påhittade fonder.
+ * enligt mockupen "Importera avräkningsnotor – granskning". Avanzas export med en rad som redan finns
+ * och överhoppade rader (IMP-10, IMP-11, issue #305). Påhittade fonder.
  */
 @RunWith(RobolectricTestRunner::class)
 class ImportOrdersScreenTest {
@@ -164,9 +170,88 @@ class ImportOrdersScreenTest {
         }
 
         // Rubriken står både i toppraden och som felets rubrik.
-        composeRule.onAllNodesWithText("Importera avräkningsnotor").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Importera transaktioner").assertCountEquals(2)
         composeRule.onNodeWithText("Försök igen").performClick()
 
+        assertEquals(1, picks)
+    }
+
+    /** Avanzas export: två köp, det första redan inskrivet för hand, och rader som hoppades över. */
+    private val avanzaState = ImportOrdersUiState(
+        filesSelected = true,
+        switchReady = true,
+        skippedRows = persistentListOf(ImportSkippedRows("transaktioner.xlsx", mapOf("Insättning" to 2, "Utdelning" to 1), unreadable = 1)),
+        rows = persistentListOf(
+            row(
+                "Testfond Global Index A",
+                "SE0000000301",
+                TransactionType.KOP,
+                3,
+                87.2519,
+                123.45,
+                SwitchFieldUi(TransactionType.KOP, persistentListOf(none, standalone), selected = none)
+            ).let { it.copy(transaction = it.transaction.copy(sourceFileName = "transaktioner.xlsx"), included = false, alreadyExists = true) },
+            row(
+                "Exempelfonden Sverige",
+                "SE0000000303",
+                TransactionType.KOP,
+                5,
+                12.5,
+                200.0,
+                SwitchFieldUi(TransactionType.KOP, persistentListOf(none, standalone), selected = none)
+            ).let { it.copy(transaction = it.transaction.copy(sourceFileName = "transaktioner.xlsx", sourceRow = 3)) }
+        )
+    )
+
+    @Test
+    fun `en rad som redan finns ar bortvald och markt och overhoppade rader redovisas per typ (IMP-10, IMP-11)`() {
+        composeRule.setContent { FonderTheme { Review(avanzaState) } }
+
+        composeRule.onNodeWithText("Finns redan bland transaktionerna").assertIsDisplayed()
+        composeRule.onNode(hasText("Testfond Global Index A") and isToggleable()).assertIsOff()
+        composeRule.onNode(hasText("Exempelfonden Sverige") and isToggleable()).assertIsOn()
+        composeRule.onNodeWithText(
+            "Hoppades över i transaktioner.xlsx: Insättning (2), Utdelning (1), 1 köp eller sälj som inte gick att läsa"
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Importera 1 transaktioner").assertIsEnabled()
+    }
+
+    @Config(qualifiers = "w390dp-h2400dp-xxhdpi")
+    @Test
+    fun `skärmdump dubblettrad och överhoppade rader`() = composeRule.captureLightAndDark("ImportOrders_duplicate") {
+        Review(avanzaState)
+    }
+
+    @Test
+    fun `en fil med bara overhoppade rader sager det och redovisar raderna i stallet for ett lasfel (IMP-7)`() {
+        val onlySkipped = ImportOrdersUiState(
+            filesSelected = true,
+            switchReady = true,
+            skippedRows = persistentListOf(
+                ImportSkippedRows("transaktioner.xlsx", mapOf("Insättning" to 2), unreadable = 0, otherCurrencyByType = mapOf("Köp" to 1))
+            )
+        )
+        var picks = 0
+        composeRule.setContent {
+            FonderTheme {
+                ImportOrdersContent(
+                    state = onlySkipped,
+                    onFundOverride = { _, _ -> },
+                    onIncludedChange = { _, _ -> },
+                    onDateChange = { _, _ -> },
+                    onSharesTextChange = { _, _ -> },
+                    onPriceTextChange = { _, _ -> },
+                    onSwitchSelect = { _, _ -> },
+                    onImport = {},
+                    onPick = { picks++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Inga köp eller sälj kunde importeras.").assertIsDisplayed()
+        composeRule.onNodeWithText("Hoppades över i transaktioner.xlsx: Insättning (2), Köp i annan valuta (1)").assertIsDisplayed()
+        composeRule.onNodeWithText("Försök igen").assertDoesNotExist()
+        composeRule.onNodeWithText("Välj andra filer").performClick()
         assertEquals(1, picks)
     }
 }

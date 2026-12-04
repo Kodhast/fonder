@@ -21,20 +21,39 @@ import kotlinx.datetime.toJavaLocalDate
 import kotlinx.datetime.toKotlinLocalDate
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.ImportSkippedRows
 import se.kodhast.fonder.domain.model.ImportedOrderTransaction
 import se.kodhast.fonder.domain.usecase.SwitchOption
 import se.kodhast.fonder.ui.components.ImportCompleteDialog
 import se.kodhast.fonder.ui.transaktioner.SwitchDecisionField
 import se.kodhast.fonder.ui.transaktioner.labelRes
+import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.AppCard
 import se.kodhast.ui.components.AppTextField
+import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.DateField
 import se.kodhast.ui.components.LoadingDialog
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 
-/** Importera exakta transaktioner från en eller flera Handelsbanken-avräkningsnotor (PDF), issue #8-uppföljning. */
+/**
+ * Filtyperna filväljaren erbjuder: avräkningsnotor (PDF) och Avanzas transaktionsexport (xlsx, eller
+ * CSV — som enheter rapporterar under flera mime-typer). `application/vnd.ms-excel` finns för CSV-filer
+ * som märks så; en gammal binär `.xls` stöds inte och räknas som otolkbar (IMP-7). `octet-stream` för
+ * filer utan känd typ — tolken väljs ändå på innehållet.
+ */
+private val IMPORT_ORDERS_MIME_TYPES = arrayOf(
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-excel",
+    "application/octet-stream",
+    "text/csv",
+    "text/comma-separated-values",
+    "text/plain"
+)
+
+/** Importera exakta transaktioner från Handelsbankens avräkningsnotor (PDF) och Avanzas transaktionsexport (IMP-6, IMP-10). */
 @Composable
 fun ImportOrdersScreen(
     onBack: () -> Unit,
@@ -59,7 +78,7 @@ fun ImportOrdersScreen(
 
     ImportOrdersContent(
         state = state,
-        onPick = { filePicker.launch(arrayOf("application/pdf")) },
+        onPick = { filePicker.launch(IMPORT_ORDERS_MIME_TYPES) },
         onBack = onBack,
         onFundOverride = { transaction, fund -> viewModel.onEvent(ImportOrdersEvent.FundOverride(transaction, fund)) },
         onIncludedChange = { transaction, included -> viewModel.onEvent(ImportOrdersEvent.IncludedChange(transaction, included)) },
@@ -71,7 +90,7 @@ fun ImportOrdersScreen(
         modifier = modifier
     )
 
-    // Läsning/tolkning av flera PDF-filer kan ta en stund — spärrande dialog precis som
+    // Läsning/tolkning av flera filer kan ta en stund — spärrande dialog precis som
     // Excel-importen (IMP-4), ingen tom eller ointeraktiv vy under tiden.
     if (state.loading) {
         LoadingDialog(
@@ -83,8 +102,8 @@ fun ImportOrdersScreen(
 
 /**
  * Orderimporten (IMP-6) — tillståndsdriven och testbar, utan ViewModel: filväljaren innan filer valts, läsfelet
- * ("Försök igen" väljer nya filer, NFR-6) och granskningen av de tolkade avräkningsnotorna. Raderna står sälj före
- * köp, var och en med bytesväljaren (BYT-2).
+ * ("Försök igen" väljer nya filer, NFR-6) och granskningen av de tolkade filerna. Raderna står sälj före
+ * köp, var och en med bytesväljaren (BYT-2); en rad som redan finns är bortvald och märkt (IMP-11).
  */
 @Composable
 fun ImportOrdersContent(
@@ -100,7 +119,7 @@ fun ImportOrdersContent(
     onPick: () -> Unit = {},
     onBack: () -> Unit = {}
 ) {
-    val header = state.unparsedFileNames.isNotEmpty() || state.hasSwitchQuestions
+    val header = state.unparsedFileNames.isNotEmpty() || state.skippedRows.isNotEmpty() || state.hasSwitchQuestions
     ImportFrame(
         title = stringResource(R.string.import_orders_title),
         state = importListState(state.filesSelected, state.loading, state.error, state.rows),
@@ -116,9 +135,9 @@ fun ImportOrdersContent(
         commit = stringResource(R.string.import_orders_commit_button, state.rows.count { it.readyToImport }),
         canCommit = state.canImport,
         onCommit = onImport,
-        key = { "${it.transaction.isin}-${it.transaction.epochDay}-${it.transaction.shares}-${it.transaction.sourceFileName}" },
+        key = { "${it.transaction.isin}-${it.transaction.epochDay}-${it.transaction.shares}-${it.transaction.sourceFileName}-${it.transaction.sourceFileIndex}-${it.transaction.sourceRow}" },
         modifier = modifier,
-        header = if (header) ({ ImportOrdersIntro(state) }) else null
+        header = if (header) ({ ImportOrdersIntro(state, onPick) }) else null
     ) { rowState ->
         ImportOrderRowCard(
             rowState = rowState,
@@ -134,9 +153,12 @@ fun ImportOrdersContent(
     }
 }
 
-/** Överst i granskningen: filer som inte gick att tolka, och hur bytesfrågorna läses. */
+/**
+ * Överst i granskningen: filer som inte gick att tolka, rader som hoppades över (IMP-7) och hur bytesfrågorna läses.
+ * Blev ingenting importerbart erbjuds "Välj andra filer" ([onPick]), som läsfelets "Försök igen".
+ */
 @Composable
-private fun ImportOrdersIntro(state: ImportOrdersUiState) {
+private fun ImportOrdersIntro(state: ImportOrdersUiState, onPick: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         if (state.unparsedFileNames.isNotEmpty()) {
             Text(
@@ -149,6 +171,23 @@ private fun ImportOrdersIntro(state: ImportOrdersUiState) {
                 color = MaterialTheme.colorScheme.error
             )
         }
+        if (state.noOrdersOnlySkipped) {
+            Text(
+                stringResource(R.string.import_orders_no_orders),
+                style = AppTheme.typography.itemSubtitle,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        state.skippedRows.forEach { skipped ->
+            Text(
+                skippedRowsText(skipped),
+                style = AppTheme.typography.itemSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (state.noOrdersOnlySkipped) {
+            AppButton(stringResource(R.string.import_orders_pick_other_files), onPick, variant = ButtonVariant.Secondary)
+        }
         if (state.hasSwitchQuestions) {
             Text(
                 stringResource(R.string.import_orders_switch_intro),
@@ -157,6 +196,15 @@ private fun ImportOrdersIntro(state: ImportOrdersUiState) {
             )
         }
     }
+}
+
+/** "Hoppades över i fil.xlsx: Insättning (2), Köp i annan valuta (1), 1 köp eller sälj som inte gick att läsa". */
+@Composable
+private fun skippedRowsText(skipped: ImportSkippedRows): String {
+    val types = skipped.countsByType.map { (type, count) -> stringResource(R.string.format_import_orders_skipped_type, type, count) } +
+        skipped.otherCurrencyByType.map { (type, count) -> stringResource(R.string.format_import_orders_skipped_other_currency, type, count) }
+    val unreadable = skipped.unreadable.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.format_import_orders_skipped_unreadable, it, it) }
+    return stringResource(R.string.format_import_orders_skipped, skipped.fileName, (types + listOfNotNull(unreadable)).joinToString(", "))
 }
 
 @Composable
@@ -183,7 +231,8 @@ private fun ImportOrderRowCard(
             matchedFund = rowState.matchedFund,
             matchConfidence = rowState.matchConfidence,
             priceFetchFailed = rowState.priceFetchFailed,
-            onFundOverride = onFundOverride
+            onFundOverride = onFundOverride,
+            alreadyExists = rowState.alreadyExists
         )
 
         DateField(

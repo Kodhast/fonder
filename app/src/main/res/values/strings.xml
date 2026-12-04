@@ -33,7 +33,7 @@
     <string name="nav_beslut">Beslut</string>
     <string name="nav_handelser">Händelser</string>
     <string name="fab_menu_open">Lägg till</string>
-    <string name="fab_import_orders">Importera avräkningsnota</string>
+    <string name="fab_import_orders">Importera transaktioner</string>
     <string name="fab_import_holdings">Importera innehav</string>
     <string name="fab_watch_fund">Bevaka ny fond</string>
     <string name="nav_fond">Fond</string>
@@ -621,9 +621,9 @@
     <string name="import_success_title">Import klar</string>
     <string name="format_import_success_body">%d poster har importerats som transaktioner.</string>
 
-    <!-- Importera avräkningsnotor (issue #8-uppföljning) -->
-    <string name="settings_import_orders_section">Importera avräkningsnotor</string>
-    <string name="settings_import_orders_body">Importera exakta köp/sälj-transaktioner från Handelsbankens PDF-orderbekräftelser, en eller flera samtidigt.</string>
+    <!-- Importera transaktioner: avräkningsnotor (issue #8-uppföljning) och Avanzas export (#305) -->
+    <string name="settings_import_orders_section">Importera transaktioner</string>
+    <string name="settings_import_orders_body">Importera exakta köp och sälj från Handelsbankens avräkningsnotor (PDF) eller Avanzas transaktionsexport (Excel), en eller flera filer samtidigt.</string>
 
     <!-- Riskprofil (SET-3, issue #68, målfördelning i issue #71) -->
     <string name="riskprofile_intro">Tre frågor föreslår en målfördelning över risknivåer för portföljen. Förslaget är bara ett förslag — du justerar och sparar din egen fördelning.</string>
@@ -670,15 +670,25 @@
     <string name="format_switch_plan_amount">Belopp: %1$s</string>
     <string name="format_switch_plan_fee_delta">Avgiftsskillnad: %1$s</string>
     <string name="switch_plan_disclaimer">Rätt cirka 3 gånger av 4, uppmätt spann −10 till +13 procentenheter, på en risknivå under sex år — inte en garanti. Byten är gratis i ISK/KF, men inte riskfria.</string>
-    <string name="import_orders_title">Importera avräkningsnotor</string>
-    <string name="import_orders_pick_files_title">Välj avräkningsnotorna</string>
+    <string name="import_orders_title">Importera transaktioner</string>
+    <string name="import_orders_pick_files_title">Välj filerna</string>
     <string name="import_orders_rows_group">Transaktioner i filerna</string>
-    <string name="import_orders_pick_files_body">Välj en eller flera PDF-avräkningsnotor från Handelsbankens internetbank.</string>
-    <string name="import_orders_pick_files_button">Välj PDF-filer</string>
-    <string name="import_orders_loading_title">Läser PDF-filer…</string>
-    <string name="import_orders_loading_body">Tolkar avräkningsnotor och matchar fonder. Det kan ta en liten stund.</string>
-    <string name="import_orders_error_none_parsed">Kunde inte läsa någon transaktion ur de valda filerna. Kontrollera att det är Handelsbankens avräkningsnotor (PDF).</string>
+    <string name="import_orders_pick_files_body">Välj avräkningsnotor (PDF) från Handelsbanken eller transaktionsexporten (Excel) från Avanza – en eller flera filer.</string>
+    <string name="import_orders_pick_files_button">Välj filer</string>
+    <string name="import_orders_loading_title">Läser filerna…</string>
+    <string name="import_orders_loading_body">Tolkar transaktionerna och matchar fonder. Det kan ta en liten stund.</string>
+    <string name="import_orders_error_none_parsed">Kunde inte läsa någon transaktion ur de valda filerna. Kontrollera att det är Handelsbankens avräkningsnotor (PDF) eller Avanzas transaktionsexport (Excel).</string>
     <string name="format_import_orders_unparsed">%1$d fil(er) kunde inte tolkas: %2$s</string>
+    <string name="format_import_orders_skipped">Hoppades över i %1$s: %2$s</string>
+    <string name="format_import_orders_skipped_type">%1$s (%2$d)</string>
+    <string name="format_import_orders_skipped_other_currency">%1$s i annan valuta (%2$d)</string>
+    <string name="import_orders_no_orders">Inga köp eller sälj kunde importeras.</string>
+    <string name="import_orders_pick_other_files">Välj andra filer</string>
+    <plurals name="format_import_orders_skipped_unreadable">
+        <item quantity="one">%1$d köp eller sälj som inte gick att läsa</item>
+        <item quantity="other">%1$d köp eller sälj som inte gick att läsa</item>
+    </plurals>
+    <string name="import_already_exists">Finns redan bland transaktionerna</string>
     <string name="format_import_order_isin">ISIN: %1$s · %2$s</string>
     <string name="import_order_shares_label">Antal andelar</string>
     <string name="import_order_price_label">Kurs/andel</string>

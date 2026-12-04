@@ -20,8 +20,8 @@ private const val UNCERTAIN_MATCH_CONFIDENCE = 0.75
 
 /**
  * Början av en importrad, gemensam för innehavs- och orderimporten: android-ui:s kryssrad med fondnamn,
- * radens detaljtext, fondvalet ur katalogen och varningarna för osäker matchning och misslyckad
- * kurshämtning. Resten av kortet (datum, andelar, tillfällen) är importens eget.
+ * radens detaljtext, fondvalet ur katalogen och varningarna för osäker matchning, misslyckad
+ * kurshämtning och en rad som redan finns bland transaktionerna (IMP-11). Resten av kortet (datum, andelar, tillfällen) är importens eget.
  */
 @Composable
 internal fun ColumnScope.ImportRowHeader(
@@ -34,7 +34,8 @@ internal fun ColumnScope.ImportRowHeader(
     matchedFund: Fund?,
     matchConfidence: Double?,
     priceFetchFailed: Boolean,
-    onFundOverride: (Fund?) -> Unit
+    onFundOverride: (Fund?) -> Unit,
+    alreadyExists: Boolean = false
 ) {
     // Kryss betyder "ta med", inte "klar": ingen överstruken eller tonad rad (bibliotekets done/tinted).
     CheckRow(
@@ -65,6 +66,9 @@ internal fun ColumnScope.ImportRowHeader(
     }
     if (priceFetchFailed) {
         ImportRowWarning(stringResource(R.string.import_price_fetch_failed))
+    }
+    if (alreadyExists) {
+        ImportRowWarning(stringResource(R.string.import_already_exists))
     }
 }
 

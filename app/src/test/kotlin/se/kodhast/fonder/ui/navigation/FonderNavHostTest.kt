@@ -138,7 +138,7 @@ class FonderNavHostTest {
     private fun subTitle(key: AppKey): String? = when (key) {
         FacitKey -> "Facit"
         ImportHoldingsKey -> "Importera innehav"
-        ImportOrdersKey -> "Importera avräkningsnotor"
+        ImportOrdersKey -> "Importera transaktioner"
         is SwitchWatchKey -> "Pågående byte"
         else -> null
     }
@@ -237,7 +237,7 @@ class FonderNavHostTest {
         composeRule.onNodeWithContentDescription("Lägg till").performClick()
 
         assertMenu(expanded = true)
-        val tops = listOf("Ny transaktion", "Importera avräkningsnota", "Importera innehav", "Bevaka ny fond", "Nya pengar")
+        val tops = listOf("Ny transaktion", "Importera transaktioner", "Importera innehav", "Bevaka ny fond", "Nya pengar")
             .map { composeRule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
     }
@@ -248,7 +248,7 @@ class FonderNavHostTest {
 
         listOf(
             "Ny transaktion" to "transaction-form",
-            "Importera avräkningsnota" to "import-orders",
+            "Importera transaktioner" to "import-orders",
             "Importera innehav" to "import-holdings",
             "Bevaka ny fond" to "fund-search",
             "Nya pengar" to "new-money"
@@ -511,7 +511,7 @@ class FonderNavHostTest {
         setShell()
         listOf(
             ImportHoldingsKey to "Importera innehav",
-            ImportOrdersKey to "Importera avräkningsnotor",
+            ImportOrdersKey to "Importera transaktioner",
             SwitchWatchKey(3) to "Pågående byte"
         ).forEach { (key, title) ->
             composeRule.runOnUiThread { backStack.push(key) }
