@@ -85,6 +85,24 @@ Frågan att ställa om ett nytt fält: *går det att återskapa från en källa,
 användaren själv matat in eller som appen räknat fram och aldrig kan räkna fram igen?* Det
 senare ska in i kontraktet.
 
+## Firestore (ADR-002, #341) – samma kontrakt, en andra form
+
+Från steg C ligger användardatan i Firestore; gränsen är `BackupPayload`s. Kedjan finns redan (steg B), appen läser
+fortfarande Room:
+
+```
+BackupPayload ⇄ UserData (BackupDocuments.kt, :app) ⇄ UserCollections + codecs (:core data/firestore) ⇄ users/{uid}/…
+```
+
+- Varje lista är en samling, resten av payloaden dokumentet `settings/app` (`AppSettings`). Dokument-id = Room-id:t som
+  text (`Keyed`, `LongIds`), `fundId` för fonder, `<sort>_<sälj>_<köp>` för avstådda förslag.
+- **Två medvetna skillnader** i rundturen, båda som vid en återställning från fil: listorna i dokument-id-ordning, och
+  kandidaternas Room-radid lagras inte.
+- **Fältparitet:** `CodecFieldParityTest` (`:core`, domänmodellernas fält mot codecen) och fältvakten i
+  `BackupDocumentsTest` (`:app`, `BackupPayload` mot samlingarna och `settings/app`) fäller ett fält utan plats.
+- **Facit** är `firestore.rules` och fixturen `tools/db/test/fixtures/documents.json` (varje fält satt, som codecs skriver
+  det); `FonderRulesParityTest` håller `FonderRules` lika med rules.
+
 ## Checklista: nytt fält på en befintlig kontraktsbärande modell
 
 1. Lägg fältet på Room-entiteten **och** skriv migreringen (skill `room-migrations`).
@@ -98,6 +116,10 @@ senare ska in i kontraktet.
 6. Utöka `BackupRoundTripTest` så rundturen asserterar på fältet.
 7. Uppdatera KRAVLISTA (SET-6 listar innehållet, NFR-1 är regeln) — skill
    `requirements-kravlista`.
+8. **Firestore:** fältet i codecen (och i `AppSettings`/`BackupDocuments.kt` om det är en inställning), i
+   `firestore.rules`, i `FonderRules` och i fixturen `documents.json` (plus ett fall i `violations.json` om det har en
+   gräns). `CodecFieldParityTest`, `BackupDocumentsTest` och `FonderRulesParityTest` faller tills alla fyra är med; ett
+   nytt enumvärde höjer `FonderDb.SCHEMA` (ADR-002).
 
 ## Checklista: helt ny datatyp som ska backas upp
 
@@ -115,6 +137,8 @@ senare ska in i kontraktet.
 | Fältvakt + serialisering | `test/.../data/repository/BackupSerializerTest.kt` | Formatets nyckelmängd per modell; versionsavvisning; att en trasig fil ger `UNREADABLE` och inte en halv inläsning. |
 | Rundtur | `androidTest/.../data/repository/BackupRoundTripTest.kt` | backup → SET-1-tömning → restore mot **riktig** Room och **riktig** DataStore. |
 | Migrering | `androidTest/.../data/room/MigrationXYTest.kt` | Att schemaändringen inte tappar data (skill `room-migrations`). |
+| Firestore-rundtur + fältvakt | `test/.../data/repository/BackupDocumentsTest.kt` | `BackupPayload` → dokument (db-testings `FakeCollections`) → `BackupPayload`, med `fullBackupPayload()` (`BackupFixtures.kt`, delad med `BackupSerializerTest`). |
+| Codecs, rules-paritet | `core/src/test/.../data/firestore/` | Fixturen, tolerans för saknat/okänt, `FonderRules` mot `firestore.rules` och `violations.json`. |
 
 Regel: varje persisterat fält ska gå att spåra till minst ett test som **asserterar på just
 det fältet**. Ett fält som bara finns i `BackupPayload` men aldrig assertas är inte skyddat.

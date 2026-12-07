@@ -35,11 +35,11 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import se.kodhast.fonder.R
-import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.BackupReminderCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc

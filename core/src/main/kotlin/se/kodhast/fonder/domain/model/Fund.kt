@@ -44,7 +44,7 @@ data class Fund(
  * Vilken sorts instrument en [Fund] är (issue #304). Lagras som namnet (`"FUND"`, `"ETF"`) i Room och
  * i säkerhetskopian — byt därför aldrig namn på ett värde.
  */
-enum class InstrumentType {
+enum class InstrumentType : StoredByName {
     /** Vanlig fond med daglig NAV-handel via fondbolaget. */
     FUND,
 

@@ -108,7 +108,7 @@ data class SwitchWatchCandidate(
 
 /** Varifrån en bevakad kandidat kom — se [SwitchWatchCandidate.source]. */
 @Serializable
-enum class SwitchWatchCandidateSource {
+enum class SwitchWatchCandidateSource : StoredByName {
     AUTO,
     MANUELL
 }
@@ -120,7 +120,7 @@ enum class SwitchWatchCandidateSource {
  * på ett sätt gammal cache inte är (samma princip som `SwitchPlanCalc.PLAN_TTL_DAYS`).
  */
 @Serializable
-enum class SwitchWatchCloseReason {
+enum class SwitchWatchCloseReason : StoredByName {
     KOPT,
     AVBRUTEN,
     UTGANGEN

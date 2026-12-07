@@ -40,6 +40,9 @@ vico                    = "3.3.1"
 # Komponentbiblioteket github.com/Kodhast/android-ui (GitHub Packages, ARKITEKTUR.md → Byggkonfiguration).
 # Följer samma Compose BOM, material3, Kotlin och AGP som appen.
 androidUi               = "5.9.0"
+# Databasbiblioteket github.com/Kodhast/db (GitHub Packages, ADR-002): db-core i :core (codecs, DocumentRules,
+# SchemaPolicy), db-testing i testerna (FakeCollections). db-firestore och Firestore-SDK:t kommer i steg C (#341).
+kodhastDb               = "0.1.0"
 shimmer                 = "1.5.0"
 material3Adaptive       = "1.3.0"
 junit                   = "4.13.2"
@@ -117,6 +120,8 @@ android-ui-common                    = { group = "se.kodhast.ui",           name
 android-ui-components                = { group = "se.kodhast.ui",           name = "ui-components",                  version.ref = "androidUi" }
 android-ui-navigation                = { group = "se.kodhast.ui",           name = "ui-navigation",                  version.ref = "androidUi" }
 android-ui-testing                   = { group = "se.kodhast.ui",           name = "ui-testing",                     version.ref = "androidUi" }
+kodhast-db-core                      = { group = "se.kodhast.db",           name = "db-core",                        version.ref = "kodhastDb" }
+kodhast-db-testing                   = { group = "se.kodhast.db",           name = "db-testing",                     version.ref = "kodhastDb" }
 compose-shimmer                      = { group = "com.valentinilk.shimmer",  name = "compose-shimmer",                version.ref = "shimmer" }
 androidx-compose-material3-adaptive  = { group = "androidx.compose.material3.adaptive", name = "adaptive",            version.ref = "material3Adaptive" }
 # Firebase Auth + Credential Manager (Google-inloggning, TP-6) — Credential Manager ersätter

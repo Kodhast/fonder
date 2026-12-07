@@ -29,6 +29,21 @@ dependencyResolutionManagement {
             }
             filter { includeGroup("se.kodhast.ui") }
         }
+        // Databasbiblioteket Kodhast/db (ADR-002, #341): samma inloggning och samma skäl till exclusiveContent.
+        exclusiveContent {
+            forRepository {
+                maven("https://maven.pkg.github.com/Kodhast/db") {
+                    name = "kodhastDb"
+                    credentials {
+                        username = providers.environmentVariable("GPR_USER")
+                            .orElse(providers.environmentVariable("GITHUB_ACTOR")).orNull
+                        password = providers.environmentVariable("GPR_TOKEN")
+                            .orElse(providers.environmentVariable("GITHUB_TOKEN")).orNull
+                    }
+                }
+            }
+            filter { includeGroup("se.kodhast.db") }
+        }
     }
 }
 

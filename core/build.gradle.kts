@@ -8,9 +8,13 @@ plugins {
 
 dependencies {
     implementation(libs.kotlinx.serialization.json)
+    // Databasbiblioteket (ADR-002): codecs, DocumentRules och SchemaPolicy i data/firestore. `api`, eftersom domänens
+    // enum är WireEnum (lagrade med sina namn) och :app ser dem; ren Kotlin, ingen Firestore-SDK.
+    api(libs.kodhast.db.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.kodhast.db.testing)
 }
 
 // TaxCalcTest jämför ISK_PARAMETERS med tools/fondmatte och skill fondmatematik (issue #199): de
@@ -21,4 +25,12 @@ tasks.test {
         rootProject.file(".claude/skills/fondmatematik/SKILL.md")
     )
     inputs.files(taxParameterSources).withPropertyName("taxParameterSources").withPathSensitivity(PathSensitivity.NONE)
+    // Firestore-facit (ADR-002, #341): codec-, rules- och samlingstesterna läser rules, fixturen och verktygens
+    // samlingslista ur repot, så de är indata av samma skäl.
+    val firestoreSources = listOf(
+        rootProject.file("firestore.rules"),
+        rootProject.file("tools/db/db.config.json"),
+        rootProject.file("tools/db/test/fixtures/documents.json")
+    )
+    inputs.files(firestoreSources).withPropertyName("firestoreSources").withPathSensitivity(PathSensitivity.NONE)
 }

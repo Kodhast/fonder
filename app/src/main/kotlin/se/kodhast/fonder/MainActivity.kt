@@ -11,7 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dagger.hilt.android.AndroidEntryPoint
-import se.kodhast.fonder.data.datastore.ThemeMode
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.ui.MainViewModel
 import se.kodhast.fonder.ui.navigation.AppNavigation
 import se.kodhast.fonder.ui.theme.FonderTheme

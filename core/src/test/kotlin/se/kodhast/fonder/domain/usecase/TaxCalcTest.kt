@@ -1,6 +1,5 @@
 package se.kodhast.fonder.domain.usecase
 
-import java.io.File
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -8,6 +7,7 @@ import org.junit.Test
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
+import se.kodhast.fonder.testing.repoFile
 
 /**
  * [TaxCalc] (issue #199). De förväntade värdena kommer ur `tools/fondmatte` – kommandot står vid
@@ -177,9 +177,6 @@ class TaxCalcTest {
     }
 
     // --- Parametrarna på ett ställe ---
-
-    /** Arbetskatalogen för `:core:test` är modulens katalog; filerna ligger i repots rot. */
-    private fun repoFile(path: String) = File("..", path)
 
     @Test
     fun `ISK_PARAMETERS ar samma som i fondmatte`() {

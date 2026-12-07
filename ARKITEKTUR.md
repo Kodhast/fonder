@@ -110,6 +110,24 @@ stängda. Varje samling har sina fält med typ och gräns; saknat fält, `null` 
 appar), högst 40 fält. Rules kan inte gå igenom listor, så listor av objekt kontrolleras på typ och längd. Testerna i
 `tools/db/test/emulator/` kör mot Firebase-emulatorn med samma `firebase.json` som deployen.
 
+### Codecs och samlingstabellen (steg B)
+
+Enda källan för wire-formatet i Kotlin är `:core` `data/firestore` (ren Kotlin, `se.kodhast.db:db-core`):
+
+- **`FonderDb`** – `SchemaPolicy` (version 1), `DbPaths` och samlingstabellen (namn och codec per samling, samma namn som
+  `tools/db/db.config.json`). **`UserCollections`** öppnar samlingarna ur en `CollectionSource` och skriver/läser
+  `UserData` (samlingarna och `settings/app`), som `:app` mappar mot `BackupPayload` (`BackupDocuments.kt`).
+- **Codecs** (`FundCodec`, `TransactionCodec`, `SwitchWatchCodec`, `SuggestionRecordCodec`, `SuggestionDismissalCodec`,
+  `AppSettingsCodec`) kodar domänmodellerna i ett `Keyed<T>` (dokument-id som text, modellen oförändrad) med bibliotekets
+  fälthjälpare. Domänens lagrade enum är `StoredByName` (värdet = namnet). Kandidaternas Room-radid lagras inte.
+  `suggestionDismissals` har id `<sort>_<sälj>_<köp>`. `settings/app` är `AppSettings`; `ThemeMode` ligger i `:core`, och
+  okända `accountType`/`themeMode` från en nyare app skrivs tillbaka oförändrade.
+- **`FonderRules`** – `firestore.rules` som `DocumentRules`-tabell plus id-reglerna och talintervallen. `FonderRulesParityTest`
+  läser rules och håller dem lika; fixturen `tools/db/test/fixtures/` (`documents.json`, `violations.json`) delas av rules-
+  och verktygstesterna i `tools/db` och codec-testerna i `:core`.
+
+Appen läser fortfarande Room; inget repository byter källa före steg C.
+
 ### Konsekvenser
 
 - Innehav och transaktioner blir molndata i EU; ett tjänstekonto ger `tools/db` och veckobackupen åtkomst (skill
@@ -127,7 +145,8 @@ appar), högst 40 fält. Rules kan inte gå igenom listor, så listor av objekt 
 Två moduler, som i ReseApoteket (#171):
 
 - **`:core`** (`core/src/`) – ren Kotlin/JVM utan Android-, Room- eller Hilt-beroenden:
-  `domain/model` och de rena use casen i `domain/usecase`, med sina tester (`./gradlew :core:test`).
+  `domain/model` och de rena use casen i `domain/usecase`, med sina tester (`./gradlew :core:test`), och sedan #341
+  steg B Firestore-codecs och samlingstabellen i `data/firestore` (ADR-002, `se.kodhast.db:db-core` som `api`).
 - **`:app`** (`app/src/`) – Android-appen, med `implementation(project(":core"))`.
 
 Paketnamnen är oförändrade (`se.kodhast.fonder.domain.…`). De use case som läser repositories,
@@ -174,7 +193,7 @@ data/
                   SuggestionDismissalDao, FundExposureDao)
 di/               Hilt-moduler (AppModule, StorageModule – Room-filen och DataStore, NetworkModule, RepositoryModule)
 domain/
-├── model/        Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
+├── model/        ThemeMode (temavalet) · StoredByName (enum lagrade med namnet, ADR-002) · Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
 │                 FundExposure + ExposureKind (en fonds bolag, land eller bransch med vikten som andel, #307) ·
 │                 AvanzaSearchHit (Fondsöks fond- eller ETF-träff hos Avanza, NAV-3/POR-11) · FundSearchChoice (valet "Sök hos", NAV-3) · TradingPlatform (valet "Handlar hos", SET-13) · IsinPricePoint · ImportedHoldingRow · ImportedOrderTransaction (inkl. fee) · ImportSkippedRows · Holding · RiskProfile/RiskProfileAnswers (#68)
 └── usecase/      PortfolioCalc · PortfolioPerformanceCalc (dag/vecka/månad, #14) · ResultHeadline (Översiktens resultatrad, HEM-1) ·
@@ -416,6 +435,9 @@ senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som
 medvetet inte gör det, med skäl, står i skill `data-safety-backup` (enda källan för fältlistan).
 
+**Firestore** (ADR-002, läses från steg C): samma gräns som backupen, en samling per lista och dokumentet `settings/app`;
+fälten och id:n står i ADR-002 → Codecs och samlingstabellen.
+
 ---
 
 ## Verifierade API:er
@@ -457,5 +479,6 @@ versionen i tabellen.
 | Kontroller | Konsist (`UiConsistencyTest`), PMD CPD (`cpdCheck`), Spotless/ktlint lokalt | skill `shared-ui-components`, `ci-budget` |
 | Moduler | `:core` (Kotlin/JVM, plugins `kotlin.jvm` + `kotlin.serialization`), `:app` | `settings.gradle.kts`: `include(":core", ":app")`; #171 |
 | android-ui | `se.kodhast.ui` 5.7.0 (`ui-components`, `ui-theme`, `ui-common`, `ui-navigation`; i test `ui-testing`; alla under versionsvariabeln `androidUi`) | Mats komponentbibliotek ([Kodhast/android-ui](https://github.com/Kodhast/android-ui)), delat med ReseApoteket och Dagboken. GitHub Packages kräver inloggning även för läsning: `GPR_USER`/`GPR_TOKEN` (classic token, `read:packages`) i sessionen; i CI sätter `setup-android` dem från `secrets.GPR_TOKEN`, annars `github.token` med `packages: read`. Temat (`AppTheme`, `Spacing`) sedan #172, listtillstånd och fel (`ListUiState`, `UiError`, `ErrorMapper`) sedan #173 |
+| db-biblioteket | `se.kodhast.db` 0.1.0 (`db-core` som `api` i `:core`; i test `db-testing`; versionsvariabeln `kodhastDb`) | Kodhästs databasbibliotek ([Kodhast/db](https://github.com/Kodhast/db), ADR-002). Samma GitHub Packages-inloggning och `exclusiveContent` som android-ui. `db-firestore` och Firestore-SDK:t kommer i steg C |
 
 Övrig Gradle-uppsättning (plugins, KSP-inställningar, cache) står i skill `android-projekt` → Gradle.

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.datastore.ThemeMode
+import se.kodhast.fonder.domain.model.ThemeMode
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
