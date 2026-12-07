@@ -39,14 +39,12 @@ slumpade ord) från lösenordshanteraren. Lägg in den först när appen flyttat
 
 ## Återläsa en veckobackup
 
-Ladda ner artifacten `firestore-backup` från en körning av [backup.yml](https://github.com/Kodhast/fonder/actions/workflows/backup.yml) och kör
-
-i `tools/db` (där `*.json` är git-ignorerat, så klartexten aldrig hamnar i git):
+Ladda ner artifacten `firestore-backup` från en körning av [backup.yml](https://github.com/Kodhast/fonder/actions/workflows/backup.yml) och kör i `tools/db` (där `*.json` är git-ignorerat, så klartexten aldrig hamnar i git):
 
 ```bash
 cd tools/db
-git config --global url."https://github.com/".insteadOf ssh://git@github.com/   # låsfilen hämtar Kodhast/db via ssh
-npm ci
+# låsfilen hämtar Kodhast/db via ssh; https bara för det här kommandot, ingen global ändring
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=ssh://git@github.com/ npm ci
 gpg --decrypt fonder-firestore.json.gpg > backup.json            # lösenfrasen ur lösenordshanteraren
 npm run db -- import --in backup.json --replace --dry-run        # visar vad som skrivs och tas bort
 npm run db -- import --in backup.json --replace                  # databasen blir exakt backupen
