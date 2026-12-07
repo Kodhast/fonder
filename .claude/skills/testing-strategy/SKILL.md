@@ -1,6 +1,6 @@
 ---
 name: testing-strategy
-description: 'Fonders testregel (regel 2, NFR-2) — ingen beteendeändring utan tester på rätt nivå(er), och flaky tester är buggar. Ladda denna ALLTID när du lägger till, ändrar eller fixar funktionalitet, en ViewModel, ett use case, ett repository, en DAO, en migrering, en parser, en worker, en composable eller en bugg. Trigger-ord: test, tester, testa, JUnit, MockK, Turbine, fake, ViewModelTest, instrument, androidTest, Compose UI-test, createComposeRule, StandardTestDispatcher, MigrationXYTest, BackupRoundTripTest, fältvakt, Robolectric, Roborazzi, skärmdump, Konsist, kontraktstest, emulator, regression, flaky, instabil, täckning, TDD.'
+description: "Fonders testregel (regel 2, NFR-2): ingen beteendeändring utan tester på rätt nivå, och flaky tester är buggar. Ladda alltid när funktionalitet läggs till, ändras eller rättas – ViewModel, use case, repository, DAO, migrering, parser, worker, composable eller bugg. Trigger-ord: test, JUnit, MockK, Turbine, androidTest, MigrationXYTest, BackupRoundTripTest, fältvakt, Robolectric, Roborazzi, skärmdump, fake, kontraktstest, Konsist, emulator, regression, flaky, TDD."
 ---
 
 # Teststrategi i Fonder

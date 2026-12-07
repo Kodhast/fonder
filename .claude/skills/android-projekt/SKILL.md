@@ -1,6 +1,6 @@
 ---
 name: android-projekt
-description: "Fonders anpassningar av de generella android:-skillsen från pluginen android@claude-android. Ladda den alltid tillsammans med en android:-skill – den säger vad som gäller just här och går före pluginens generella råd. Täcker projektets klasser och mönster (Room, DataStore, WorkManager, nätverkskällor), nuvarande avvikelser från pluginen, Gradle-uppsättningen, inloggningen som bara behövs för Drive-backupen, a11y för belopp, procent och diagram, mockup-processen med påhittad portföljdata, arbetsflödet från issue till PR (repo, lager, Room och backup-kedjan, byggare/arkitekt, kända dubbletter, nätverkskällor, /code-review, commit-områden, APK-länken), issuets repodelar (undersökningspunkter, testplan, Agent · modell · effort) och releasens repodelar (versionen i app/build.gradle.kts, release.yml, debug-snapshot, FORMAT_VERSION). Trigger-ord: Android, Kotlin, ViewModel, Hilt, Compose, coroutine, dispatcher, flöde, StateFlow, händelse, navigering, flik, Översikt, Innehav, Beslut, Händelser, tillgänglighet, TalkBack, belopp, procent, vinst, förlust, Gradle, beroende, Room, DataStore, WorkManager, kursuppdatering, inloggning, logga in, logga ut, Drive, google-services, SHA-1, manifest, Intent, PendingIntent, mockup, skiss, ny skärm, ny komponent, issue, genomför, implementera, kör #N, kör nästa, förfina, planera, PR, commit, granskning, agent, byggare, arkitekt, modell, effort, release, släpp, ny version, versionshöjning, versionName, versionCode, bygg APK, signerad APK."
+description: "Fonders anpassningar av pluginens android:-skills; ladda alltid tillsammans med en android:-skill, den går före pluginens råd. Täcker klasser och mönster (Room, DataStore, WorkManager, nätverkskällor), avvikelser från pluginen, Gradle, inloggningen för Drive-backupen, a11y för belopp och diagram, mockup, issue till PR (byggare/arkitekt, APK-länken) och releasens repodelar. Trigger-ord: Compose, ViewModel, navigering, TalkBack, Intent, Gradle, Room, WorkManager, Drive, mockup, ny skärm, issue, genomför, förfina, planera, kör #N, kör nästa, PR, granskning, release, versionName."
 ---
 
 # Android i Fonder
@@ -241,7 +241,7 @@ Processen (när, hur, visa och vänta) står i pluginen; det här är Fonders de
   först efter användarens ok (skill `android:implement-issue`).
 - **I PR:en:** Roborazzi-skärmdumpar (ljust + mörkt, `captureLightAndDark`) av det byggda bredvid
   mockup-länken; referenserna spelas in lokalt med `./gradlew :app:recordRoborazziDebug` vid
-  avsiktlig designändring och checkas in. Länka dessutom debug-snapshoten (CLAUDE.md → Bygg & test).
+  avsiktlig designändring och checkas in. Länka dessutom debug-snapshoten (*APK-länken* nedan).
 
 ## Arbetsflöde (android:implement-issue)
 
@@ -305,7 +305,7 @@ Stegen står i pluginen; det här är Fonders delar.
 - **APK-länken:** har en körning gett en installerbar APK – debug-snapshoten
   (`release-debug.yml`, https://github.com/Kodhast/fonder/releases/tag/debug-snapshot), en
   signerad release eller en artifact – avslutas svaret med länken, commit och `versionName`
-  (CLAUDE.md → Bygg & test). "Bygget är grönt" utan länk när en APK byggts är ett anti-mönster.
+  (skill `android:release`, steg 4). "Bygget är grönt" utan länk när en APK byggts är ett anti-mönster.
 
 ## Granskning (agenten android:granskare)
 

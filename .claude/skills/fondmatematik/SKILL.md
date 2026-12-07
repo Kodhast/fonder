@@ -1,6 +1,6 @@
 ---
 name: fondmatematik
-description: 'Fonders fondmatematik — definitionerna appen räknar efter (tidsviktad och pengaviktad avkastning, årstakt, volatilitet, Sharpe, Sortino, drawdown, genomsnittsmetoden, ISK/KF-skatt, depåskatt, SRI, avgifter, facit för fondbyten, genomlysning och överlapp) och hur nya formler bevisas med golden-värden ur tools/fondmatte. Ladda alltid när du ändrar eller lägger till en beräkning i domain/usecase, ett nyckeltal, en jämförelse eller en text som förklarar en siffra. Trigger-ord: avkastning, TWR, XIRR, IRR, pengaviktad, tidsviktad, årstakt, CAGR, volatilitet, Sharpe, Sortino, drawdown, beteendegap, anskaffningsvärde, genomsnittsmetoden, FIFO, realiserat, K4, ISK, KF, schablonskatt, depå, skatt, SRI, risknivå, avgift, OCF, årlig avgift, facit, meravkastning, överlapp, genomlysning, ombalansering, målportfölj, nya pengar, golden, referensvärde.'
+description: "Fonders fondmatematik: definitionerna appen räknar efter (avkastning, årstakt, risk, anskaffningsvärde, ISK/KF- och depåskatt, SRI, avgifter, facit för fondbyten, målportfölj, genomlysning och överlapp) och hur nya formler bevisas med golden-värden ur tools/fondmatte. Ladda alltid när en beräkning i domain/usecase, ett nyckeltal, en jämförelse eller en text som förklarar en siffra ändras eller läggs till. Trigger-ord: TWR, XIRR, CAGR, volatilitet, Sharpe, Sortino, drawdown, genomsnittsmetoden, K4, schablonskatt, OCF, ombalansering, nya pengar, golden."
 ---
 
 # Fondmatematik

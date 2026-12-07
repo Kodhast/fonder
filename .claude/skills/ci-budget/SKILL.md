@@ -1,6 +1,6 @@
 ---
 name: ci-budget
-description: 'Fonders CI-regel (regel 5) — en PR ska kosta ca 8 Actions-minuter, plus instrumenttesterna bara när PR:en rör koden de testar; release-bygge (R8) och lint körs veckovis, på begäran och vid release. Enda källan för tabellen över vad som körs när. Ladda denna ALLTID när du rör .github/workflows, Gradle-inställningar, nya beroenden eller plugins, testnivåer eller när CI är långsam. Trigger-ord: CI, GitHub Actions, workflow, android.yml, quality.yml, pipeline, byggtid, Actions-minuter, cache, paths-filter, concurrency, emulator, instrumenttester, lint, release-bygge, R8, assembleRelease, nytt beroende, långsam, budget.'
+description: "Fonders CI-regel (regel 5): en PR kostar ca 8 Actions-minuter, plus instrumenttesterna bara när PR:en rör koden de testar; release-bygge (R8) och lint körs veckovis, på begäran och vid release. Enda källan för tabellen över vad som körs när. Ladda alltid vid .github/workflows, Gradle-inställningar, nya beroenden eller plugins, testnivåer, eller när CI är långsam. Trigger-ord: CI, Actions, android.yml, quality.yml, byggtid, cache, paths-filter, emulator, lint, R8."
 ---
 
 # CI-budget i Fonder
