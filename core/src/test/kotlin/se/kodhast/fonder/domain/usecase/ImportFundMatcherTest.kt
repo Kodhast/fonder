@@ -142,4 +142,100 @@ class ImportFundMatcherTest {
         assertEquals(1.0, result?.confidence ?: -1.0, 1e-9)
         assertFalse("Avanza ska inte behöva anropas när en rankad katalogkandidat verifieras", avanzaAnropad)
     }
+
+    @Test
+    fun `bevakad fond utan isin verifierad mot fondsidan vinner over katalog och Avanza`() = runTest {
+        // Fonden lades till via Fondsök (inget ISIN) och äger andelarna. Ett sälj ur Avanzas
+        // export ska hamna på den, inte på en ny fond med ISIN:et som FundId.
+        val bevakad = Fund(fundId = "SHB0000442", name = "Handelsbanken Amerika Småbolag Tema")
+        var avanzaAnropad = false
+
+        val result = match(
+            catalogFunds = emptyList(),
+            trackedFunds = listOf(bevakad),
+            findFundByIsin = {
+                avanzaAnropad = true
+                avanzaFond
+            },
+            lookupIsin = { fundId -> if (fundId == "SHB0000442") "SE0004297927" else null }
+        )
+
+        assertEquals("SHB0000442", result?.fund?.fundId)
+        assertEquals("SE0004297927", result?.fund?.isin)
+        assertEquals(1.0, result?.confidence ?: -1.0, 1e-9)
+        assertFalse(avanzaAnropad)
+    }
+
+    @Test
+    fun `bevakad fond utan isin med Avanzas namn vinner over Avanza-uppslaget utan fondsida`() = runTest {
+        // Katalogen och fondsidan svarar inte (källans brandvägg). Avanzas fond för ISIN:et har
+        // samma namn som den bevakade, bortsett från skiljetecken: samma fond, ingen ny dubblett.
+        val bevakad = Fund(fundId = "SHB0000442", name = "Handelsbanken Amerika Småbolag Tema")
+
+        val result = match(
+            fundName = "Handelsbanken Amerika Småbolag Tema A1",
+            catalogFunds = emptyList(),
+            trackedFunds = listOf(bevakad),
+            findFundByIsin = { avanzaFond.copy(name = "Handelsbanken Amerika Småbolag-Tema") }
+        )
+
+        assertEquals("SHB0000442", result?.fund?.fundId)
+        assertEquals("SE0004297927", result?.fund?.isin)
+    }
+
+    @Test
+    fun `bevakad fond med bara likt namn ger inte vika for Avanzas exakta isin-traff`() = runTest {
+        // En syskonandelsklass eller en annan fond från samma bolag: Avanzas träff är exakt.
+        val syskon = Fund(fundId = "SHB0000443", name = "Handelsbanken Amerika Småbolag Tema (A9 SEK)")
+
+        val result = match(
+            fundName = "Handelsbanken Amerika Småbolag Tema (A1 SEK)",
+            catalogFunds = emptyList(),
+            trackedFunds = listOf(syskon),
+            findFundByIsin = { avanzaFond }
+        )
+
+        assertEquals(avanzaFond, result?.fund)
+    }
+
+    @Test
+    fun `utan alla kallor blir en bevakad fond med likt namn en osaker gissning`() = runTest {
+        val bevakad = Fund(fundId = "SHB0000442", name = "Handelsbanken Amerika Småbolag")
+
+        val result = match(catalogFunds = emptyList(), trackedFunds = listOf(bevakad))
+
+        assertEquals(bevakad, result?.fund)
+        assertTrue((result?.confidence ?: 1.0) < 1.0)
+    }
+
+    @Test
+    fun `bevakad fond vars fondsida visar annat isin ar ingen traff`() = runTest {
+        val annanAndelsklass = Fund(fundId = "SHB0000999", name = "Handelsbanken Amerika Småbolag Tema")
+
+        val result = match(
+            catalogFunds = emptyList(),
+            trackedFunds = listOf(annanAndelsklass),
+            findFundByIsin = { avanzaFond },
+            lookupIsin = { "SE0009999999" }
+        )
+
+        assertEquals(avanzaFond, result?.fund)
+    }
+
+    @Test
+    fun `fondsidan slas upp en gang aven nar fonden ar bade bevakad och i katalogen`() = runTest {
+        val bevakad = Fund(fundId = "SHB0000442", name = "Handelsbanken Amerika Småbolag Tema")
+        var uppslag = 0
+
+        match(
+            trackedFunds = listOf(bevakad),
+            findFundByIsin = { avanzaFond },
+            lookupIsin = {
+                uppslag++
+                "SE0009999999"
+            }
+        )
+
+        assertEquals(1, uppslag)
+    }
 }
