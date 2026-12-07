@@ -1,6 +1,6 @@
 ---
 name: android-projekt
-description: "Fonders anpassningar av pluginens android:-skills; ladda alltid tillsammans med en android:-skill, den går före pluginens råd. Täcker klasser och mönster (Room, DataStore, WorkManager, nätverkskällor), avvikelser från pluginen, Gradle, inloggningen för Drive-backupen, a11y för belopp och diagram, mockup, issue till PR (byggare/arkitekt, APK-länken) och releasens repodelar. Trigger-ord: Compose, ViewModel, navigering, TalkBack, Intent, Gradle, Room, WorkManager, Drive, mockup, ny skärm, issue, genomför, förfina, planera, kör #N, kör nästa, PR, granskning, release, versionName."
+description: "Fonders anpassningar av pluginens android:-skills. Ladda alltid när kod, en skärm, en flik eller en komponent i Fonder planeras eller ändras, tillsammans med andra skills – den går före pluginens råd. Täcker klasser och mönster (Room, DataStore, WorkManager, nätverkskällor), Gradle, Drive-inloggningen, a11y för belopp och diagram, mockupen, issue till PR (byggare/arkitekt, APK-länken) och releasens repodelar. Trigger-ord: Översikt, Innehav, Beslut, Händelser, flik, knapp, ny skärm, navigering, Compose, ViewModel, Room, kursuppdatering, mockup, issue, genomför, förfina, kör #N, PR, release."
 ---
 
 # Android i Fonder
