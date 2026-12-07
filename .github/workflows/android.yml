@@ -94,7 +94,7 @@ jobs:
               - 'gradle/**'
               - 'gradle.properties'
               - '.github/workflows/android.yml'
-              - '.github/actions/**'
+              - '.github/actions/setup-android/**'
             instrumented:
               - 'core/src/main/**'
               - 'core/build.gradle.kts'

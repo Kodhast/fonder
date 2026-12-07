@@ -18,8 +18,8 @@ test('verktygen pekar på Fonders databas i det delade projektet', () => {
   assert.equal(config.root, 'users');
 });
 
-test('firebase.json deployar rules bara till databasen fonder', () => {
-  assert.deepEqual(firebase.firestore, [{ database: config.databaseId, rules: 'firestore.rules' }]);
+test('firebase.json deployar rules bara till databasen fonder, och den ligger i EU', () => {
+  assert.deepEqual(firebase.firestore, [{ database: config.databaseId, location: 'europe-west1', rules: 'firestore.rules' }]);
 });
 
 test('rules och db.config.json har samma samlingar', () => {

@@ -39,16 +39,18 @@ service cloud.firestore {
       return request.resource.data.size() <= 40;
     }
 
+    // Fritext som fondnamn kommer från källorna och importen utan längdgräns i appen; taket skyddar bara mot skräp.
     function maxShort() {
-      return 200;
+      return 500;
     }
 
     function nullOrShort(v) {
       return v == null || (v is string && v.size() <= maxShort());
     }
 
+    // Krävd text: måste finnas, får vara tom (appen kräver inget mer, och flytten får aldrig nekas).
     function short(v) {
-      return v is string && v.size() > 0 && v.size() <= maxShort();
+      return v is string && v.size() <= maxShort();
     }
 
     function nullOrInt(v) {
@@ -214,7 +216,7 @@ service cloud.firestore {
     }
 
     function isTargetPortfolio(t) {
-      return t is map && nullOrList(t.get('weights', null), 100);
+      return t is map && nullOrList(t.get('weights', null), 1000);
     }
 
     function validSettings(docId) {

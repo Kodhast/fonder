@@ -29,19 +29,29 @@ Dagbokens databas, om de inte begränsas med ett IAM-villkor på databasen
 |---|---|---|---|
 | `fonder-db-lasare` | Cloud Datastore Viewer | repohemlighet `FIREBASE_SERVICE_ACCOUNT` och miljövariabel med samma namn i Claude-miljön | `backup.yml`, `tools/db` (get, query, stats, export) |
 | `fonder-db-skrivare` | Cloud Datastore User | bara miljövariabeln `FIREBASE_SERVICE_ACCOUNT_RW` i Claude-miljön | `tools/db import` (rätta en post) |
-| `fonder-rules` | Firebase Rules Admin | repohemlighet `FIREBASE_RULES_SERVICE_ACCOUNT` | `rules.yml` (deploy) |
+| `fonder-rules` | Firebase Rules Admin och Service Usage Consumer (Firebase-verktyget kontrollerar att Firestore-API:t är på) | repohemlighet `FIREBASE_RULES_SERVICE_ACCOUNT` | `rules.yml` (deploy) |
 
 Nyckeln laddas ner som JSON (Keys → Add key → JSON) och klistras in som den är; base64 av den godtas också. Klistra
 aldrig in en nyckel i chatten. Därtill repohemligheten **`BACKUP_PASSPHRASE`**: en lång lösenfras som också sparas i
-lösenordshanteraren – utan den går veckobackupen inte att läsa. Lägg in den först när appen flyttat datan (steg D): `kodhast-db export` vägrar en tom databas, så backupen blir annars röd varje vecka fram till dess; utan hemligheten hoppar den schemalagda körningen över.
+lösenordshanteraren – utan den går veckobackupen inte att läsa. **Repot är publikt, så artifacten kan laddas ner av
+vem som helst med ett GitHub-konto**; krypteringen är hela skyddet. Ta därför minst 30 slumpade tecken (eller sex–sju
+slumpade ord) från lösenordshanteraren. Lägg in den först när appen flyttat datan (steg D): `kodhast-db export` vägrar en tom databas, så backupen blir annars röd varje vecka fram till dess; utan hemligheten hoppar den schemalagda körningen över.
 
 ## Återläsa en veckobackup
 
 Ladda ner artifacten `firestore-backup` från en körning av [backup.yml](https://github.com/Kodhast/fonder/actions/workflows/backup.yml) och kör
 
+i `tools/db` (där `*.json` är git-ignorerat, så klartexten aldrig hamnar i git):
+
 ```bash
-gpg --decrypt fonder-firestore.json.gpg > backup.json      # lösenfrasen ur lösenordshanteraren
-cd tools/db && npm ci
-npm run db -- import --in ../../backup.json --dry-run      # kontroll först; utan --dry-run skrivs det
-rm ../../backup.json                                       # persondata
+cd tools/db
+git config --global url."https://github.com/".insteadOf ssh://git@github.com/   # låsfilen hämtar Kodhast/db via ssh
+npm ci
+gpg --decrypt fonder-firestore.json.gpg > backup.json            # lösenfrasen ur lösenordshanteraren
+npm run db -- import --in backup.json --replace --dry-run        # visar vad som skrivs och tas bort
+npm run db -- import --in backup.json --replace                  # databasen blir exakt backupen
+rm backup.json fonder-firestore.json.gpg                         # persondata
 ```
+
+Utan `--replace` slås backupen ihop med det som finns: dokument som kommit till efter backupen (också felaktiga)
+ligger kvar.

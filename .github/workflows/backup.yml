@@ -54,8 +54,9 @@ jobs:
           set -euo pipefail
           plain="$RUNNER_TEMP/fonder-firestore.json"
           trap 'rm -f "$plain"' EXIT
-          npx kodhast-db stats
-          npx kodhast-db export --out "$plain"
+          # Repot är publikt och loggen likaså: varken uid eller antal per samling skrivs ut, bara att det gick.
+          npx kodhast-db export --out "$plain" > /dev/null
+          echo "Exporten är klar."
           mkdir -p "$RUNNER_TEMP/backup"
           gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
             --output "$RUNNER_TEMP/backup/fonder-firestore.json.gpg" "$plain" 3<<<"$BACKUP_PASSPHRASE"

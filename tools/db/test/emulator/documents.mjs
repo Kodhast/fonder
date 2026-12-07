@@ -37,7 +37,7 @@ export const validDocuments = (stamp) => ({
     riskProfile: { targetAllocation: { 4: 0.6, 6: 0.4 }, answers: { horizon: 'OVER_15_AR', reaction: 'GOR_INGET', goal: 'BALANSERAD' }, targetRiskLevel: 5 },
     accountType: 'ISK_KF', themeMode: 'AUTO', chosenBenchmarkIsin: 'SE0000000002', switchWatchTtlDays: 30,
     targetPortfolio: { weights: [{ fundId: 'SE0000000001', weight: 0.7 }, { fundId: 'SE0000000002', weight: 0.3 }] },
-    notificationsEnabled: true, fundSearchChoice: 'AVANZA', tradingPlatform: 'AVANZA', updatedAt: stamp,
+    notificationsEnabled: true, fundSearchChoice: 'avanza', tradingPlatform: 'AVANZA', updatedAt: stamp,
   }],
 });
 

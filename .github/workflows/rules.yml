@@ -48,16 +48,12 @@ jobs:
       - name: Deploya rules till databasen fonder
         working-directory: tools/db
         env:
-          KEY: ${{ secrets.FIREBASE_RULES_SERVICE_ACCOUNT }}
+          FIREBASE_RULES_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_RULES_SERVICE_ACCOUNT }}
         run: |
           set -euo pipefail
-          if [ -z "$KEY" ]; then
-            echo "::error::FIREBASE_RULES_SERVICE_ACCOUNT saknas – se docs/FIRESTORE-SETUP.md"
-            exit 1
-          fi
           key_file="$RUNNER_TEMP/rules-key.json"
           trap 'rm -f "$key_file"' EXIT
-          # Rå JSON eller base64 av den, som i kodhast-db.
-          if printf '%s' "$KEY" | grep -q '^[[:space:]]*{'; then printf '%s' "$KEY" > "$key_file"; else printf '%s' "$KEY" | base64 -d > "$key_file"; fi
+          # kodhast-db tolkar nyckeln (rå JSON eller base64), kontrollerar projektet och skriver aldrig ut den.
+          npx kodhast-db write-credentials --env FIREBASE_RULES_SERVICE_ACCOUNT --out "$key_file"
           GOOGLE_APPLICATION_CREDENTIALS="$key_file" npx firebase deploy --config ../../firebase.json \
             --only firestore:fonder --project dagboken-711d2 --non-interactive
