@@ -23,7 +23,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
  *
  * Kandidaternas Room-radid (`SwitchWatchCandidate.id`) och `watchId` lagras inte: `watchId` är bevakningens eget id och
  * sätts vid läsningen, och rad-id:t är Room-internt – säkerhetskopian numrerar redan om det vid återställning
- * (`LocalBackupRepository.restore`). Läst ur Firestore är det 0.
+ * (`FirestoreBackupRepository.restore`). Läst ur Firestore är det 0.
  */
 object SwitchWatchCodec : KeyedCodec<SwitchWatch>() {
     override fun idOf(value: SwitchWatch): String = LongIds.text(value.id)

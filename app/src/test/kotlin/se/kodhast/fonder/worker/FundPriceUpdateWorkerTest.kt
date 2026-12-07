@@ -57,6 +57,7 @@ import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.testing.TestDays
+import se.kodhast.fonder.testing.testPreferences
 
 /**
  * Ren logik-test av [FundPriceUpdateWorker.refreshAll] — kringgår CoroutineWorker/WorkManager
@@ -81,7 +82,7 @@ class FundPriceUpdateWorkerTest {
     @Before
     fun setUp() {
         dataStore = PreferenceDataStoreFactory.create(produceFile = { tempFolder.newFile("worker_test.preferences_pb") })
-        preferencesRepository = PreferencesRepository(dataStore)
+        preferencesRepository = testPreferences(dataStore)
     }
 
     private val funds = MutableStateFlow<List<Fund>>(emptyList())
@@ -113,6 +114,8 @@ class FundPriceUpdateWorkerTest {
     private val olderPrices = mutableMapOf<String, List<FundPrice>>()
 
     private val fakeTransactionRepo = object : TransactionRepository {
+        override suspend fun getFund(fundId: String): Fund? = null
+        override suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String) {}
         override fun observeFunds(): Flow<List<Fund>> = funds
         override fun observeTransactions(): Flow<List<Transaction>> = transactions
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = flowOf(transactions.value.filter { it.fundId == fundId })

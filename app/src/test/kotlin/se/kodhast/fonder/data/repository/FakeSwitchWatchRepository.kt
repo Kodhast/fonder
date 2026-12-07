@@ -144,17 +144,15 @@ class FakeSwitchWatchRepository : SwitchWatchRepository {
         return added.size
     }
 
-    override suspend fun removeCandidate(candidateId: Long) {
-        watches.value = watches.value.map { watch ->
-            watch.copy(candidates = watch.candidates.filterNot { it.id == candidateId })
-        }
+    override suspend fun removeCandidate(watchId: Long, isin: String) {
+        update(watchId) { watch -> watch.copy(candidates = watch.candidates.filterNot { it.isin == isin }) }
     }
 
-    override suspend fun setNavAtStart(candidateId: Long, nav: Double, epochDay: Long) {
-        watches.value = watches.value.map { watch ->
+    override suspend fun setNavAtStart(watchId: Long, isin: String, nav: Double, epochDay: Long) {
+        update(watchId) { watch ->
             watch.copy(
                 candidates = watch.candidates.map { candidate ->
-                    if (candidate.id == candidateId) {
+                    if (candidate.isin == isin) {
                         candidate.copy(navAtStart = nav, navAtStartEpochDay = epochDay)
                     } else {
                         candidate

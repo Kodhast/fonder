@@ -44,6 +44,12 @@ interface AuthRepository {
     val currentUser: Flow<AuthUser?>
 
     /**
+     * Id:t för den användare som är inloggad **just nu**, utan att vänta på [currentUser] – så att användardatan
+     * (ADR-002) vid start läses för rätt användare direkt i stället för att se en utloggad app ett ögonblick.
+     */
+    val currentUserId: String? get() = null
+
+    /**
      * Visar Googles kontoväljare och växlar vald identitet mot en Firebase-session.
      *
      * Kräver ett **Activity**-context, inte applikationens: Credential Manager ritar sitt UI

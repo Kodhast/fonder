@@ -38,7 +38,7 @@ data class SwitchWatchEntity(
      * Säljtransaktionen bevakningen startades ur (BYT-1, Room 16→17), null för äldre rader och
      * för bevakningar startade utan transaktion — se [SwitchWatch.sellTransactionId]. Ingen
      * främmande nyckel: transaktioner raderas via TRX-2 och länken nollas i repositoryt
-     * ([se.kodhast.fonder.data.repository.RoomTransactionRepository.deleteTransaction]); en
+     * ([se.kodhast.fonder.data.repository.FirestoreTransactionRepository.deleteTransaction]); en
      * `ON DELETE SET NULL` hade krävt en FK-deklaration och ett index på en tabell som inte har
      * någon, och bevakningen ska ligga kvar oavsett.
      */

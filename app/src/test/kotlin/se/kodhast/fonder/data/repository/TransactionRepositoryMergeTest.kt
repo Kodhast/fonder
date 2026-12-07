@@ -11,7 +11,7 @@ import se.kodhast.fonder.domain.model.InstrumentType
 /**
  * Sammanslagningsregeln i [TransactionRepository.upsertFund] ([mergedOver]) och kontraktet för
  * [TransactionRepository.setManualFeePercent] (issue #304). Rent JVM-test; samma beteende mot riktig
- * Room prövas i `RoomTransactionRepositoryTest` (instrumenttest).
+ * Lagringen prövas i `FirestoreTransactionRepositoryTest`.
  */
 class TransactionRepositoryMergeTest {
 

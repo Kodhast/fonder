@@ -52,7 +52,8 @@ delar data och databasen ska nås från en Claude-session.
 
 **Status:** beslutad 2026-12-07 (Mats, #341). Genomförs i steg A–F, en PR per steg; appen läser Room tills C och D
 släpps i samma release. Steg A (den här texten, `firestore.rules`, `tools/db`, `rules.yml`, `backup.yml`) ändrar inget
-i appen.
+i appen. Steg C byter repositoryernas källa till Firestore (se Repositories mot Firestore) – utan inloggningen och
+flytten (steg D) ser appen en tom databas, så C släpps inte utan D.
 
 ### Kontext
 
@@ -126,7 +127,34 @@ Enda källan för wire-formatet i Kotlin är `:core` `data/firestore` (ren Kotli
   läser rules och håller dem lika; fixturen `tools/db/test/fixtures/` (`documents.json`, `violations.json`) delas av rules-
   och verktygstesterna i `tools/db` och codec-testerna i `:core`.
 
-Appen läser fortfarande Room; inget repository byter källa före steg C.
+### Repositories mot Firestore (steg C)
+
+Gränssnitten är desamma; implementationerna i `data/repository` heter `Firestore…Repository` och läser och skriver
+användardatan genom **`FonderStore`** (`data/firestore`):
+
+- **En delad lyssnare per samling** (`SharedCollection`), startad när någon läser och kvar en minut efter sista läsaren.
+  Urvalen och sorteringen som Room gjorde i SQL görs på listan i minnet. Spärren (`CallBrake`) räknar hela samlingen
+  när lyssnaren startar mot servern; gränserna är därför 10 000 per minut och 100 000 per dygn (`FirestoreModule`).
+  Bibliotekets `cached()` används inte: varje anrop startar en egen lyssnare, och spärren räknar då samlingen igen.
+- **Läs–ändra–skriv** (bytets stängning, transaktionsändringen som synkar likviden, nya id:n) görs under
+  `FonderStore.locked` (en `Mutex` för alla samlingar) på lyssnarens senaste lista, och skrivningen väntar tills
+  lyssnaren visar den. Det som var en Room-transaktion är en `WriteBatch`.
+- **Inloggningen** kommer ur `UserSession` (`UserScope`): användaren ur Firebase-inloggningen, versionen ur
+  `users/{uid}` (skapas med `createIfMissing` när servern bekräftar att det saknas). Utloggad visas inga listor,
+  valen i `settings/app` är förvalen, en skrivning nekas (`NotSignedIn`) och `FundPriceUpdateWorker` hoppar över.
+- **Fel:** stängs en lyssnare (spärren, rules) står senast visade lista kvar på skärmarna – inget flöde kastar – och en
+  läsning inför en skrivning får felet. Lyssnaren prövas igen efter en minut. Orsaken visas på ett ställe (spärrens
+  banderoll, steg D).
+- **`settings/app`** skrivs fält för fält med merge, så att fält från en nyare app står kvar. Riskprofilen och
+  återställningen ersätter sina fält i sin helhet (`update`), eftersom Firestore slår ihop nästlade maps och en risknivå
+  som tagits bort ur målfördelningen annars stod kvar.
+- **Kandidaterna** i ett byte har inget eget id i Firestore och pekas ut med ISIN (`removeCandidate`, `setNavAtStart`).
+- **Kvar i Room:** kurser, växelkurser, metadata och innehavsdata (`MarketCache` töms med användardatan, SET-1). De
+  gamla användartabellerna och DataStore-valen läses bara av flytten i steg D (`RoomUserData`, `LegacyUserSettings`).
+
+Testerna kör repositoryerna mot db-bibliotekets `FakeCollections` på JVM (`TestFonderData`); backup-rundturen
+(`BackupRoundTripTest`) kör med Robolectric mot fejken, Rooms cache och riktig DataStore. Instrumenttesterna får fejken
+genom `FakeFirestoreModule`.
 
 ### Konsekvenser
 
@@ -135,8 +163,9 @@ Appen läser fortfarande Room; inget repository byter källa före steg C.
 - Varje persisterat användarfält får en codec, en rad i rules med test och en plats i rundturen
   `BackupPayload` ↔ Firestore (regel 1). `db.config.json` och rules har samma samlingar (testet `config.test.mjs`).
 - Sessionen når datan med `npm run db -- <kommando>` i `tools/db` (läser bara utom `import`).
-- **Öppet till steg C:** db-biblioteket 0.1.0 sätter ingen gräns på sina listfrågor, och rules nekar en lista utan
-  gräns. Biblioteket måste sätta gränsen (och varna när ett svar når den) i Kotlin och TS innan appen läser Firestore.
+- **Öppet till releasen (steg D):** appen bygger på db-biblioteket 0.1.0, som inte sätter någon gräns på sina
+  listfrågor, och rules nekar en lista utan gräns. 0.2.0 (Kodhast/db#2) sätter gränsen; appen måste byta till den innan
+  C och D släpps.
 
 ---
 
@@ -166,7 +195,10 @@ data/
 ├── auth/         AuthRepository + FirebaseAuthRepository (Google-inloggning via Credential Manager, TP-6/#106)
 ├── common/       DataError + DataError.of (Room/SQLite, källorna, importerna, inloggningen, backupen, Drive) ·
 │                 AppErrors (android-ui:s ErrorMapper, den enda felmappningen, NFR-6/#173) · suspendRunCatching
-├── datastore/    PreferencesRepository (tema, riskprofil #68 m.m.)
+├── datastore/    PreferencesRepository (enhetens status; användarens val i Firestore `settings/app`) ·
+│                 LegacyUserSettings (valen som de låg i DataStore, läses av flytten i steg D)
+├── firestore/    FonderStore + SharedCollection (en delad lyssnare per samling, låset för läs–ändra–skriv) ·
+│                 UserSession (UserScope ur inloggningen, `users/{uid}`) – ADR-002, #341 steg C
 ├── network/      HandelsbankenFondlistaClient + HandelsbankenHtmlParser (kurskälla, #2/#3) ·
 │                 AvanzaClient + AvanzaJsonParser + AvanzaPriceSource (ISIN-baserad historik, #7-uppföljning) ·
 │                 AvanzaSearchParser (fonder och ETF:er ur Avanzas allmänna sök, TP-22/#327) ·
@@ -178,11 +210,11 @@ data/
 │                 HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
 │                 (PDF-avräkningsnotor, flera filer samtidigt, #8-uppföljning) · AvanzaTransactionsParser
 │                 (Avanzas transaktionsexport, xlsx eller CSV, #305)
-├── repository/   TransactionRepository (Room) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
+├── repository/   TransactionRepository (Firestore) · MarketCache (kurs- och innehavscachen i Room, töms med SET-1) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
 │                 FundMetadataRepository (fondmetadata + köpbarhet hos vald bank, SET-13 + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
 │                 TradingPlatformSwitch (bankbytet och sparade jämförelser under ett lås, SET-13) ·
-│                 BackupRepository/LocalBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
+│                 BackupRepository/FirestoreBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
 │                 SuggestionRecordRepository (inspelade bytesförslag, Facit) · BackupStatusRepository (senaste säkerhetskopia) ·
@@ -191,7 +223,8 @@ data/
 └── room/         AppDatabase (v24) · entities (inkl. FxRateEntity, FundMetadataEntity, SwitchWatchEntity,
                   SuggestionDismissalEntity, FundExposureEntity) · daos (inkl. FxRateDao, FundMetadataDao, SwitchWatchDao,
                   SuggestionDismissalDao, FundExposureDao)
-di/               Hilt-moduler (AppModule, StorageModule – Room-filen och DataStore, NetworkModule, RepositoryModule)
+di/               Hilt-moduler (AppModule, StorageModule – Room-filen och DataStore, FirestoreModule – databasen `fonder`,
+                  spärren och samlingarna, NetworkModule, RepositoryModule)
 domain/
 ├── model/        ThemeMode (temavalet) · StoredByName (enum lagrade med namnet, ADR-002) · Fund (fundId, valfritt isin/fondlistaFundId, instrumentType FUND/ETF, manualFeePercent, #304) · FundCompany · FundCatalog · Transaction (inkl. fee, dateEstimated) · FundPrice ·
 │                 FundExposure + ExposureKind (en fonds bolag, land eller bransch med vikten som andel, #307) ·
@@ -350,7 +383,7 @@ det bara som backfill — när cachen inte redan når tillbaka så långt räcke
 fönster (KRAVLISTA TP-18, issue #37). Räcker inte fondlista provas en prioritetsordnad
 lista av `IsinPriceHistorySource` som reserv — i dag bara Avanzas odokumenterade fond-API
 (`AvanzaPriceSource`, samma riskprofil, se KRAVLISTA TP-14); den täcker fonder som saknas i
-katalogen och därför identifieras med sitt ISIN. `BackupRepository` (`LocalBackupRepository`), `DriveBackupRepository`
+katalogen och därför identifieras med sitt ISIN. `BackupRepository` (`FirestoreBackupRepository`), `DriveBackupRepository`
 (`GoogleDriveBackupRepository`) och `AuthRepository` (`FirebaseAuthRepository`) har riktiga implementationer; bindningarna står i `di/RepositoryModule`.
 
 **Fondbolagsfilter:** källans `company`-parameter filtrerar fondlistan exakt — utan den
@@ -413,6 +446,9 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 `app/schemas/` och används av migreringstesterna. Migreringarna 1→2 … 23→24 står i
 `AppDatabase` och har var sitt `MigrationXYTest` (skill `room-migrations`).
 
+Sedan #341 steg C läser appen användardatan ur Firestore; användartabellerna nedan (`funds` … `suggestion_dismissals`)
+läses bara av flytten i steg D och tas bort i steg F. Cachetabellerna används som förut.
+
 | Entitet | Tabell | Nyckel | I backupen |
 |---|---|---|---|
 | `FundEntity` | `funds` | `fundId`; fälten `name`, `currency`, `isin`, `fondlistaFundId`, `instrumentType` (`FUND`/`ETF`, `NOT NULL DEFAULT 'FUND'`) och `manualFeePercent` (avgiften angiven av användaren i procent, 0,20 % = 0.2, nullbar), de två sista sedan 22→23 (#304) | ja |
@@ -428,14 +464,16 @@ staleness-gaten (`isPriceStale`) falskt negativ.
 | `FundExposureEntity` | `fund_exposures` | `fundIsin`, `kind` (`HOLDING`/`COUNTRY`/`SECTOR`), `key` (normaliserat bolagsnamn, landskod eller branschkod); fälten `name`, `weight` (andel 0–1), `portfolioDateEpochDay`, sedan 23→24 (#307) | nej, cache från Avanza; töms av SET-1 |
 | `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – senaste lyckade hämtning, även när källan inte gav några poster (TTL 7 dygn), nullbar = aldrig lyckats; `failedAttempts` (`NOT NULL DEFAULT 0`, misslyckade försök i rad) och `lastAttemptEpochDay` (senaste försöket), sedan 23→24 (#307) | nej, cache |
 
-**DataStore** (`data/datastore/PreferencesRepository`): användarens val (tema, riskprofil,
-kontotyp, egenvald referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos", banken under "Handlar hos") ingår i backupen; cache och driftstatus (senaste kurssynk,
-senaste säkerhetskopia, Drive-flaggan m.fl.) gör det inte.
+**DataStore** (`data/datastore/PreferencesRepository`): cache och driftstatus på enheten (senaste kurssynk,
+senaste säkerhetskopia, Drive-flaggan m.fl.), utanför backupen. Användarens val (tema, riskprofil, kontotyp, egenvald
+referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos", banken under "Handlar hos") ligger
+sedan steg C i Firestore `settings/app` och ingår i backupen; `PreferencesRepository` läser och skriver dem där. Deras
+gamla DataStore-nycklar läses bara av flytten (`LegacyUserSettings`, steg D).
 
 **Backup** (`data/repository/BackupPayload`, `formatVersion = 1`): vad som ingår och vad som
 medvetet inte gör det, med skäl, står i skill `data-safety-backup` (enda källan för fältlistan).
 
-**Firestore** (ADR-002, läses från steg C): samma gräns som backupen, en samling per lista och dokumentet `settings/app`;
+**Firestore** (ADR-002, appens källa för användardatan från steg C): samma gräns som backupen, en samling per lista och dokumentet `settings/app`;
 fälten och id:n står i ADR-002 → Codecs och samlingstabellen.
 
 ---
@@ -479,6 +517,6 @@ versionen i tabellen.
 | Kontroller | Konsist (`UiConsistencyTest`), PMD CPD (`cpdCheck`), Spotless/ktlint lokalt | skill `shared-ui-components`, `ci-budget` |
 | Moduler | `:core` (Kotlin/JVM, plugins `kotlin.jvm` + `kotlin.serialization`), `:app` | `settings.gradle.kts`: `include(":core", ":app")`; #171 |
 | android-ui | `se.kodhast.ui` 5.7.0 (`ui-components`, `ui-theme`, `ui-common`, `ui-navigation`; i test `ui-testing`; alla under versionsvariabeln `androidUi`) | Mats komponentbibliotek ([Kodhast/android-ui](https://github.com/Kodhast/android-ui)), delat med ReseApoteket och Dagboken. GitHub Packages kräver inloggning även för läsning: `GPR_USER`/`GPR_TOKEN` (classic token, `read:packages`) i sessionen; i CI sätter `setup-android` dem från `secrets.GPR_TOKEN`, annars `github.token` med `packages: read`. Temat (`AppTheme`, `Spacing`) sedan #172, listtillstånd och fel (`ListUiState`, `UiError`, `ErrorMapper`) sedan #173 |
-| db-biblioteket | `se.kodhast.db` 0.1.0 (`db-core` som `api` i `:core`; i test `db-testing`; versionsvariabeln `kodhastDb`) | Kodhästs databasbibliotek ([Kodhast/db](https://github.com/Kodhast/db), ADR-002). Samma GitHub Packages-inloggning och `exclusiveContent` som android-ui. `db-firestore` och Firestore-SDK:t kommer i steg C |
+| db-biblioteket | `se.kodhast.db` 0.1.0 (`db-core` som `api` i `:core`; i test `db-testing`; versionsvariabeln `kodhastDb`) | Kodhästs databasbibliotek ([Kodhast/db](https://github.com/Kodhast/db), ADR-002). Samma GitHub Packages-inloggning och `exclusiveContent` som android-ui. `db-firestore` (med Firestore-SDK:t `firebase-firestore` ur Firebase-BOM:en) i `:app` sedan steg C; i `androidTest` `db-testing` (`FakeFirestoreModule`) |
 
 Övrig Gradle-uppsättning (plugins, KSP-inställningar, cache) står i skill `android-projekt` → Gradle.

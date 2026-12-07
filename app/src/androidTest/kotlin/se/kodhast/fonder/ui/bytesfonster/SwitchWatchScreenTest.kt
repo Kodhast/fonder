@@ -41,7 +41,6 @@ class SwitchWatchScreenTest {
     private val soldAt = LocalDate.of(2026, 8, 3).toEpochDay()
 
     private fun row(
-        candidateId: Long = 1,
         isin: String = "SE_A",
         name: String = "Kandidat A",
         riskLevel: Int? = 4,
@@ -51,7 +50,6 @@ class SwitchWatchScreenTest {
         historyUnavailable: Boolean = false,
         manual: Boolean = false
     ) = CandidateRow(
-        candidateId = candidateId,
         isin = isin,
         name = name,
         riskLevel = riskLevel,
@@ -127,7 +125,7 @@ class SwitchWatchScreenTest {
             FonderTheme {
                 SwitchWatchContent(
                     state = state(
-                        rows = listOf(row(candidateId = 1, isin = "SE_A"), row(candidateId = 2, isin = "SE_B", name = "Kandidat B")),
+                        rows = listOf(row(isin = "SE_A"), row(isin = "SE_B", name = "Kandidat B")),
                         sellSeries = listOf(soldAt to 200.0, soldAt + 3 to 198.0),
                         candidateSeries = listOf(
                             "Kandidat A" to listOf(soldAt to 100.0, soldAt + 3 to 103.2),
@@ -174,15 +172,15 @@ class SwitchWatchScreenTest {
 
     @Test
     fun bara_handplockade_alternativ_gar_att_radera_och_raderingen_fragar_forst() {
-        var removed: Long? = null
+        var removed: String? = null
         composeRule.setContent {
             FonderTheme {
                 SwitchWatchContent(
                     onRemoveCandidate = { removed = it },
                     state = state(
                         rows = listOf(
-                            row(candidateId = 1, isin = "SE_A", name = "Appens förslag", manual = false),
-                            row(candidateId = 2, isin = "SE_B", name = "Eget val", manual = true)
+                            row(isin = "SE_A", name = "Appens förslag", manual = false),
+                            row(isin = "SE_B", name = "Eget val", manual = true)
                         )
                     )
                 )
@@ -196,7 +194,7 @@ class SwitchWatchScreenTest {
         composeRule.onNodeWithText("Radera Eget val?").assertExists()
         assertEquals(null, removed)
         composeRule.onAllNodesWithText("Radera")[1].performClick()
-        assertEquals(2L, removed)
+        assertEquals("SE_B", removed)
     }
 
     @Test

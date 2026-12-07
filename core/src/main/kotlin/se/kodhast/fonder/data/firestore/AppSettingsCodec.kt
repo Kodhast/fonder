@@ -25,34 +25,53 @@ import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TimeHorizon
 
+/** Fältnamnen i `settings/app` – ett ställe för codecen och appens skrivning av ett enskilt val (merge). */
+object AppSettingsFields {
+    const val RISK_PROFILE = "riskProfile"
+    const val ACCOUNT_TYPE = "accountType"
+    const val THEME_MODE = "themeMode"
+    const val CHOSEN_BENCHMARK_ISIN = "chosenBenchmarkIsin"
+    const val SWITCH_WATCH_TTL_DAYS = "switchWatchTtlDays"
+    const val TARGET_PORTFOLIO = "targetPortfolio"
+    const val NOTIFICATIONS_ENABLED = "notificationsEnabled"
+    const val FUND_SEARCH_CHOICE = "fundSearchChoice"
+    const val TRADING_PLATFORM = "tradingPlatform"
+
+    /** Alla fält codecen skriver – en återställning ersätter dem alla. */
+    val ALL = setOf(
+        RISK_PROFILE, ACCOUNT_TYPE, THEME_MODE, CHOSEN_BENCHMARK_ISIN, SWITCH_WATCH_TTL_DAYS, TARGET_PORTFOLIO,
+        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM
+    )
+}
+
 /** `settings/app` (ADR-002): [AppSettings], fält för fält som i `BackupPayload`. */
 object AppSettingsCodec : KeyedCodec<AppSettings>() {
     override fun idOf(value: AppSettings): String = AppSettings.ID
 
     override fun encodeValue(value: AppSettings): Doc = mapOf(
-        "riskProfile" to RiskProfileCodec.encode(value.riskProfile),
-        "accountType" to value.accountType.encodeWire(value.unknownAccountType),
-        "themeMode" to value.themeMode.encodeWire(value.unknownThemeMode),
-        "chosenBenchmarkIsin" to value.chosenBenchmarkIsin,
-        "switchWatchTtlDays" to value.switchWatchTtlDays,
-        "targetPortfolio" to TargetPortfolioCodec.encode(value.targetPortfolio),
-        "notificationsEnabled" to value.notificationsEnabled,
-        "fundSearchChoice" to value.fundSearchChoice,
-        "tradingPlatform" to value.tradingPlatform
+        AppSettingsFields.RISK_PROFILE to RiskProfileCodec.encode(value.riskProfile),
+        AppSettingsFields.ACCOUNT_TYPE to value.accountType.encodeWire(value.unknownAccountType),
+        AppSettingsFields.THEME_MODE to value.themeMode.encodeWire(value.unknownThemeMode),
+        AppSettingsFields.CHOSEN_BENCHMARK_ISIN to value.chosenBenchmarkIsin,
+        AppSettingsFields.SWITCH_WATCH_TTL_DAYS to value.switchWatchTtlDays,
+        AppSettingsFields.TARGET_PORTFOLIO to TargetPortfolioCodec.encode(value.targetPortfolio),
+        AppSettingsFields.NOTIFICATIONS_ENABLED to value.notificationsEnabled,
+        AppSettingsFields.FUND_SEARCH_CHOICE to value.fundSearchChoice,
+        AppSettingsFields.TRADING_PLATFORM to value.tradingPlatform
     )
 
     override fun decodeValue(id: String, doc: Doc): AppSettings = AppSettings(
-        riskProfile = doc.nested("riskProfile", RiskProfileCodec),
-        accountType = doc.wireOrNull<AccountType>("accountType"),
-        themeMode = doc.wireOrNull<ThemeMode>("themeMode"),
-        chosenBenchmarkIsin = doc.stringOrNull("chosenBenchmarkIsin"),
-        switchWatchTtlDays = doc.longOrNull("switchWatchTtlDays"),
-        targetPortfolio = doc.nested("targetPortfolio", TargetPortfolioCodec),
-        notificationsEnabled = doc.bool("notificationsEnabled"),
-        fundSearchChoice = doc.stringOrNull("fundSearchChoice"),
-        tradingPlatform = doc.stringOrNull("tradingPlatform"),
-        unknownAccountType = doc.unknownWire<AccountType>("accountType"),
-        unknownThemeMode = doc.unknownWire<ThemeMode>("themeMode")
+        riskProfile = doc.nested(AppSettingsFields.RISK_PROFILE, RiskProfileCodec),
+        accountType = doc.wireOrNull<AccountType>(AppSettingsFields.ACCOUNT_TYPE),
+        themeMode = doc.wireOrNull<ThemeMode>(AppSettingsFields.THEME_MODE),
+        chosenBenchmarkIsin = doc.stringOrNull(AppSettingsFields.CHOSEN_BENCHMARK_ISIN),
+        switchWatchTtlDays = doc.longOrNull(AppSettingsFields.SWITCH_WATCH_TTL_DAYS),
+        targetPortfolio = doc.nested(AppSettingsFields.TARGET_PORTFOLIO, TargetPortfolioCodec),
+        notificationsEnabled = doc.bool(AppSettingsFields.NOTIFICATIONS_ENABLED),
+        fundSearchChoice = doc.stringOrNull(AppSettingsFields.FUND_SEARCH_CHOICE),
+        tradingPlatform = doc.stringOrNull(AppSettingsFields.TRADING_PLATFORM),
+        unknownAccountType = doc.unknownWire<AccountType>(AppSettingsFields.ACCOUNT_TYPE),
+        unknownThemeMode = doc.unknownWire<ThemeMode>(AppSettingsFields.THEME_MODE)
     )
 }
 

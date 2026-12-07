@@ -1,5 +1,6 @@
 package se.kodhast.fonder.data.datastore
 
+import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -12,13 +13,22 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import se.kodhast.db.data.DataError
+import se.kodhast.db.data.UserScope
+import se.kodhast.fonder.data.firestore.AppSettings
+import se.kodhast.fonder.data.firestore.AppSettingsFields
+import se.kodhast.fonder.data.firestore.FonderStore
+import se.kodhast.fonder.data.firestore.SharedCollection
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
@@ -31,16 +41,27 @@ import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
-/** Avkodning av sparade värden som ska tåla ett fält tillagt av en nyare appversion. */
-private val lenientJson = Json { ignoreUnknownKeys = true }
-
 /**
- * Single source of truth för app-inställningar (DataStore Preferences).
- * Läser och skriver tema-läget; utökas i takt med att inställningar tillkommer.
+ * Appens inställningar, på två ställen (ADR-002, #341 steg C):
+ *
+ * - **Användarens val** – riskprofil, kontotyp, tema, vald referens, bevakningstid, målportfölj, notiser, "Sök hos"
+ *   och "Handlar hos" – ligger i Firestore i dokumentet `settings/app` ([AppSettings]), samma gräns som säkerhetskopian.
+ *   Varje val skrivs för sig med merge ([SharedCollection.merge]): bara det fältet, utan att läsa först, så att det
+ *   fungerar offline och aldrig skriver tillbaka ett annat val (eller en nyare apps okända svar) från en gammal kopia.
+ *   Utloggad läses förvalen ([AppSettings]), och ett val som görs då sparas inte – det finns ingen användare att
+ *   spara det hos.
+ * - **Enhetens egen status** – senaste kurssynk, säkerhetskopiornas status, ordförrådet, referensblandningen,
+ *   tom-plan-markören och notisloggen – ligger kvar i DataStore och följer aldrig med till en annan telefon.
+ *
+ * De gamla DataStore-nycklarna för användarens val läses inte längre här; flytten till Firestore (steg D) läser dem
+ * med [LegacyUserSettings].
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class PreferencesRepository @Inject constructor(
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
+    private val store: FonderStore,
+    private val userScope: UserScope
 ) {
     /**
      * Alla läsningar går via det här flödet i stället för `dataStore.data` direkt: en oläsbar
@@ -54,24 +75,15 @@ class PreferencesRepository @Inject constructor(
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
 
-    private val themeModeKey = stringPreferencesKey("theme_mode")
     private val lastPriceSyncKey = longPreferencesKey("last_price_sync_epoch_millis")
     private val fundFilterVocabularyKey = stringPreferencesKey("fund_filter_vocabulary")
     private val switchPlanEmptiedAtKey = longPreferencesKey("switch_plan_emptied_at_epoch_millis")
-    private val riskProfileKey = stringPreferencesKey("risk_profile")
-    private val accountTypeKey = stringPreferencesKey("account_type")
-    private val switchWatchTtlDaysKey = longPreferencesKey("switch_watch_ttl_days")
-    private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
-    private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
-    private val fundSearchChoiceKey = stringPreferencesKey("fund_search_choice")
-    private val tradingPlatformKey = stringPreferencesKey("trading_platform")
     private val decisionNoticeLastEpochDayKey = longPreferencesKey("decision_notice_last_epoch_day")
     private val decisionNoticeKeysKey = stringSetPreferencesKey("decision_notice_keys")
 
     /** Issue #96:s ensamma ISIN — läses fortfarande, skrivs aldrig mer. Se [benchmark]. */
     private val benchmarkIsinKey = stringPreferencesKey("benchmark_isin")
     private val benchmarkKey = stringPreferencesKey("benchmark_components")
-    private val chosenBenchmarkKey = stringPreferencesKey("chosen_benchmark_isin")
 
     /** Före HEM-12: bara tidsstämpeln för den dygnsvisa molnbackupen. Läses som reserv, skrivs aldrig mer. Se [lastBackup]. */
     private val legacyLastDriveBackupKey = longPreferencesKey("last_drive_backup_epoch_millis")
@@ -81,13 +93,31 @@ class PreferencesRepository @Inject constructor(
     private val lastBackupTransactionCountKey = intPreferencesKey("last_backup_transaction_count")
     private val driveBackupNeedsAuthKey = booleanPreferencesKey("drive_backup_needs_auth")
 
-    val themeMode: Flow<ThemeMode> = preferences.map { prefs ->
-        prefs[themeModeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-            ?: ThemeMode.AUTO
+    /**
+     * Användarens val i `settings/app` – förvalen ([AppSettings]) när ingen är inloggad eller dokumentet inte finns än.
+     * Delar samlingens lyssnare ([FonderStore.settings]).
+     */
+    private val settings: Flow<AppSettings> = userScope.uid
+        .flatMapLatest { uid -> if (uid == null) flowOf(AppSettings()) else store.settings.observe(AppSettings.ID).map { it ?: AppSettings() } }
+        .distinctUntilChanged()
+
+    /**
+     * Skriver bara [field] ur [value] i `settings/app` (merge, ingen läsning). Utloggad sparas valet inte: det finns
+     * ingen användare att spara det hos, och inloggningen (steg D) står före alla skärmar som gör val.
+     */
+    private suspend fun writeSetting(field: String, value: AppSettings) {
+        if (userScope.uid.value == null) {
+            Log.w(TAG, "Ett val gjordes utan inloggning och sparades inte")
+            return
+        }
+        store.settings.merge(value, setOf(listOf(field)))
     }
 
+    /** Valt tema; [ThemeMode.AUTO] när inget val gjorts (eller valet kommer från en nyare app), som `BackupPayload.themeMode`. */
+    val themeMode: Flow<ThemeMode> = settings.map { it.themeMode ?: ThemeMode.AUTO }.distinctUntilChanged()
+
     suspend fun setThemeMode(mode: ThemeMode) {
-        dataStore.edit { it[themeModeKey] = mode.name }
+        writeSetting(AppSettingsFields.THEME_MODE, AppSettings(themeMode = mode))
     }
 
     /**
@@ -202,12 +232,18 @@ class PreferencesRepository @Inject constructor(
      * inte härledd ur någon källa — och ingår därför i backup-kontraktet (NFR-1), se
      * [se.kodhast.fonder.data.repository.BackupPayload].
      */
-    val riskProfile: Flow<RiskProfile?> = preferences.map { prefs ->
-        prefs[riskProfileKey]?.let { runCatching { Json.decodeFromString(RiskProfile.serializer(), it) }.getOrNull() }
-    }
+    val riskProfile: Flow<RiskProfile?> = settings.map { it.riskProfile }.distinctUntilChanged()
 
+    /**
+     * Sparar [profile] i sin helhet. En merge räcker inte: Firestore slår ihop nästlade maps, så en risknivå som inte
+     * längre finns i målfördelningen hade stått kvar ([replaceFields]).
+     */
     suspend fun setRiskProfile(profile: RiskProfile) {
-        dataStore.edit { it[riskProfileKey] = Json.encodeToString(RiskProfile.serializer(), profile) }
+        if (userScope.uid.value == null) {
+            Log.w(TAG, "Ett val gjordes utan inloggning och sparades inte")
+            return
+        }
+        replaceFields(AppSettings(riskProfile = profile), setOf(AppSettingsFields.RISK_PROFILE))
     }
 
     /**
@@ -217,19 +253,14 @@ class PreferencesRepository @Inject constructor(
      *
      * Ett sparat värde som inte går att avkoda, eller som avkodas men inte är
      * [TargetPortfolio.isValid], läses som "ingen målportfölj" — aldrig ett undantag, aldrig en
-     * målportfölj som kalkylatorn räknar fel på. Okända nycklar ignoreras, så ett värde skrivet av
-     * en nyare app med ett tillagt fält fortfarande läses.
+     * målportfölj som kalkylatorn räknar fel på.
      */
-    val targetPortfolio: Flow<TargetPortfolio?> = preferences.map { prefs ->
-        prefs[targetPortfolioKey]
-            ?.let { runCatching { lenientJson.decodeFromString(TargetPortfolio.serializer(), it) }.getOrNull() }
-            ?.takeIf { it.isValid }
-    }
+    val targetPortfolio: Flow<TargetPortfolio?> = settings.map { it.targetPortfolio?.takeIf(TargetPortfolio::isValid) }.distinctUntilChanged()
 
     /** Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. */
     suspend fun setTargetPortfolio(portfolio: TargetPortfolio) {
         require(portfolio.isValid) { "Ogiltig målportfölj" }
-        dataStore.edit { it[targetPortfolioKey] = Json.encodeToString(TargetPortfolio.serializer(), portfolio) }
+        writeSetting(AppSettingsFields.TARGET_PORTFOLIO, AppSettings(targetPortfolio = portfolio))
     }
 
     /**
@@ -241,13 +272,15 @@ class PreferencesRepository @Inject constructor(
      * omräkning, som anroparen begär. Här och inte i anroparna, så att varje väg – Ändra andelar och
      * återställningen – får med det. Inte när målet sparas: medan målet finns döljs förslagen ändå, och
      * den frusna planen behövs för att Fonddetalj ska kunna visa ett pågående byte ur den (ANA-10, BYT-1).
+     *
+     * Målet ligger i Firestore och markören på enheten, så de skrivs efter varandra: först markören, så att en plan
+     * aldrig kan visas utan mål även om skrivningen av målet skulle utebli.
      */
     suspend fun clearTargetPortfolio() {
-        dataStore.edit {
-            if (targetPortfolioKey !in it) return@edit
-            it.remove(targetPortfolioKey)
-            it[switchPlanEmptiedAtKey] = System.currentTimeMillis()
-        }
+        if (userScope.uid.value == null) return
+        if (store.settings.get(AppSettings.ID)?.targetPortfolio == null) return
+        dataStore.edit { it[switchPlanEmptiedAtKey] = System.currentTimeMillis() }
+        writeSetting(AppSettingsFields.TARGET_PORTFOLIO, AppSettings(targetPortfolio = null))
     }
 
     /**
@@ -256,12 +289,10 @@ class PreferencesRepository @Inject constructor(
      * samma kategori som [riskProfile] — ingår i backup-kontraktet (NFR-1), se
      * [se.kodhast.fonder.data.repository.BackupPayload].
      */
-    val accountType: Flow<AccountType?> = preferences.map { prefs ->
-        prefs[accountTypeKey]?.let { runCatching { AccountType.valueOf(it) }.getOrNull() }
-    }
+    val accountType: Flow<AccountType?> = settings.map { it.accountType }.distinctUntilChanged()
 
     suspend fun setAccountType(type: AccountType) {
-        dataStore.edit { it[accountTypeKey] = type.name }
+        writeSetting(AppSettingsFields.ACCOUNT_TYPE, AppSettings(accountType = type))
     }
 
     /**
@@ -269,7 +300,7 @@ class PreferencesRepository @Inject constructor(
      * själv valt — null om inget val gjorts. Rått värde, för backupen (NFR-1): ett val som aldrig
      * gjorts ska inte skrivas in i filen som ett val. Appen läser [switchWatchTtlDays].
      */
-    val switchWatchTtlDaysSetting: Flow<Long?> = preferences.map { prefs -> prefs[switchWatchTtlDaysKey] }
+    val switchWatchTtlDaysSetting: Flow<Long?> = settings.map { it.switchWatchTtlDays }.distinctUntilChanged()
 
     /**
      * Bevakningstiden som gäller (SET-8): användarens val om det är en tillåten tid, annars
@@ -280,12 +311,12 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun setSwitchWatchTtlDays(days: Long) {
         require(days in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS) { "Otillåten bevakningstid: $days" }
-        dataStore.edit { it[switchWatchTtlDaysKey] = days }
+        writeSetting(AppSettingsFields.SWITCH_WATCH_TTL_DAYS, AppSettings(switchWatchTtlDays = days))
     }
 
-    /** Tillbaka till standardtiden — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
+    /** Tillbaka till standardtiden (inget val sparat). */
     suspend fun clearSwitchWatchTtlDays() {
-        dataStore.edit { it.remove(switchWatchTtlDaysKey) }
+        writeSetting(AppSettingsFields.SWITCH_WATCH_TTL_DAYS, AppSettings(switchWatchTtlDays = null))
     }
 
     /**
@@ -295,10 +326,10 @@ class PreferencesRepository @Inject constructor(
      * om systemet faktiskt tillåter notiser (`POST_NOTIFICATIONS`) avgörs av den som visar dem,
      * så en återställning till en ny telefon kan ge sant här utan att någon notis får visas.
      */
-    val notificationsEnabled: Flow<Boolean> = preferences.map { prefs -> prefs[notificationsEnabledKey] ?: false }
+    val notificationsEnabled: Flow<Boolean> = settings.map { it.notificationsEnabled }.distinctUntilChanged()
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
-        dataStore.edit { it[notificationsEnabledKey] = enabled }
+        writeSetting(AppSettingsFields.NOTIFICATIONS_ENABLED, AppSettings(notificationsEnabled = enabled))
     }
 
     /**
@@ -306,7 +337,7 @@ class PreferencesRepository @Inject constructor(
      * inget val gjorts. Rått värde, för backupen (NFR-1): ett val som aldrig gjorts ska inte skrivas
      * in i filen som ett val. Appen läser [fundSearchChoice].
      */
-    val fundSearchChoiceSetting: Flow<String?> = preferences.map { prefs -> prefs[fundSearchChoiceKey] }
+    val fundSearchChoiceSetting: Flow<String?> = settings.map { it.fundSearchChoice }.distinctUntilChanged()
 
     /**
      * Valet "Sök hos" som gäller: användarens senaste val, annars [FundSearchChoice.DEFAULT] (Avanza).
@@ -316,12 +347,12 @@ class PreferencesRepository @Inject constructor(
         fundSearchChoiceSetting.map(FundSearchChoice::decode).distinctUntilChanged()
 
     suspend fun setFundSearchChoice(choice: FundSearchChoice) {
-        dataStore.edit { it[fundSearchChoiceKey] = choice.encoded }
+        writeSetting(AppSettingsFields.FUND_SEARCH_CHOICE, AppSettings(fundSearchChoice = choice.encoded))
     }
 
-    /** Tillbaka till förvalet — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
+    /** Tillbaka till förvalet (inget val sparat). */
     suspend fun clearFundSearchChoice() {
-        dataStore.edit { it.remove(fundSearchChoiceKey) }
+        writeSetting(AppSettingsFields.FUND_SEARCH_CHOICE, AppSettings(fundSearchChoice = null))
     }
 
     /**
@@ -329,7 +360,7 @@ class PreferencesRepository @Inject constructor(
      * ([TradingPlatform.name]) — null om inget val gjorts. Rått värde, för backupen (NFR-1): ett val som
      * aldrig gjorts ska inte skrivas in i filen som ett val. Appen läser [tradingPlatform].
      */
-    val tradingPlatformSetting: Flow<String?> = preferences.map { prefs -> prefs[tradingPlatformKey] }
+    val tradingPlatformSetting: Flow<String?> = settings.map { it.tradingPlatform }.distinctUntilChanged()
 
     /**
      * Banken som gäller: användarens val, annars [TradingPlatform.DEFAULT] (Handelsbanken). Ett sparat värde
@@ -339,12 +370,12 @@ class PreferencesRepository @Inject constructor(
         tradingPlatformSetting.map(TradingPlatform::decode).distinctUntilChanged()
 
     suspend fun setTradingPlatform(platform: TradingPlatform) {
-        dataStore.edit { it[tradingPlatformKey] = platform.name }
+        writeSetting(AppSettingsFields.TRADING_PLATFORM, AppSettings(tradingPlatform = platform.name))
     }
 
-    /** Tillbaka till förvalet — återställningens väg när filen saknar ett val (SET-6 ersätter, slår inte ihop). */
+    /** Tillbaka till förvalet (inget val sparat). */
     suspend fun clearTradingPlatform() {
-        dataStore.edit { it.remove(tradingPlatformKey) }
+        writeSetting(AppSettingsFields.TRADING_PLATFORM, AppSettings(tradingPlatform = null))
     }
 
     /**
@@ -424,15 +455,37 @@ class PreferencesRepository @Inject constructor(
      * härlett — och ingår därför i backup-kontraktet (NFR-1), se
      * [se.kodhast.fonder.data.repository.BackupPayload].
      */
-    val chosenBenchmarkIsin: Flow<String?> = preferences.map { prefs -> prefs[chosenBenchmarkKey] }
+    val chosenBenchmarkIsin: Flow<String?> = settings.map { it.chosenBenchmarkIsin }.distinctUntilChanged()
 
     suspend fun setChosenBenchmarkIsin(isin: String) {
-        dataStore.edit { it[chosenBenchmarkKey] = isin }
+        writeSetting(AppSettingsFields.CHOSEN_BENCHMARK_ISIN, AppSettings(chosenBenchmarkIsin = isin))
     }
 
     /** Rensar det egna valet, så appens automatiska referens gäller igen. */
     suspend fun clearChosenBenchmarkIsin() {
-        dataStore.edit { it.remove(chosenBenchmarkKey) }
+        writeSetting(AppSettingsFields.CHOSEN_BENCHMARK_ISIN, AppSettings(chosenBenchmarkIsin = null))
+    }
+
+    /**
+     * Ersätter alla användarens val med [settings] i **en** skrivning – återställningens väg (SET-6 ersätter, slår inte
+     * ihop). Fält som en nyare app lagt till står kvar.
+     */
+    suspend fun replaceUserSettings(settings: AppSettings) {
+        if (userScope.uid.value == null) throw DataError.NotSignedIn
+        replaceFields(settings, AppSettingsFields.ALL)
+    }
+
+    /**
+     * Skriver [fields] ur [value] i sin helhet: i ett befintligt dokument ersätts varje fält ([SharedCollection.replace]),
+     * annars skapas dokumentet med bara dem. Bara `merge` (djup) eller `upsert` (också djup merge) hade lämnat kvar
+     * nycklar i en nästlad map som inte längre finns – riskprofilens målfördelning. Fält utanför [fields] står kvar.
+     */
+    private suspend fun replaceFields(value: AppSettings, fields: Set<String>) = store.locked {
+        if (store.settings.get(AppSettings.ID) != null) {
+            store.settings.replace(value, fields)
+        } else {
+            store.settings.merge(value, fields.mapTo(mutableSetOf()) { listOf(it) })
+        }
     }
 
     suspend fun setBenchmark(components: List<BenchmarkComponentRef>) {
@@ -440,6 +493,10 @@ class PreferencesRepository @Inject constructor(
             prefs[benchmarkKey] = Json.encodeToString(ListSerializer(BenchmarkComponentRef.serializer()), components)
             prefs.remove(benchmarkIsinKey)
         }
+    }
+
+    private companion object {
+        const val TAG = "PreferencesRepository"
     }
 }
 

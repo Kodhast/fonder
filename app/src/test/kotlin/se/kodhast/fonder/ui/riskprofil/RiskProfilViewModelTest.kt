@@ -3,20 +3,18 @@ package se.kodhast.fonder.ui.riskprofil
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
+import app.cash.turbine.Event
 import app.cash.turbine.test
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -31,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.datastore.PreferencesRepository
+import se.kodhast.fonder.data.firestore.AppSettings
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.domain.model.DownturnReaction
@@ -44,7 +43,10 @@ import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.RiskProfileCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
+import se.kodhast.fonder.testing.SilentAndroidLog
+import se.kodhast.fonder.testing.TestFonderData
 import se.kodhast.fonder.testing.awaitItemSkipping
+import se.kodhast.fonder.testing.testPreferences
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -52,6 +54,9 @@ class RiskProfilViewModelTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @get:Rule
+    val log = SilentAndroidLog()
 
     private val dispatcher = StandardTestDispatcher()
     private lateinit var dataStore: DataStore<Preferences>
@@ -69,19 +74,12 @@ class RiskProfilViewModelTest {
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("riskprofil_test.preferences_pb") }
         )
-        preferencesRepository = PreferencesRepository(dataStore)
+        preferencesRepository = testPreferences(dataStore)
     }
 
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun viewModel(preferences: PreferencesRepository = preferencesRepository) = RiskProfilViewModel(preferences, fakeFundMetadataRepo, fakeScheduler)
-
-    /** En DataStore vars läsning eller skrivning går fel — som en trasig fil (NFR-6). */
-    private class FailingDataStore(private val failRead: Boolean) : DataStore<Preferences> {
-        override val data: Flow<Preferences> = if (failRead) flow { throw IllegalStateException("trasig") } else flowOf(emptyPreferences())
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = throw IOException("full disk")
-    }
 
     @Test
     fun `initialt tillstand har ingen egen andring och en tom enkat`() = runTest(dispatcher) {
@@ -340,25 +338,33 @@ class RiskProfilViewModelTest {
     // --- Fel vid läsning och sparning (NFR-6) ---
 
     @Test
-    fun `en sparad profil som inte gar att lasa visas som fel i stallet for en tom enkat`() = runTest(dispatcher) {
-        val vm = viewModel(PreferencesRepository(FailingDataStore(failRead = true)))
+    fun `en sparad profil som inte gar att lasa ger aldrig en tom enkat att spara`() = runTest(dispatcher) {
+        // Firestore: lyssnaren stängs (här av spärren) innan profilen visats. Formuläret får inte visas tomt och sparbart
+        // – en sparning skulle skriva över profilen. Orsaken visas i spärrens banderoll (steg D).
+        val data = TestFonderData()
+        data.storeSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(4 to 1.0))))
+        data.tripBrake()
+        val vm = viewModel(data.preferences(dataStore))
         vm.uiState.test {
-            var state = awaitItemSkipping { it.editor.loading }
-            assertEquals(DataError.Unknown, state.editor.loadError?.cause)
+            var state = awaitItem()
+            advanceUntilIdle()
+            cancelAndConsumeRemainingEvents().filterIsInstance<Event.Item<RiskProfilUiState>>().lastOrNull()?.let { state = it.value }
+            assertTrue(state.editor.loading)
             assertFalse(state.editor.canSave)
-            cancelAndIgnoreRemainingEvents()
         }
     }
 
     @Test
     fun `ett sparfel sags och formularet star kvar`() = runTest(dispatcher) {
-        val vm = viewModel(PreferencesRepository(FailingDataStore(failRead = false)))
+        val data = TestFonderData()
+        val vm = viewModel(data.preferences(dataStore))
         vm.uiState.test {
             var state = awaitItemSkipping { it.editor.loading || it.availableLevels.isEmpty() }
             vm.onEvent(RiskProfilEvent.AllocationPercentChanged(3, "100"))
             state = awaitItem()
             assertTrue(state.editor.canSave)
 
+            data.tripBrake()
             vm.onEvent(RiskProfilEvent.Save)
             while (state.editor.failure == null) state = awaitItem()
             assertEquals(DataError.Unknown, state.editor.failure?.cause)
@@ -370,25 +376,16 @@ class RiskProfilViewModelTest {
     }
 
     @Test
-    fun `Forsok igen laser den sparade profilen pa nytt efter ett lasfel`() = runTest(dispatcher) {
-        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(4 to 1.0)))
-        var failRead = true
-        val flaky = object : DataStore<Preferences> {
-            override val data: Flow<Preferences> = flow {
-                if (failRead) throw IllegalStateException("trasig")
-                emitAll(dataStore.data)
-            }
-
-            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = dataStore.updateData(transform)
-        }
-        val vm = viewModel(PreferencesRepository(flaky))
+    fun `profilen visas nar lyssnaren kan lasa igen`() = runTest(dispatcher) {
+        // Lyssnaren prövas igen efter en stund (FonderStore); på testets dispatcher så att tiden kan flyttas fram.
+        val data = TestFonderData(appScope = CoroutineScope(dispatcher + SupervisorJob()))
+        data.storeSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(4 to 1.0))))
+        data.tripBrake()
+        val vm = viewModel(data.preferences(dataStore))
         vm.uiState.test {
-            var state = awaitItemSkipping { it.editor.loading }
-            assertEquals(DataError.Unknown, state.editor.loadError?.cause)
-
-            failRead = false
-            vm.onEvent(RiskProfilEvent.Retry)
-            while (state.editor.loading || state.editor.loadError != null || !state.hasManualEdit) state = awaitItem()
+            var state = awaitItem()
+            data.brake.reset()
+            while (state.editor.loading || !state.hasManualEdit) state = awaitItem()
             assertEquals(mapOf(4 to 1.0), state.effectiveAllocation)
             assertFalse(state.editor.isDirty)
             cancelAndIgnoreRemainingEvents()

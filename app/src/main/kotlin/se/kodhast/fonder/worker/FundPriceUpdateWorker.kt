@@ -11,6 +11,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import se.kodhast.db.data.UserScope
 import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
@@ -79,10 +80,14 @@ class FundPriceUpdateWorker @AssistedInject constructor(
     private val suggestionDismissalRepository: SuggestionDismissalRepository,
     private val scheduler: FundPriceRefreshScheduler,
     private val pendingDecisionsSource: PendingDecisionsSource,
-    private val decisionNotifier: DecisionNotifier
+    private val decisionNotifier: DecisionNotifier,
+    private val userScope: UserScope
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        // Användardatan ligger under den inloggade användaren (ADR-002): utloggad finns ingen portfölj att uppdatera
+        // kurser eller räkna planer för, och flödena emitterar inget. Nästa körning efter inloggningen gör jobbet.
+        if (userScope.uid.value == null) return Result.success()
         val scanSwitchPlan = inputData.getBoolean(KEY_SCAN_SWITCH_PLAN, false)
         // Bara den begärda skanningen kör under det unika namn vars KEEP tappar en begäran
         // som kommer medan den kör eller väntar; backstopen blockerar inte en ny begäran.

@@ -13,7 +13,7 @@ import se.kodhast.fonder.domain.model.Transaction
  * som redan äger sina flöden skickar in dem; en variant (fel, fördröjning) är en
  * `object : TransactionRepository by fake { … }`.
  *
- * Med [switchWatches] speglar [updateTransaction] Room-implementationens synk: likviden i
+ * Med [switchWatches] speglar [updateTransaction] Firestore-implementationens synk: likviden i
  * bevakningen säljet startade följer med (TRX-10). Utan den rörs inga bevakningar.
  */
 class FakeTransactionRepository(
@@ -38,7 +38,7 @@ class FakeTransactionRepository(
 
     override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactions.map { all -> all.filter { it.fundId == fundId } }
 
-    /** Samma sammanslagning mot lagrad rad som [RoomTransactionRepository] ([mergedOver]). */
+    /** Samma sammanslagning mot lagrad fond som [FirestoreTransactionRepository] ([mergedOver]). */
     override suspend fun upsertFund(fund: Fund) {
         val stored = funds.value.firstOrNull { it.fundId == fund.fundId }
         funds.value = funds.value.filterNot { it.fundId == fund.fundId } + fund.mergedOver(stored)
@@ -47,6 +47,12 @@ class FakeTransactionRepository(
     override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
         requireManualFeePercent(percent)
         funds.value = funds.value.map { if (it.fundId == fundId) it.copy(manualFeePercent = percent) else it }
+    }
+
+    override suspend fun getFund(fundId: String): Fund? = funds.value.firstOrNull { it.fundId == fundId }
+
+    override suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String) {
+        funds.value = funds.value.map { if (it.fundId == fundId) it.copy(fondlistaFundId = fondlistaFundId) else it }
     }
 
     override suspend fun addTransaction(tx: Transaction): Long {

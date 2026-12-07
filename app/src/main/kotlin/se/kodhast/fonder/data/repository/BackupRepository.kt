@@ -1,34 +1,29 @@
 package se.kodhast.fonder.data.repository
 
-import androidx.room.InvalidationTracker
-import androidx.room.withTransaction
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import se.kodhast.fonder.data.common.suspendRunCatching
+import se.kodhast.fonder.data.datastore.LegacyUserSettings
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.room.AppDatabase
+import se.kodhast.fonder.data.firestore.AppSettings
+import se.kodhast.fonder.data.firestore.FonderStore
+import se.kodhast.fonder.data.firestore.SharedCollection
+import se.kodhast.fonder.data.firestore.UserData
 import se.kodhast.fonder.data.room.daos.FundDao
 import se.kodhast.fonder.data.room.daos.SuggestionDismissalDao
 import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
 import se.kodhast.fonder.data.room.daos.SwitchWatchDao
 import se.kodhast.fonder.data.room.daos.TransactionDao
 import se.kodhast.fonder.data.room.entities.FundEntity
-import se.kodhast.fonder.data.room.entities.SuggestionCandidateEntity
 import se.kodhast.fonder.data.room.entities.SuggestionDismissalEntity
-import se.kodhast.fonder.data.room.entities.SuggestionRecordEntity
 import se.kodhast.fonder.data.room.entities.SuggestionRecordWithCandidates
-import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
-import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchWithCandidates
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.FundSearchChoice
-import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
@@ -36,7 +31,7 @@ import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
  * Kontrakt för backup/restore av all användardata (regel 1 — datasäkerhet, NFR-1).
  *
  * Kontraktet är en **sträng**, inte en fil eller en `Uri`: transporten hör inte hemma här.
- * [LocalBackupRepository] låter UI:t skriva strängen till en användarvald fil via SAF (SET-6),
+ * [FirestoreBackupRepository] låter UI:t skriva strängen till en användarvald fil via SAF (SET-6),
  * och Drive `appDataFolder` (TP-7 steg 2) kan senare skriva samma sträng till molnet utan att
  * formatet eller den här kedjan ändras.
  *
@@ -69,150 +64,78 @@ interface BackupRepository {
 }
 
 /**
- * Backup mot en lokal fil (SET-6, issue #82) — steg 1 av TP-7.
+ * Säkerhetskopian av användardatan i Firestore (SET-6, ADR-002, #341 steg C) – samma [BackupPayload] som före flytten,
+ * så att filerna och rundturstestet gäller oförändrade. Läsningen tar samlingarna ur den delade lyssnaren
+ * ([FonderStore]); återställningen ersätter dem.
  *
- * Cache-tabellerna (`fund_prices`, `fx_rates`, `fund_metadata`, `fund_exposures`, `fund_exposure_fetches`) rörs inte i någon riktning: de
- * ingår inte i filen och töms inte vid återställning. En återställd fond får därmed behålla den
- * kurshistorik som redan finns lokalt, och det som saknas hämtas om av den vanliga
- * bakgrundsuppdateringen.
+ * Kurs-, metadata- och innehavscachen i Room rörs inte i någon riktning: den ingår inte i filen och töms inte vid
+ * återställning. En återställd fond får därmed behålla den kurshistorik som redan finns lokalt.
  */
 @Singleton
-class LocalBackupRepository @Inject constructor(
-    private val database: AppDatabase,
-    private val fundDao: FundDao,
-    private val transactionDao: TransactionDao,
-    private val suggestionRecordDao: SuggestionRecordDao,
-    private val switchWatchDao: SwitchWatchDao,
-    private val suggestionDismissalDao: SuggestionDismissalDao,
+class FirestoreBackupRepository @Inject constructor(
+    private val store: FonderStore,
     private val tradingPlatformSwitch: TradingPlatformSwitch,
     private val preferences: PreferencesRepository
 ) : BackupRepository {
 
-    override suspend fun export(): Result<String> = runCatching { BackupSerializer.encode(snapshot()) }
+    override suspend fun export(): Result<String> = suspendRunCatching { BackupSerializer.encode(snapshot()) }
 
-    override suspend fun snapshot(): BackupPayload = BackupPayload(
-        exportedAtEpochMillis = System.currentTimeMillis(),
-        funds = fundDao.getAll().map(FundEntity::toDomain),
-        transactions = transactionDao.getAll().map(TransactionEntity::toDomain),
-        suggestionRecords = suggestionRecordDao.getAllWithCandidates().map(SuggestionRecordWithCandidates::toDomain),
-        switchWatches = switchWatchDao.getAll().map(SwitchWatchWithCandidates::toDomain),
-        suggestionDismissals = suggestionDismissalDao.getAll().map(SuggestionDismissalEntity::toDomain),
-        riskProfile = preferences.riskProfile.first(),
-        accountType = preferences.accountType.first(),
-        themeMode = preferences.themeMode.first(),
-        chosenBenchmarkIsin = preferences.chosenBenchmarkIsin.first(),
-        switchWatchTtlDays = preferences.switchWatchTtlDaysSetting.first(),
-        targetPortfolio = preferences.targetPortfolio.first(),
-        notificationsEnabled = preferences.notificationsEnabled.first(),
-        fundSearchChoice = preferences.fundSearchChoiceSetting.first(),
-        tradingPlatform = preferences.tradingPlatformSetting.first()
-    )
+    override suspend fun snapshot(): BackupPayload = UserData(
+        funds = store.funds.all().map { it.value },
+        transactions = store.transactions.all().map { it.value },
+        switchWatches = store.switchWatches.all().map { it.value },
+        suggestionRecords = store.suggestionRecords.all().map { it.value },
+        suggestionDismissals = store.suggestionDismissals.all().map { it.value },
+        settings = store.settings.get(AppSettings.ID) ?: AppSettings()
+    ).toBackupPayload(exportedAtEpochMillis = System.currentTimeMillis())
 
-    /**
-     * Room-halvan via [InvalidationTracker] på kontraktets tabeller — bara en signal, ingen
-     * läsning av raderna — och DataStore-halvan via [contractSettingChanges]. Varje källa
-     * ger en första signal, så anroparen bör `debounce`:a.
-     */
+    /** En signal per samling (den delade lyssnaren) och per inställning i fingeravtrycket ([contractSettingChanges]). */
     override fun observeChanges(): Flow<Unit> = merge(
-        callbackFlow {
-            val observer = object : InvalidationTracker.Observer(CONTRACT_TABLES) {
-                override fun onInvalidated(tables: Set<String>) {
-                    trySend(Unit)
-                }
-            }
-            database.invalidationTracker.addObserver(observer)
-            send(Unit)
-            awaitClose { database.invalidationTracker.removeObserver(observer) }
-        },
+        *store.userLists.map { collection -> collection.keyed.map { } }.toTypedArray(),
         contractSettingChanges(preferences)
     )
 
     /**
-     * Room-halvan körs i **en** transaktion, så en avbruten återställning inte kan lämna
-     * transaktioner utan sina fonder. DataStore är ett eget lager och kan inte ingå i samma
-     * transaktion; den skrivs därför efter databasen — misslyckas den har användaren kvar sin
-     * data och behöver bara sätta om ett par inställningar, medan motsatt ordning hade gett
-     * återställda inställningar till en portfölj som inte kom fram.
+     * Samlingarna ersätts en i taget under appens skrivlås, var och en i batchar om 500 (atomärt inom varje): det som
+     * finns i filen skrivs med sina id:n och det som inte finns där tas bort. Firestore har ingen transaktion som
+     * fungerar offline och spänner över flera samlingar, så ett avbrott mitt i kan lämna några samlingar återställda
+     * och andra inte – att återställa samma fil igen ger då rätt resultat, eftersom varje dokument har filens id.
+     * Valen skrivs efter samlingarna, som förut: misslyckas de har användaren kvar sin data och behöver bara sätta om
+     * ett par val.
      *
-     * Raderna sätts in med **bevarade id:n**. Facit (SET-5) refererar fonder via ISIN och inte
-     * via transaktions-id, men ett id som ändras vid varje återställning gör en öppen skärms
-     * "ta bort rad" tvetydig — och att bevara dem kostar ingenting.
+     * Id:n bevaras: bevakningarnas `sellTransactionId`/`buyTransactionId` och målportföljens `fundId` pekar då rätt,
+     * och en öppen skärms "ta bort rad" blir inte tvetydig.
      */
     override suspend fun restore(json: String): Result<RestoreSummary> {
         val payload = BackupSerializer.decode(json).getOrElse { return Result.failure(it) }
+        val data = payload.toUserData()
 
-        return runCatching {
-            database.withTransaction {
-                transactionDao.deleteAll()
-                suggestionRecordDao.deleteAll()
-                suggestionDismissalDao.deleteAll()
-                // Kandidaterna följer med sin bevakning via ON DELETE CASCADE (Room 14→15) —
-                // en egen tömning här hade varit en andra sanning om samma relation.
-                switchWatchDao.deleteAll()
-                fundDao.deleteAll()
-
-                payload.funds.forEach { fundDao.upsert(FundEntity.fromDomain(it)) }
-                payload.transactions.forEach { transactionDao.insert(TransactionEntity.fromDomain(it)) }
-                payload.suggestionRecords.forEach { record ->
-                    // Förslagets kandidater (issue #239) knyts till det id insättningen gav, som
-                    // bevakningarnas nedan; de kaskadraderades med förslagen i tömningen ovan.
-                    suggestionRecordDao.insertWithCandidates(
-                        SuggestionRecordEntity.fromDomain(record),
-                        record.candidates.map { SuggestionCandidateEntity.fromDomain(it, record.id) }
-                    )
-                }
-                payload.switchWatches.forEach { watch ->
-                    val row = SwitchWatchWithCandidates.fromDomain(watch)
-                    // Kandidaterna knyts till det id insättningen faktiskt gav i stället för
-                    // till filens: normalt är de identiska, men en kandidat som pekar på fel
-                    // bevakning är värre än ett omnumrerat id — den syns inte alls.
-                    val watchId = switchWatchDao.insertWatch(row.watch)
-                    val candidates = row.candidates.map { it.copy(id = 0, watchId = watchId) }
-                    if (candidates.isNotEmpty()) switchWatchDao.insertCandidates(candidates)
-                }
-                payload.suggestionDismissals.forEach { suggestionDismissalDao.upsert(SuggestionDismissalEntity.fromDomain(it)) }
+        return suspendRunCatching {
+            store.locked {
+                replace(store.funds, data.funds)
+                replace(store.transactions, data.transactions)
+                replace(store.suggestionRecords, data.suggestionRecords)
+                replaceSwitchWatches(store, data.switchWatches)
+                replace(store.suggestionDismissals, data.suggestionDismissals)
             }
 
-            payload.riskProfile?.let { preferences.setRiskProfile(it) }
-            payload.accountType?.let { preferences.setAccountType(it) }
-            preferences.setThemeMode(payload.themeMode)
-            // Rensas när filen saknar val: en återställning **ersätter**, den slår inte ihop
-            // (SET-6), så ett gammalt val får inte överleva en fil där användaren inte hade något.
-            payload.chosenBenchmarkIsin
-                ?.let { preferences.setChosenBenchmarkIsin(it) }
-                ?: preferences.clearChosenBenchmarkIsin()
-            // Samma sak för bevakningstiden (SET-8); ett värde som inte är en tillåten tid
-            // (en fil från en nyare app) blir standardtiden i stället för att fälla återställningen.
-            payload.switchWatchTtlDays
-                ?.takeIf { it in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS }
-                ?.let { preferences.setSwitchWatchTtlDays(it) }
-                ?: preferences.clearSwitchWatchTtlDays()
-            // Och för målportföljen (issue #306): en fil utan mål tar bort ett befintligt, och ett mål
-            // som inte går att spara (en fil från en nyare app eller ändrad för hand) blir inget mål
-            // i stället för att fälla återställningen efter att databasen redan skrivits. Tom-markören som
-            // clearTargetPortfolio sätter nollställs nedan: enhetens egen frusna plan är redan ersatt av filens,
-            // och filens plan gäller tills nästa skanning – med ett mål i filen döljs den ändå, och tas målet
-            // bort sedan sätts markören igen.
-            payload.targetPortfolio
-                ?.takeIf { it.isValid }
-                ?.let { preferences.setTargetPortfolio(it) }
-                ?: preferences.clearTargetPortfolio()
-            // Alltid skrivet, som temat: en fil utan valet läses som "av" (default i
-            // BackupPayload), och ett val gjort efter att filen skrevs överlever inte (SET-6).
-            // Loggen över redan visade notiser är den här enhetens driftstatus och rörs inte.
-            preferences.setNotificationsEnabled(payload.notificationsEnabled)
-            // "Sök hos" (issue #327): en fil utan valet ger förvalet (SET-6 ersätter, slår inte ihop), och en
-            // form den här versionen inte känner igen blir förvalet i stället för att fälla återställningen.
-            payload.fundSearchChoice
-                ?.let { preferences.setFundSearchChoice(FundSearchChoice.decode(it)) }
-                ?: preferences.clearFundSearchChoice()
-            // "Handlar hos" (SET-13, issue #308): samma sak – en fil utan valet ger förvalet Handelsbanken, ett okänt
-            // värde likaså. Byter återställningen bank gjordes cachens jämförelser mot fel utbud: de görs om, under
-            // samma lås och med samma regel som bytet i Inställningar. Ett fel i den härledda cachen loggas där och
-            // fäller inte återställningen.
-            tradingPlatformSwitch.switchTo(payload.tradingPlatform?.let(TradingPlatform::decode))
-            // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör
-            // nyare än den återställda planens körning hade dolt en plan som aldrig räknats bort.
+            // "Handlar hos" (SET-13, issue #308) går via bytet, som tömmer cachens jämförelser om banken ändras – före
+            // valen, så att bytet jämför mot bankvalet som det var. En fil utan val, eller med ett okänt, ger förvalet.
+            val platform = payload.tradingPlatform?.let(TradingPlatform::decode)
+            tradingPlatformSwitch.switchTo(platform)
+            // Alla val i en skrivning: en återställning **ersätter**, den slår inte ihop (SET-6). Ett värde som den här
+            // versionen inte kan spara (en bevakningstid som inte är tillåten, en ogiltig målportfölj, en okänd "Sök
+            // hos") blir förvalet i stället för att fälla återställningen.
+            preferences.replaceUserSettings(
+                data.settings.copy(
+                    switchWatchTtlDays = data.settings.switchWatchTtlDays?.takeIf { it in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS },
+                    targetPortfolio = data.settings.targetPortfolio?.takeIf { it.isValid },
+                    fundSearchChoice = data.settings.fundSearchChoice?.let { FundSearchChoice.decode(it).encoded },
+                    tradingPlatform = platform?.name
+                )
+            )
+            // Tom-plan-markören är den här enhetens skanningsstatus, inte en del av filen: en markör nyare än den
+            // återställda planens körning hade dolt en plan som aldrig räknats bort.
             preferences.clearSwitchPlanEmptiedAt()
 
             RestoreSummary(
@@ -223,10 +146,40 @@ class LocalBackupRepository @Inject constructor(
             )
         }
     }
+
+    /** [collection] blir exakt [items]: allt i [items] skrivs, resten tas bort – i samma batchar. Anroparen håller låset. */
+    private suspend fun <T> replace(collection: SharedCollection<T>, items: List<T>) {
+        val kept = items.mapTo(mutableSetOf()) { collection.codec.idOf(it) }
+        collection.batch(upserts = items, deletes = collection.all().map { it.id }.filterNot { it in kept })
+    }
 }
 
 /**
- * DataStore-halvan av [LocalBackupRepository.observeChanges]: en signal när en inställning som räknas i
+ * Användardatan som den låg på telefonen före ADR-002 – Room-tabellerna och valen i DataStore ([LegacyUserSettings]) –
+ * som en säkerhetskopia. Källan för flytten till Firestore (#341 steg D): exportfilen skrivs härifrån innan något
+ * skrivs till Firestore. Bara läsning; tabellerna lämnas orörda tills de tas bort (steg F).
+ */
+@Singleton
+class RoomUserData @Inject constructor(
+    private val fundDao: FundDao,
+    private val transactionDao: TransactionDao,
+    private val suggestionRecordDao: SuggestionRecordDao,
+    private val switchWatchDao: SwitchWatchDao,
+    private val suggestionDismissalDao: SuggestionDismissalDao,
+    private val legacySettings: LegacyUserSettings
+) {
+    suspend fun snapshot(): BackupPayload = UserData(
+        funds = fundDao.getAll().map(FundEntity::toDomain),
+        transactions = transactionDao.getAll().map(TransactionEntity::toDomain),
+        switchWatches = switchWatchDao.getAll().map(SwitchWatchWithCandidates::toDomain),
+        suggestionRecords = suggestionRecordDao.getAllWithCandidates().map(SuggestionRecordWithCandidates::toDomain),
+        suggestionDismissals = suggestionDismissalDao.getAll().map(SuggestionDismissalEntity::toDomain),
+        settings = legacySettings.read()
+    ).toBackupPayload(exportedAtEpochMillis = System.currentTimeMillis())
+}
+
+/**
+ * Inställningshalvan av [FirestoreBackupRepository.observeChanges]: en signal när en inställning som räknas i
  * fingeravtrycket ([BackupFingerprint]) ändras, med en första signal per inställning. Bara de – inte valet
  * "Sök hos", som ingår i kopian men inte i fingeravtrycket – och bara vid en verklig ändring: DataStore ger ett
  * nytt värde i varje flöde vid varje skrivning, också av driftstatus som senaste kursuppdatering. Banken (SET-13)
@@ -241,15 +194,4 @@ internal fun contractSettingChanges(preferences: PreferencesRepository): Flow<Un
     preferences.targetPortfolio.distinctUntilChanged().map { },
     preferences.notificationsEnabled.distinctUntilChanged().map { },
     preferences.tradingPlatformSetting.distinctUntilChanged().map { }
-)
-
-/** Room-tabellerna som bär backup-kontraktet — se [LocalBackupRepository.observeChanges]. */
-private val CONTRACT_TABLES = arrayOf(
-    FundEntity.TABLE_NAME,
-    TransactionEntity.TABLE_NAME,
-    SuggestionRecordEntity.TABLE_NAME,
-    SuggestionCandidateEntity.TABLE_NAME,
-    SwitchWatchEntity.TABLE_NAME,
-    SwitchWatchCandidateEntity.TABLE_NAME,
-    SuggestionDismissalEntity.TABLE_NAME
 )

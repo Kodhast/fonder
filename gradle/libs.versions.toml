@@ -41,7 +41,7 @@ vico                    = "3.3.1"
 # Följer samma Compose BOM, material3, Kotlin och AGP som appen.
 androidUi               = "5.9.0"
 # Databasbiblioteket github.com/Kodhast/db (GitHub Packages, ADR-002): db-core i :core (codecs, DocumentRules,
-# SchemaPolicy), db-testing i testerna (FakeCollections). db-firestore och Firestore-SDK:t kommer i steg C (#341).
+# SchemaPolicy), db-firestore i :app (FirestoreCollection, steg C i #341) och db-testing i testerna (FakeCollections).
 kodhastDb               = "0.1.0"
 shimmer                 = "1.5.0"
 material3Adaptive       = "1.3.0"
@@ -121,6 +121,7 @@ android-ui-components                = { group = "se.kodhast.ui",           name
 android-ui-navigation                = { group = "se.kodhast.ui",           name = "ui-navigation",                  version.ref = "androidUi" }
 android-ui-testing                   = { group = "se.kodhast.ui",           name = "ui-testing",                     version.ref = "androidUi" }
 kodhast-db-core                      = { group = "se.kodhast.db",           name = "db-core",                        version.ref = "kodhastDb" }
+kodhast-db-firestore                 = { group = "se.kodhast.db",           name = "db-firestore",                   version.ref = "kodhastDb" }
 kodhast-db-testing                   = { group = "se.kodhast.db",           name = "db-testing",                     version.ref = "kodhastDb" }
 compose-shimmer                      = { group = "com.valentinilk.shimmer",  name = "compose-shimmer",                version.ref = "shimmer" }
 androidx-compose-material3-adaptive  = { group = "androidx.compose.material3.adaptive", name = "adaptive",            version.ref = "material3Adaptive" }
@@ -128,6 +129,7 @@ androidx-compose-material3-adaptive  = { group = "androidx.compose.material3.ada
 # den utfasade GoogleSignIn-API:n; `googleid` bär GetSignInWithGoogleOption/GoogleIdTokenCredential
 firebase-bom                         = { group = "com.google.firebase",      name = "firebase-bom",                   version.ref = "firebaseBom" }
 firebase-auth                        = { group = "com.google.firebase",      name = "firebase-auth" }
+firebase-firestore                   = { group = "com.google.firebase",      name = "firebase-firestore" }
 credentials                          = { group = "androidx.credentials",     name = "credentials",                    version.ref = "credentialManager" }
 credentials-play-services            = { group = "androidx.credentials",     name = "credentials-play-services-auth", version.ref = "credentialManager" }
 googleid                             = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleIdentity" }

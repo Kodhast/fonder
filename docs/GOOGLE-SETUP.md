@@ -306,7 +306,7 @@ men **inte inkopplade**; det görs i sitt eget issue:
 - Beroenden att koppla in: `google.auth.play.services`, `google.api.client.android`,
   `google.api.services.drive`
 - `DriveBackupRepository` implementerar samma `BackupRepository`-interface som
-  `LocalBackupRepository` — kontraktet är en **sträng**, så formatet (`BackupPayload`/
+  `FirestoreBackupRepository` — kontraktet är en **sträng**, så formatet (`BackupPayload`/
   `BackupSerializer`) och rundturstestet är oförändrade. Bara transporten byts.
 - **`appDataFolder` delas med Dagboken** (samma Cloud-projekt). Det är ett datasäkerhetskrav
   (regel 1), inte en stilfråga:

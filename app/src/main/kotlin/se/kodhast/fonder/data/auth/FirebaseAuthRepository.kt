@@ -55,6 +55,8 @@ class FirebaseAuthRepository @Inject constructor(
         awaitClose { auth.removeAuthStateListener(listener) }
     }.distinctUntilChanged()
 
+    override val currentUserId: String? get() = auth.currentUser?.uid
+
     override suspend fun signInWithGoogle(activityContext: Context): Result<AuthUser> = try {
         // Genereras av google-services-pluginet ur app/google-services.json (client_type: 3).
         // Kompileringsfel här betyder att filen saknas eller saknar webbklient — se

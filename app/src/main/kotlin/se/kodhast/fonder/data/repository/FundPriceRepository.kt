@@ -18,7 +18,6 @@ import se.kodhast.fonder.data.network.FondlistaHtmlSource
 import se.kodhast.fonder.data.network.FxRateSource
 import se.kodhast.fonder.data.network.HandelsbankenHtmlParser
 import se.kodhast.fonder.data.network.IsinPriceHistorySource
-import se.kodhast.fonder.data.room.daos.FundDao
 import se.kodhast.fonder.data.room.daos.FundPriceDao
 import se.kodhast.fonder.data.room.daos.FxRateDao
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
@@ -200,7 +199,7 @@ class HandelsbankenFundPriceRepository @Inject constructor(
     private val client: FondlistaHtmlSource,
     private val fundPageClient: FondlistaFundPageSource,
     private val dao: FundPriceDao,
-    private val fundDao: FundDao,
+    private val funds: TransactionRepository,
     private val fxRateDao: FxRateDao,
     private val fxRateSource: FxRateSource,
     private val isinSources: List<@JvmSuppressWildcards IsinPriceHistorySource>,
@@ -387,10 +386,10 @@ class HandelsbankenFundPriceRepository @Inject constructor(
      */
     private suspend fun fondlistaKeyFor(fundId: String, isin: String): String? {
         if (fundId != isin) return fundId
-        val fund = fundDao.getByFundId(fundId) ?: return null
+        val fund = funds.getFund(fundId) ?: return null
         fund.fondlistaFundId?.let { return it }
         // En ETF finns inte i fondlista-katalogen (issue #304) — ett uppslag vore katalog- och sidanrop i onödan.
-        if (fund.instrumentType == InstrumentType.ETF.name) return null
+        if (fund.instrumentType == InstrumentType.ETF) return null
         if (fundId in unresolvableFundIds) return null
 
         val resolved = resolveFondlistaFundId(fund.name, isin)
@@ -401,7 +400,7 @@ class HandelsbankenFundPriceRepository @Inject constructor(
             Log.w(TAG, "Hittade ingen fondlista-motsvarighet för $fundId, använder ISIN-källkedjan")
             return null
         }
-        fundDao.setFondlistaFundId(fundId, resolved)
+        funds.setFondlistaFundId(fundId, resolved)
         return resolved
     }
 

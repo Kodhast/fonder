@@ -261,8 +261,8 @@ kurskällor, datamodell och byggkonfiguration står i [ARKITEKTUR.md](ARKITEKTUR
   slipper PDF-biblioteket), `data/repository/` (cache/fallback-logik med fejkade
   HTTP-källor) och ViewModels (Turbine).
 - **Instrument:** Room DAO-rundtur (`androidTest`), inklusive `FundPriceDao`, migreringstester
-  (`Migration12Test`, `Migration23Test`, `Migration34Test`) samt `RoomTransactionRepositoryTest`
-  (`clearAll` töms atomiskt över alla tre tabeller, SET-1).
+  (`Migration12Test`, `Migration23Test`, `Migration34Test`). Repositoryerna mot Firestore och backup-rundturen
+  testas på JVM mot db-bibliotekets fejk (`FirestoreTransactionRepositoryTest`, `BackupRoundTripTest`, #341 steg C).
 
 > Formell `MigrationTestHelper`-baserad migreringstest saknas — migreringstesterna bygger
 > i stället det gamla schemat med rå SQL och öppnar via den riktiga `AppDatabase`, vilket ändå

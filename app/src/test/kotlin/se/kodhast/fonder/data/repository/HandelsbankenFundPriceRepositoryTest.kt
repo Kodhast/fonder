@@ -26,12 +26,12 @@ import se.kodhast.fonder.data.network.FondlistaHtmlSource
 import se.kodhast.fonder.data.network.FxRatePoint
 import se.kodhast.fonder.data.network.FxRateSource
 import se.kodhast.fonder.data.network.IsinPriceHistorySource
-import se.kodhast.fonder.data.room.daos.FundDao
 import se.kodhast.fonder.data.room.daos.FundPriceDao
 import se.kodhast.fonder.data.room.daos.FxRateDao
 import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
 import se.kodhast.fonder.data.room.entities.FxRateEntity
+import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.IsinFundInfo
 import se.kodhast.fonder.domain.model.IsinPricePoint
@@ -72,26 +72,18 @@ private class FakeFundPriceDao : FundPriceDao {
     }
 }
 
-private class FakeFundDao : FundDao {
+/** Fonderna som repositoryt läser och skriver fondlista-koden på ([TransactionRepository.getFund]), lagrade som rader. */
+private class FakeFundStore(base: FakeTransactionRepository = FakeTransactionRepository()) : TransactionRepository by base {
     val stored = mutableMapOf<String, FundEntity>()
 
-    override fun observeAll(): Flow<List<FundEntity>> = flowOf(stored.values.toList())
-    override suspend fun getByFundId(fundId: String): FundEntity? = stored[fundId]
-    override suspend fun upsert(fund: FundEntity) {
-        stored[fund.fundId] = fund
-    }
+    override suspend fun getFund(fundId: String): Fund? = stored[fundId]?.toDomain()
+
     override suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String) {
         stored.computeIfPresent(fundId) { _, fund -> fund.copy(fondlistaFundId = fondlistaFundId) }
     }
-    override suspend fun setManualFeePercent(fundId: String, manualFeePercent: Double?) {
-        stored.computeIfPresent(fundId) { _, fund -> fund.copy(manualFeePercent = manualFeePercent) }
-    }
-    override suspend fun deleteByFundId(fundId: String) {
-        stored.remove(fundId)
-    }
-    override suspend fun getAll(): List<FundEntity> = stored.values.toList()
-    override suspend fun deleteAll() {
-        stored.clear()
+
+    override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
+        stored.computeIfPresent(fundId) { _, fund -> fund.copy(manualFeePercent = percent) }
     }
 }
 
@@ -131,7 +123,7 @@ private class RecordingFxRateSource(
 class HandelsbankenFundPriceRepositoryTest {
 
     private val dao = FakeFundPriceDao()
-    private val fundDao = FakeFundDao()
+    private val fundStore = FakeFundStore()
     private val fxRateDao = FakeFxRateDao()
     private val fxRateSource = RecordingFxRateSource()
 
@@ -145,7 +137,7 @@ class HandelsbankenFundPriceRepositoryTest {
         client = client,
         fundPageClient = fundPageClient,
         dao = dao,
-        fundDao = fundDao,
+        funds = fundStore,
         fxRateDao = fxRateDao,
         fxRateSource = fxRateSource,
         isinSources = isinSources
@@ -468,7 +460,7 @@ class HandelsbankenFundPriceRepositoryTest {
             client = FondlistaHtmlSource { _, _, _, _ -> html },
             fundPageClient = { "" },
             dao = dao,
-            fundDao = fundDao,
+            funds = fundStore,
             fxRateDao = fxRateDao,
             fxRateSource = fx,
             isinSources = emptyList()
@@ -488,7 +480,7 @@ class HandelsbankenFundPriceRepositoryTest {
     fun `USD-fond faller tillbaka pa ISIN-kedjan om ingen vaxelkurs finns`() = runTest {
         // Går växelkurshämtningen inte att lita på (nätverksfel, okänd valuta) blir
         // konverteringen tom — hellre Avanzas kronor direkt än ett gissat värde (POR-3).
-        fundDao.stored[isinFond.fundId] = isinFond.copy(fondlistaFundId = "0P0000O30D")
+        fundStore.stored[isinFond.fundId] = isinFond.copy(fondlistaFundId = "0P0000O30D")
         val usdHtml = historyHtml(fundId = "0P0000O30D", nav = "16,93", currency = "USD", date = "2026-07-24")
         val avanza = FakeIsinSource(history = { _, _, _ ->
             listOf(IsinPricePoint(epochDay = LocalDate.of(2026, 7, 23).toEpochDay(), nav = 164.35, currency = "SEK"))
@@ -518,7 +510,7 @@ class HandelsbankenFundPriceRepositoryTest {
             client = FondlistaHtmlSource { _, _, _, _ -> html },
             fundPageClient = { "" },
             dao = dao,
-            fundDao = fundDao,
+            funds = fundStore,
             fxRateDao = fxRateDao,
             fxRateSource = fx,
             isinSources = emptyList()
@@ -546,7 +538,7 @@ class HandelsbankenFundPriceRepositoryTest {
             client = FondlistaHtmlSource { _, _, _, _ -> html },
             fundPageClient = { "" },
             dao = dao,
-            fundDao = fundDao,
+            funds = fundStore,
             fxRateDao = fxRateDao,
             fxRateSource = fx,
             isinSources = emptyList()
@@ -573,7 +565,7 @@ class HandelsbankenFundPriceRepositoryTest {
     fun `refreshSince loser upp fondlista-id for en ISIN-identifierad fond och sparar det`() = runTest {
         // Utan uppslaget hamnar hela importerade portföljer permanent på Avanza-grenen, som
         // ligger en handelsdag efter (issue #39).
-        fundDao.stored[isinFond.fundId] = isinFond
+        fundStore.stored[isinFond.fundId] = isinFond
         val client = CatalogAndHistorySource(
             catalogHtml = katalogHtml,
             historyByFundId = mapOf(
@@ -591,8 +583,8 @@ class HandelsbankenFundPriceRepositoryTest {
         assertEquals(listOf("0P0000O30D"), client.historyCalls)
         assertNull("Avanza ska inte behöva anropas när fondlista levererade", avanza.lastHistoryCall)
         // Uppslaget sparas på fonden — identiteten (fundId) är oförändrad.
-        assertEquals("0P0000O30D", fundDao.stored[isinFond.fundId]?.fondlistaFundId)
-        assertEquals("LU0496367417", fundDao.stored[isinFond.fundId]?.fundId)
+        assertEquals("0P0000O30D", fundStore.stored[isinFond.fundId]?.fondlistaFundId)
+        assertEquals("LU0496367417", fundStore.stored[isinFond.fundId]?.fundId)
         // Kurserna cachas under APPENS fundId, inte det uppslagna.
         assertEquals(193.53, repo.latestPrice("LU0496367417")?.nav ?: -1.0, 1e-9)
         assertNull(repo.latestPrice("0P0000O30D"))
@@ -602,7 +594,7 @@ class HandelsbankenFundPriceRepositoryTest {
     fun `uppslaget av fondlista-id skriver inte over en avgift som angavs under uppslaget`() = runTest {
         // Issue #304: uppslaget läser fonden, gör nätverksanrop och sparar sedan koden. Skrevs hela
         // den lästa raden tillbaka tappades en avgift användaren angav under tiden.
-        fundDao.stored[isinFond.fundId] = isinFond
+        fundStore.stored[isinFond.fundId] = isinFond
         val client = CatalogAndHistorySource(
             catalogHtml = katalogHtml,
             historyByFundId = mapOf(
@@ -612,15 +604,15 @@ class HandelsbankenFundPriceRepositoryTest {
         val repo = repository(
             client = client,
             fundPageClient = {
-                fundDao.setManualFeePercent(isinFond.fundId, 0.2)
+                fundStore.setManualFeePercent(isinFond.fundId, 0.2)
                 fundPageMedIsin("LU0496367417")
             }
         )
 
         assertTrue(repo.refreshSince(isinFond.fundId, isinFond.isin!!, LocalDate.of(2020, 1, 1)))
 
-        assertEquals("0P0000O30D", fundDao.stored[isinFond.fundId]?.fondlistaFundId)
-        assertEquals(0.2, fundDao.stored[isinFond.fundId]?.manualFeePercent ?: -1.0, 1e-9)
+        assertEquals("0P0000O30D", fundStore.stored[isinFond.fundId]?.fondlistaFundId)
+        assertEquals(0.2, fundStore.stored[isinFond.fundId]?.manualFeePercent ?: -1.0, 1e-9)
     }
 
     @Test
@@ -636,7 +628,7 @@ class HandelsbankenFundPriceRepositoryTest {
             name = "Handelsbanken Sverige (A1 SEK)",
             currency = "SEK"
         )
-        fundDao.stored[a1Fond.fundId] = a1Fond
+        fundStore.stored[a1Fond.fundId] = a1Fond
         val familjeKatalogHtml = """
             <select id="FundId" name="FundId"><option value="">Välj fond</option>
             <option value="SHB0000387">Handelsbanken Sverige (A10 SEK)</option>
@@ -662,13 +654,13 @@ class HandelsbankenFundPriceRepositoryTest {
         val success = repo.refreshSince(a1Fond.fundId, a1Fond.isin!!, LocalDate.of(2020, 1, 1))
 
         assertTrue(success)
-        assertEquals("0P00000F8J", fundDao.stored[a1Fond.fundId]?.fondlistaFundId)
+        assertEquals("0P00000F8J", fundStore.stored[a1Fond.fundId]?.fondlistaFundId)
         assertEquals(193.53, repo.latestPrice(a1Fond.fundId)?.nav ?: -1.0, 1e-9)
     }
 
     @Test
     fun `redan uppslaget fondlista-id ateranvands utan ny kataloghamtning`() = runTest {
-        fundDao.stored[isinFond.fundId] = isinFond.copy(fondlistaFundId = "0P0000O30D")
+        fundStore.stored[isinFond.fundId] = isinFond.copy(fondlistaFundId = "0P0000O30D")
         val client = CatalogAndHistorySource(
             catalogHtml = katalogHtml,
             historyByFundId = mapOf(
@@ -686,7 +678,7 @@ class HandelsbankenFundPriceRepositoryTest {
     @Test
     fun `fel isin pa katalogkandidaten ger inget uppslag och faller tillbaka pa ISIN-kedjan`() = runTest {
         // Hellre Avanza än fel fond — ISIN måste stämma innan ett id sparas.
-        fundDao.stored[isinFond.fundId] = isinFond
+        fundStore.stored[isinFond.fundId] = isinFond
         val client = CatalogAndHistorySource(catalogHtml = katalogHtml, historyByFundId = emptyMap())
         val avanza = FakeIsinSource(history = { _, _, _ ->
             listOf(IsinPricePoint(epochDay = LocalDate.of(2026, 7, 23).toEpochDay(), nav = 55.0, currency = "SEK"))
@@ -695,7 +687,7 @@ class HandelsbankenFundPriceRepositoryTest {
 
         assertTrue(repo.refreshSince(isinFond.fundId, isinFond.isin!!, LocalDate.of(2020, 1, 1)))
 
-        assertNull(fundDao.stored[isinFond.fundId]?.fondlistaFundId)
+        assertNull(fundStore.stored[isinFond.fundId]?.fondlistaFundId)
         assertTrue(client.historyCalls.isEmpty())
         assertEquals(55.0, repo.latestPrice(isinFond.fundId)?.nav ?: -1.0, 1e-9)
     }
@@ -704,7 +696,7 @@ class HandelsbankenFundPriceRepositoryTest {
     fun `olosbar fond gor inte om uppslaget vid varje uppdatering`() = runTest {
         // En fond som saknas i katalogen (t.ex. en andelsklass som inte säljs där) får annars
         // ett katalog- och sidanrop per kursuppdatering, i all evighet.
-        fundDao.stored[isinFond.fundId] = isinFond
+        fundStore.stored[isinFond.fundId] = isinFond
         val client = CatalogAndHistorySource(catalogHtml = katalogHtml, historyByFundId = emptyMap())
         var sidanrop = 0
         val repo = repository(
@@ -973,7 +965,7 @@ class HandelsbankenFundPriceRepositoryTest {
     fun `refreshSince for en ETF slar inte upp fondlista-id utan gar direkt till ISIN-kedjan`() = runTest {
         // En ETF finns inte i fondlista-katalogen (issue #304): uppslaget vore ett katalog- och sidanrop i onödan.
         val etf = FundEntity(fundId = "IE00BMFKG444", name = "Xtrackers NASDAQ 100 UCITS ETF 1C", currency = "SEK", isin = "IE00BMFKG444", instrumentType = InstrumentType.ETF.name)
-        fundDao.stored[etf.fundId] = etf
+        fundStore.stored[etf.fundId] = etf
         val client = CatalogAndHistorySource(catalogHtml = katalogHtml, historyByFundId = emptyMap())
         var fundPageCalls = 0
         val avanza = FakeIsinSource(history = { _, _, _ ->
@@ -997,7 +989,7 @@ class HandelsbankenFundPriceRepositoryTest {
         // Katalogen har ingen fond med det namnet, så kurserna ska komma från AvanzaPriceSource – i kronor
         // och under appens fundId – även när fonden själv är i annan valuta. Påhittad fond.
         val avanzaFond = FundEntity(fundId = "LU0000NDR003", name = "Nordisk Dollarränta (USD)", currency = "USD", isin = "LU0000NDR003", instrumentType = InstrumentType.FUND.name)
-        fundDao.stored[avanzaFond.fundId] = avanzaFond
+        fundStore.stored[avanzaFond.fundId] = avanzaFond
         val client = CatalogAndHistorySource(catalogHtml = katalogHtml, historyByFundId = emptyMap())
         val avanzaSource = object : AvanzaSource {
             val chartCalls = mutableListOf<String>()
@@ -1020,7 +1012,7 @@ class HandelsbankenFundPriceRepositoryTest {
         // Helhämtningen och det korta färska fönstret – båda mot fondens orderbook-id hos Avanza.
         assertEquals(setOf("5003"), avanzaSource.chartCalls.toSet())
         assertTrue("inget fondlista-id gissas", client.historyCalls.isEmpty())
-        assertNull(fundDao.stored[avanzaFond.fundId]?.fondlistaFundId)
+        assertNull(fundStore.stored[avanzaFond.fundId]?.fondlistaFundId)
         val latest = repo.latestPrice(avanzaFond.fundId)
         assertEquals(371.5, latest?.nav ?: -1.0, 1e-9)
         assertEquals("SEK", latest?.currency)

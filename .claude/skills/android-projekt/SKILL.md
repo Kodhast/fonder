@@ -21,10 +21,10 @@ datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i
   `ui/components/` + `ui/diagram/` + `ui/theme/` · `worker/`.
 - MVVM med `StateFlow<UiState>` (TP-3) – byt inte till MVI. `@HiltViewModel` på alla
   ViewModels; state som `MutableStateFlow` + `asStateFlow()`/`stateIn`, ändrat med `update {}`.
-- Lagring: **Room** (`fonder.db`, `exportSchema = true`, schemat i `app/schemas/`, TP-4, skill
-  `room-migrations`) och **DataStore Preferences** (`PreferencesRepository`) för inställningar.
-  Repositories i `data/repository/`, Room-implementationer (`RoomTransactionRepository` m.fl.)
-  bundna i `di/RepositoryModule`; repository → Room/DAO enligt skill `android-data-layer`.
+- Lagring: användardatan i **Firestore** (ADR-002, sedan #341 steg C: `Firestore…Repository` genom `FonderStore`
+  i `data/firestore`, bundna i `di/RepositoryModule`, Firestore i `di/FirestoreModule`); cachen i **Room**
+  (`fonder.db`, `exportSchema = true`, schemat i `app/schemas/`, TP-4, skill `room-migrations`) och enhetens status i
+  **DataStore Preferences** (`PreferencesRepository`, som också läser och skriver valen i `settings/app`).
 - Nätverk: OkHttp + Jsoup (ingen Retrofit) i `data/network/` – Avanza, Handelsbankens
   fondlista, Riksbankens SWEA (TP-20, TP-21). Vad som får skickas: skill `data-privacy-security`.
 - Fel mappas en gång i datalagret: `DataError` (Room, källorna, importerna) med `DataError.of` och

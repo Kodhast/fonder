@@ -923,12 +923,12 @@ class SwitchWatchViewModelTest {
         val watchId = startWatch(targetLevel = 5, candidates = listOf(auto("SE_B", 0)))
         var failNext = true
         val flaky = object : SwitchWatchRepository by switchWatchRepo {
-            override suspend fun setNavAtStart(candidateId: Long, nav: Double, epochDay: Long) {
+            override suspend fun setNavAtStart(watchId: Long, isin: String, nav: Double, epochDay: Long) {
                 if (failNext) {
                     failNext = false
                     throw java.io.IOException("disken full")
                 }
-                switchWatchRepo.setNavAtStart(candidateId, nav, epochDay)
+                switchWatchRepo.setNavAtStart(watchId, isin, nav, epochDay)
             }
         }
         val vm = SwitchWatchViewModel(

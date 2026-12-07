@@ -75,6 +75,7 @@ import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.awaitRecoveryAfterRetry
 import se.kodhast.fonder.testing.price
 import se.kodhast.fonder.testing.testFundMetadata
+import se.kodhast.fonder.testing.testPreferences
 import se.kodhast.fonder.testing.testTargetLevelPreselection
 import se.kodhast.fonder.ui.navigation.TransactionFormKey
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
@@ -235,7 +236,7 @@ class FondDetaljViewModelTest {
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("fond_test.preferences_pb") }
         )
-        preferencesRepository = PreferencesRepository(dataStore)
+        preferencesRepository = testPreferences(dataStore)
     }
 
     @After fun tearDown() = Dispatchers.resetMain()

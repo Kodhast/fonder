@@ -1,47 +1,33 @@
 package se.kodhast.fonder.data.repository
 
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.testing.TestFonderData
 
 /**
- * Kopplingen mellan en bevakning utan känd transaktion och säljtransaktionen mot riktig Room
- * (BYT-1/SLD-5, issue #143): bara **samma** säljdag hittas, och kopplingen rör varken säljdagen
+ * Kopplingen mellan en bevakning utan känd transaktion och säljtransaktionen i Firestore (ADR-002,
+ * #341 steg C; ersätter `RoomSwitchWatchRepositoryTest`, mot db-bibliotekets fejk) (BYT-1/SLD-5, issue #143): bara **samma** säljdag hittas, och kopplingen rör varken säljdagen
  * eller kandidaternas ankrade nollpunkt — den kan inte återskapas (ANA-12). Utgången eller inte
  * avgör use caset ([se.kodhast.fonder.domain.usecase.RecordTransaction.startWatchForSale]).
  */
-@RunWith(AndroidJUnit4::class)
-class RoomSwitchWatchRepositoryTest {
+class FirestoreSwitchWatchRepositoryTest {
 
-    private lateinit var db: AppDatabase
-    private lateinit var repository: SwitchWatchRepository
+    private val data = TestFonderData()
+    private val repository: SwitchWatchRepository = FirestoreSwitchWatchRepository(data.store)
 
     private val today: LocalDate = LocalDate.of(2026, 10, 12)
     private val soldAt = today.minusDays(2).toEpochDay()
-
-    @Before
-    fun setUp() {
-        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
-        repository = RoomSwitchWatchRepository(db, db.switchWatchDao())
-    }
-
-    @After
-    fun tearDown() = db.close()
 
     private fun watch(soldAtEpochDay: Long = soldAt, sellTransactionId: Long? = null) = SwitchWatch(
         sellIsin = "SE_SALJ",
@@ -182,5 +168,39 @@ class RoomSwitchWatchRepositoryTest {
         assertEquals(false, repository.setIndexOnly(id, false))
         assertEquals(0, repository.addAutoCandidates(id, targetLevel = 5, indexOnly = true, candidates = listOf(SwitchWatchCandidate(isin = "SE_X", name = "X"))))
         assertEquals(5, repository.observe(id).first()!!.targetLevel)
+    }
+
+    // --- Kandidaterna har inget eget id i Firestore: de pekas ut med ISIN (steg C) ---
+
+    @Test
+    fun en_kandidat_tas_bort_och_far_sin_nollpunkt_med_sitt_isin() = runTest {
+        val id = repository.start(watch())
+
+        repository.setNavAtStart(id, "SE_B", nav = 77.0, epochDay = soldAt)
+        repository.removeCandidate(id, "SE_A")
+        // Ett ISIN som inte finns i bevakningen rör ingenting.
+        repository.removeCandidate(id, "SE_OKAND")
+        repository.setNavAtStart(id, "SE_OKAND", nav = 1.0, epochDay = soldAt)
+
+        val stored = repository.observe(id).first()!!
+        assertEquals(listOf("SE_B", "SE_EGEN"), stored.candidates.map { it.isin })
+        assertEquals(77.0, stored.candidates.first().navAtStart!!, 1e-9)
+        assertEquals(soldAt, stored.candidates.first().navAtStartEpochDay)
+        assertEquals(33.0, stored.candidates.last().navAtStart!!, 1e-9)
+    }
+
+    @Test
+    fun tva_samtidiga_stangningar_stanger_en_gang() = runTest {
+        // Utan Firestore-transaktioner (de kräver nät) skyddar appens lås läs–ändra–skriv: bara den ena får stänga.
+        val id = repository.start(watch())
+
+        val results = listOf(
+            async { repository.close(id, SwitchWatchCloseReason.KOPT, today, boughtIsin = "SE_A") },
+            async { repository.close(id, SwitchWatchCloseReason.AVBRUTEN, today) }
+        ).awaitAll()
+
+        assertEquals(1, results.count { it })
+        val closed = repository.observe(id).first()!!
+        assertEquals(if (results.first()) SwitchWatchCloseReason.KOPT else SwitchWatchCloseReason.AVBRUTEN, closed.closeReason)
     }
 }

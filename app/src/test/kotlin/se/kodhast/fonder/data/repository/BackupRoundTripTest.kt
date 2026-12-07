@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,30 +23,30 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
-import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.FundExposureEntity
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
-import se.kodhast.fonder.data.room.entities.SuggestionCandidateEntity
-import se.kodhast.fonder.data.room.entities.SuggestionDismissalEntity
-import se.kodhast.fonder.data.room.entities.SuggestionRecordEntity
-import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
-import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
-import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
 import se.kodhast.fonder.domain.model.ExposureKind
+import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCompany
 import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.PrimaryGoal
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.RiskProfileAnswers
+import se.kodhast.fonder.domain.model.SuggestionCandidate
+import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionKind
+import se.kodhast.fonder.domain.model.SuggestionRecord
+import se.kodhast.fonder.domain.model.SwitchWatch
+import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
@@ -55,20 +54,30 @@ import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.model.TradingPlatform
+import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.testing.SilentAndroidLog
+import se.kodhast.fonder.testing.TestFonderData
 
 /**
- * Rundturen som NFR-1 (regel 1) faktiskt kräver: **backup → tömning → restore** mot riktig Room
- * och riktig DataStore, inte mot fejkade lager. Tömningen däremellan är SET-1:s egen
+ * Rundturen som NFR-1 (regel 1) faktiskt kräver: **backup → tömning → restore** mot användardatan i
+ * Firestore (db-bibliotekets fejk, med samma codecs och dataformat som appen), Rooms cache och riktig DataStore
+ * (ADR-002, #341 steg C). Tömningen däremellan är SET-1:s egen
  * "töm databasen" — hade den inte legat mitt i hade testet inte bevisat annat än att en
  * oförändrad databas är oförändrad.
  */
-@RunWith(AndroidJUnit4::class)
+@RunWith(RobolectricTestRunner::class)
 class BackupRoundTripTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @get:Rule
+    val log = SilentAndroidLog()
+
+    private val data = TestFonderData()
+    private val store = data.store
     private lateinit var db: AppDatabase
     private lateinit var dataStore: DataStore<Preferences>
     private lateinit var preferences: PreferencesRepository
@@ -77,158 +86,105 @@ class BackupRoundTripTest {
 
     @Before
     fun setUp() {
-        db = Room.inMemoryDatabaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            AppDatabase::class.java
-        ).build()
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
         dataStore = PreferenceDataStoreFactory.create(
             scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
             produceFile = { tempFolder.newFile("backup_roundtrip.preferences_pb") }
         )
-        preferences = PreferencesRepository(dataStore)
-        backup = LocalBackupRepository(
-            db,
-            db.fundDao(),
-            db.transactionDao(),
-            db.suggestionRecordDao(),
-            db.switchWatchDao(),
-            db.suggestionDismissalDao(),
-            TradingPlatformSwitch(preferences, db.fundMetadataDao()),
-            preferences
-        )
-        transactions = RoomTransactionRepository(
-            db,
-            db.fundDao(),
-            db.transactionDao(),
-            db.fundPriceDao(),
-            db.suggestionRecordDao(),
-            db.switchWatchDao(),
-            db.suggestionDismissalDao(),
-            db.fundExposureDao()
-        )
+        preferences = data.preferences(dataStore)
+        backup = backupWith(db.fundMetadataDao())
+        transactions = FirestoreTransactionRepository(store, RoomMarketCache(db, db.fundPriceDao(), db.fundExposureDao()))
     }
+
+    private fun backupWith(metadata: FundMetadataDao) = FirestoreBackupRepository(store, TradingPlatformSwitch(preferences, metadata), preferences)
 
     @After
     fun tearDown() = db.close()
 
+    private suspend fun funds() = store.funds.all().map { it.value }.sortedBy { it.fundId }
+    private suspend fun txs() = store.transactions.all().map { it.value }.sortedBy { it.id }
+    private suspend fun records() = store.suggestionRecords.all().map { it.value }.sortedBy { it.id }
+    private suspend fun dismissals() = store.suggestionDismissals.all().map { it.value }.sortedByDescending { it.dismissedAtEpochDay }
+    private suspend fun watches() = store.switchWatches.all().map { it.value }.sortedBy { it.id }
+    private suspend fun hasOpenForTransaction(id: Long) = FirestoreSwitchWatchRepository(store).hasOpenForTransaction(id)
+
     private suspend fun seed() {
-        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"))
+        store.funds.upsert(Fund(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"))
         // Issue #304: en börshandlad fond med avgiften angiven av användaren (0,20 % lagras som 0.2).
-        db.fundDao().upsert(
-            FundEntity(
-                fundId = "LU0055631609",
-                name = "Fond B",
-                currency = "USD",
-                isin = null,
-                fondlistaFundId = null,
-                instrumentType = "ETF",
-                manualFeePercent = 0.2
-            )
+        store.funds.upsert(Fund(fundId = "LU0055631609", name = "Fond B", currency = "USD", instrumentType = InstrumentType.ETF, manualFeePercent = 0.2))
+        store.transactions.upsert(
+            Transaction(id = 11, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_000, shares = 12.5, pricePerShare = 178.25, fee = 25.0, dateEstimated = true)
         )
-        db.transactionDao().insert(
-            TransactionEntity(id = 11, fundId = "SHB0000442", type = "KOP", epochDay = 19_000, shares = 12.5, pricePerShare = 178.25, fee = 25.0, dateEstimated = true)
-        )
-        db.transactionDao().insert(
-            TransactionEntity(id = 12, fundId = "SHB0000442", type = "SALJ", epochDay = 19_500, shares = 4.0, pricePerShare = 201.5, fee = 0.0)
-        )
-        // followed i alla tre lägen — kolumnen är ett *val*, inte en mätning, och kan inte
-        // härledas i efterhand: tappas den kan facit (SET-5) aldrig skilja ett följt råd från
-        // ett bara givet.
-        db.suggestionRecordDao().insert(
-            SuggestionRecordEntity(
+        store.transactions.upsert(Transaction(id = 12, fundId = "SHB0000442", type = TransactionType.SALJ, epochDay = 19_500, shares = 4.0, pricePerShare = 201.5, fee = 0.0))
+        // followed i alla tre lägen — fältet är ett *val*, inte en mätning, och kan inte härledas i efterhand: tappas det
+        // kan facit (SET-5) aldrig skilja ett följt råd från ett bara givet.
+        store.suggestionRecords.upsert(
+            SuggestionRecord(
                 id = 1, suggestedAtEpochDay = 19_800, planIndex = 0, sellIsin = "SE0000582033", buyIsin = "SE0001466368",
                 sellNavAtSuggestion = 201.5, buyNavAtSuggestion = 95.25, switchValueKr = 4_200.0, followed = true,
                 batchEpochMillis = 1_754_200_000_000,
                 // Dagen båda NAV-utgångslägena gäller (issue #197) — kan inte räknas fram i efterhand.
-                navEpochDay = 19_798
-            )
-        )
-        // Köpkandidaterna förslaget gavs med (issue #239) — alternativen körningen valde bland går inte
-        // att få fram igen ur källan. Insatta i omvänd ordning, så rundturen prövar positionen.
-        db.suggestionRecordDao().insertCandidates(
-            listOf(
-                SuggestionCandidateEntity(
-                    recordId = 1, isin = "SE0000709124", name = "Alternativ två", position = 1, totalFee = null, risk = null,
-                    category = null, fundType = null, companyName = null, developmentOneYear = null
-                ),
-                SuggestionCandidateEntity(
-                    recordId = 1, isin = "SE0000709123", name = "Alternativ Global", position = 0, totalFee = 0.25, risk = 4,
-                    category = "Globalfond", fundType = "Aktiefond", companyName = "Fondbolaget AB", developmentOneYear = 0.083
+                navEpochDay = 19_798,
+                // Köpkandidaterna förslaget gavs med (issue #239) — alternativen körningen valde bland går inte att få
+                // fram igen ur källan. I omvänd ordning, så rundturen prövar positionen.
+                candidates = listOf(
+                    SuggestionCandidate(recordId = 1, isin = "SE0000709124", name = "Alternativ två", position = 1),
+                    SuggestionCandidate(
+                        recordId = 1, isin = "SE0000709123", name = "Alternativ Global", position = 0, totalFee = 0.25, risk = 4,
+                        category = "Globalfond", fundType = "Aktiefond", companyName = "Fondbolaget AB", developmentOneYear = 0.083
+                    )
                 )
             )
         )
-        db.suggestionRecordDao().insert(
-            SuggestionRecordEntity(
+        store.suggestionRecords.upsert(
+            SuggestionRecord(
                 id = 2, suggestedAtEpochDay = 19_800, planIndex = 1, sellIsin = "SE0000582033", buyIsin = "SE0004617590",
                 sellNavAtSuggestion = 201.5, buyNavAtSuggestion = 55.0, switchValueKr = null, followed = false,
                 batchEpochMillis = 1_754_200_000_000
             )
         )
-        db.suggestionRecordDao().insert(
-            SuggestionRecordEntity(
+        store.suggestionRecords.upsert(
+            SuggestionRecord(
                 id = 3, suggestedAtEpochDay = 19_400, planIndex = 0, sellIsin = "SE0000582033", buyIsin = "SE0005991445",
                 sellNavAtSuggestion = 190.0, buyNavAtSuggestion = 70.0, switchValueKr = 1_000.0, followed = null,
                 batchEpochMillis = 0,
-                // Ett avgiftsbyte (issue #91): sorten avgör vilken summering raden räknas i och
-                // om Hem visar den — tappas den i rundturen byter rådet betydelse.
-                kind = SuggestionKind.FEE.name
+                // Ett avgiftsbyte (issue #91): sorten avgör vilken summering raden räknas i och om Hem visar den — tappas
+                // den i rundturen byter rådet betydelse.
+                kind = SuggestionKind.FEE
             )
         )
-        // Ett öppet och ett avslutat byte (ANA-12, issue #114). Nollpunkten (navAtStart) kan
-        // inte återskapas i efterhand — kandidaten ligger inte i kurscachen (ANA-11) — och det
-        // avslutade bytet bär vad användaren faktiskt köpte. Det öppna är startat ur sälj 12
-        // (BYT-1); det avslutade saknar säljlänk (som en rad från före 0.67.0) men stängdes av köp 11.
-        val watchId = db.switchWatchDao().insertWatch(
-            SwitchWatchEntity(
+        // Ett öppet och ett avslutat byte (ANA-12, issue #114). Nollpunkten (navAtStart) kan inte återskapas i efterhand —
+        // kandidaten ligger inte i kurscachen (ANA-11) — och det avslutade bytet bär vad användaren faktiskt köpte. Det
+        // öppna är startat ur sälj 12 (BYT-1); det avslutade saknar säljlänk (som en rad från före 0.67.0) men stängdes av
+        // köp 11. Det öppna bär användarens val på skärmen (ANA-13, issue #150): en annan nivå än förslagets (4 → 2) och
+        // bara indexfonder — båda val, inte härledda, och därför en del av kontraktet.
+        store.switchWatches.upsert(
+            SwitchWatch(
                 id = 1, sellIsin = "SE0000582033", sellFundName = "Fond A", soldAtEpochDay = 19_900,
-                proceedsKr = 12_500.0, targetLevel = 4, sourceRecordId = 1,
-                closedAtEpochDay = null, boughtIsin = null, closeReason = null,
-                sellTransactionId = 12, buyTransactionId = null
-            )
-        )
-        db.switchWatchDao().insertCandidates(
-            listOf(
-                SwitchWatchCandidateEntity(
-                    watchId = watchId,
-                    isin = "SE0001466368",
-                    name = "Kandidat A",
-                    navAtStart = 95.25,
-                    navAtStartEpochDay = 19_900,
-                    source = SwitchWatchCandidateSource.AUTO.name,
-                    position = 0
-                ),
-                SwitchWatchCandidateEntity(
-                    watchId = watchId,
-                    isin = "SE0004617590",
-                    name = "Kandidat B",
-                    navAtStart = null,
-                    navAtStartEpochDay = null,
-                    source = SwitchWatchCandidateSource.MANUELL.name,
-                    position = 1
+                proceedsKr = 12_500.0, targetLevel = 2, sourceRecordId = 1, indexOnly = true,
+                sellTransactionId = 12,
+                candidates = listOf(
+                    SwitchWatchCandidate(isin = "SE0001466368", name = "Kandidat A", navAtStart = 95.25, navAtStartEpochDay = 19_900, source = SwitchWatchCandidateSource.AUTO, position = 0),
+                    SwitchWatchCandidate(isin = "SE0004617590", name = "Kandidat B", source = SwitchWatchCandidateSource.MANUELL, position = 1)
                 )
             )
         )
-        // Användarens val på skärmen (ANA-13, issue #150): en annan nivå än förslagets och bara
-        // indexfonder — båda val, inte härledda, och därför en del av kontraktet.
-        db.switchWatchDao().setTargetLevel(watchId, 2)
-        db.switchWatchDao().setIndexOnly(watchId, true)
-        db.switchWatchDao().insertWatch(
-            SwitchWatchEntity(
-                id = 2, sellIsin = "SE0005991445", sellFundName = "Fond C", soldAtEpochDay = 19_500,
-                proceedsKr = null, targetLevel = null, sourceRecordId = null,
-                closedAtEpochDay = 19_505, boughtIsin = "SE0001466368",
-                closeReason = SwitchWatchCloseReason.KOPT.name,
-                sellTransactionId = null, buyTransactionId = 11
+        store.switchWatches.upsert(
+            SwitchWatch(
+                id = 2,
+                sellIsin = "SE0005991445",
+                sellFundName = "Fond C",
+                soldAtEpochDay = 19_500,
+                closedAtEpochDay = 19_505,
+                boughtIsin = "SE0001466368",
+                closeReason = SwitchWatchCloseReason.KOPT,
+                buyTransactionId = 11
             )
         )
-        // Avstådda förslag (HEM-14) — ett val per fondpar och sort som inte går att räkna fram;
-        // tappas det dyker varje avstått förslag upp igen efter återställningen.
-        db.suggestionDismissalDao().upsert(
-            SuggestionDismissalEntity(sellIsin = "SE0000582033", buyIsin = "SE0004617590", kind = SuggestionKind.RISK_PLAN.name, dismissedAtEpochDay = 19_801)
-        )
-        db.suggestionDismissalDao().upsert(
-            SuggestionDismissalEntity(sellIsin = "SE0000582033", buyIsin = "SE0005991445", kind = SuggestionKind.FEE.name, dismissedAtEpochDay = 19_401)
-        )
+        // Avstådda förslag (HEM-14) — ett val per fondpar och sort som inte går att räkna fram; tappas det dyker varje
+        // avstått förslag upp igen efter återställningen.
+        store.suggestionDismissals.upsert(SuggestionDismissal(sellIsin = "SE0000582033", buyIsin = "SE0004617590", kind = SuggestionKind.RISK_PLAN, dismissedAtEpochDay = 19_801))
+        store.suggestionDismissals.upsert(SuggestionDismissal(sellIsin = "SE0000582033", buyIsin = "SE0005991445", kind = SuggestionKind.FEE, dismissedAtEpochDay = 19_401))
         preferences.setRiskProfile(
             RiskProfile(
                 targetAllocation = mapOf(3 to 0.25, 4 to 0.5, 5 to 0.25),
@@ -261,11 +217,7 @@ class BackupRoundTripTest {
         val json = backup.export().getOrThrow()
 
         transactions.clearAll()
-        assertTrue(db.fundDao().getAll().isEmpty())
-        assertTrue(db.transactionDao().getAll().isEmpty())
-        assertTrue(db.suggestionRecordDao().getAll().isEmpty())
-        assertTrue(db.switchWatchDao().getAll().isEmpty())
-        assertTrue(db.suggestionDismissalDao().getAll().isEmpty())
+        store.userLists.forEach { assertTrue(it.all().isEmpty()) }
         // SET-1 rör inte inställningarna — slå av notiserna för hand, så det är återställningen
         // som bevisas sätta tillbaka valet och inte bara ett värde som aldrig ändrades.
         preferences.setNotificationsEnabled(false)
@@ -279,32 +231,32 @@ class BackupRoundTripTest {
             summary
         )
 
-        val funds = db.fundDao().getAll().sortedBy { it.fundId }
+        val funds = funds()
         assertEquals(listOf("LU0055631609", "SHB0000442"), funds.map { it.fundId })
         assertEquals("SE0000582033", funds[1].isin)
         assertEquals("SHB0000442", funds[1].fondlistaFundId)
         assertNull(funds[0].isin)
         assertEquals("USD", funds[0].currency)
         // Instrumenttypen och den angivna avgiften (issue #304) — i båda lägena.
-        assertEquals(listOf(InstrumentType.ETF, InstrumentType.FUND), funds.map { it.toDomain().instrumentType })
+        assertEquals(listOf(InstrumentType.ETF, InstrumentType.FUND), funds.map { it.instrumentType })
         assertEquals(listOf(0.2, null), funds.map { it.manualFeePercent })
 
-        val txs = db.transactionDao().getAll().sortedBy { it.id }
+        val txs = txs()
         assertEquals(listOf(11L, 12L), txs.map { it.id })
-        assertEquals(listOf("KOP", "SALJ"), txs.map { it.type })
+        assertEquals(listOf(TransactionType.KOP, TransactionType.SALJ), txs.map { it.type })
         assertEquals(25.0, txs[0].fee, 1e-9)
         assertEquals(12.5, txs[0].shares, 1e-9)
         // IMP-2, #222: att köpdatumet uppskattades går inte att räkna fram igen efter en återställning.
         assertEquals(listOf(true, false), txs.map { it.dateEstimated })
         assertEquals(178.25, txs[0].pricePerShare, 1e-9)
 
-        val records = db.suggestionRecordDao().getAll().sortedBy { it.id }
+        val records = records()
         assertEquals(listOf(true, false, null), records.map { it.followed })
         assertEquals(listOf(4_200.0, null, 1_000.0), records.map { it.switchValueKr })
         assertEquals(listOf(1_754_200_000_000L, 1_754_200_000_000L, 0L), records.map { it.batchEpochMillis })
         assertEquals(
             listOf(SuggestionKind.RISK_PLAN, SuggestionKind.RISK_PLAN, SuggestionKind.FEE),
-            records.map { it.toDomain().kind }
+            records.map { it.kind }
         )
         assertEquals(listOf(0, 1, 0), records.map { it.planIndex })
         assertEquals(listOf(19_798L, null, null), records.map { it.navEpochDay })
@@ -312,7 +264,7 @@ class BackupRoundTripTest {
         assertEquals(95.25, records[0].buyNavAtSuggestion, 1e-9)
 
         // Kandidaterna (issue #239) med varje fält, i rangordning, knutna till sitt förslag.
-        val withCandidates = db.suggestionRecordDao().getAllWithCandidates().map { it.toDomain() }
+        val withCandidates = repositoryRecords().observeHistory().first()
         val restoredCandidates = withCandidates.single { it.id == 1L }.candidates
         assertEquals(listOf("SE0000709123", "SE0000709124"), restoredCandidates.map { it.isin })
         assertEquals(listOf("Alternativ Global", "Alternativ två"), restoredCandidates.map { it.name })
@@ -326,13 +278,13 @@ class BackupRoundTripTest {
         assertEquals(listOf(0.083, null), restoredCandidates.map { it.developmentOneYear })
         assertTrue(withCandidates.filter { it.id != 1L }.all { it.candidates.isEmpty() })
 
-        val dismissals = db.suggestionDismissalDao().getAll().map { it.toDomain() }
+        val dismissals = dismissals()
         assertEquals(listOf("SE0004617590", "SE0005991445"), dismissals.map { it.buyIsin })
         assertEquals(listOf(SuggestionKind.RISK_PLAN, SuggestionKind.FEE), dismissals.map { it.kind })
         assertEquals(listOf(19_801L, 19_401L), dismissals.map { it.dismissedAtEpochDay })
         assertTrue(dismissals.all { it.sellIsin == "SE0000582033" })
 
-        val watches = db.switchWatchDao().getAll().map { it.toDomain() }.sortedBy { it.id }
+        val watches = watches()
         assertEquals(listOf("SE0000582033", "SE0005991445"), watches.map { it.sellIsin })
         val open = watches.first()
         assertEquals("Fond A", open.sellFundName)
@@ -369,9 +321,9 @@ class BackupRoundTripTest {
         assertNull(open.buyTransactionId)
         assertNull(closed.sellTransactionId)
         assertEquals(11L, closed.buyTransactionId)
-        assertEquals("SALJ", txs.first { it.id == open.sellTransactionId }.type)
-        assertEquals("KOP", txs.first { it.id == closed.buyTransactionId }.type)
-        assertTrue(db.switchWatchDao().hasOpenForTransaction(12))
+        assertEquals(TransactionType.SALJ, txs.first { it.id == open.sellTransactionId }.type)
+        assertEquals(TransactionType.KOP, txs.first { it.id == closed.buyTransactionId }.type)
+        assertTrue(hasOpenForTransaction(12))
 
         val profile = preferences.riskProfile.first()
         assertEquals(mapOf(3 to 0.25, 4 to 0.5, 5 to 0.25), profile?.targetAllocation)
@@ -421,10 +373,10 @@ class BackupRoundTripTest {
         val summary = backup.restore(utanLankar).getOrThrow()
 
         assertEquals(2, summary.switchWatches)
-        val watches = db.switchWatchDao().getAll().map { it.toDomain() }
+        val watches = watches()
         assertTrue(watches.all { it.sellTransactionId == null && it.buyTransactionId == null })
-        assertEquals(listOf(12_500.0, null), watches.sortedBy { it.id }.map { it.proceedsKr })
-        assertFalse(db.switchWatchDao().hasOpenForTransaction(12))
+        assertEquals(listOf(12_500.0, null), watches.map { it.proceedsKr })
+        assertFalse(hasOpenForTransaction(12))
     }
 
     @Test
@@ -438,7 +390,7 @@ class BackupRoundTripTest {
 
         backup.restore(utanFilter).getOrThrow()
 
-        val watches = db.switchWatchDao().getAll().map { it.toDomain() }.sortedBy { it.id }
+        val watches = watches()
         assertTrue(watches.none { it.indexOnly })
         assertEquals(listOf(2, null), watches.map { it.targetLevel })
     }
@@ -544,16 +496,7 @@ class BackupRoundTripTest {
         val failingDao = object : FundMetadataDao by db.fundMetadataDao() {
             override suspend fun clearComparisons() = throw IllegalStateException("syntetiskt fel")
         }
-        val withFailingCache = LocalBackupRepository(
-            db,
-            db.fundDao(),
-            db.transactionDao(),
-            db.suggestionRecordDao(),
-            db.switchWatchDao(),
-            db.suggestionDismissalDao(),
-            TradingPlatformSwitch(preferences, failingDao),
-            preferences
-        )
+        val withFailingCache = backupWith(failingDao)
         preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
         preferences.setSwitchPlanEmptiedAt(1_000L)
 
@@ -591,8 +534,8 @@ class BackupRoundTripTest {
 
     @Test
     fun en_antecknad_aterstallning_ger_ingen_paminnelse_men_en_ny_transaktion_gor_det() = runTest {
-        // HEM-12 mot riktig Room och DataStore: fingeravtrycket tas ur databasen efter
-        // återställningen, och en skrivning i en av kontraktets tabeller räknas om.
+        // HEM-12: fingeravtrycket tas ur användardatan efter återställningen, och en skrivning i en av kontraktets
+        // samlingar räknas om.
         seed()
         val json = backup.export().getOrThrow()
         transactions.clearAll()
@@ -602,9 +545,7 @@ class BackupRoundTripTest {
 
         assertNull(status.reminder.first())
 
-        db.transactionDao().insert(
-            TransactionEntity(id = 99, fundId = "SHB0000442", type = "KOP", epochDay = 19_600, shares = 1.0, pricePerShare = 190.0, fee = 0.0)
-        )
+        store.transactions.upsert(Transaction(id = 99, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_600, shares = 1.0, pricePerShare = 190.0, fee = 0.0))
 
         assertEquals(1, status.reminder.first()?.newTransactions)
     }
@@ -630,7 +571,7 @@ class BackupRoundTripTest {
         // Den andra raden följer med oförändrad.
         assertEquals(178.25, transactions.getTransaction(11)!!.pricePerShare, 1e-9)
         // Bytet säljet startade har kvar kopplingen och den nya likviden (belopp − avgift).
-        val watch = db.switchWatchDao().getAll().map { it.toDomain() }.single { it.sellTransactionId == 12L }
+        val watch = watches().single { it.sellTransactionId == 12L }
         assertEquals(3.5 * 199.75 - 19.0, watch.proceedsKr!!, 1e-9)
     }
 
@@ -643,10 +584,10 @@ class BackupRoundTripTest {
         // varje transaktion. Det här är en återställning, inte en import (IMP-1/IMP-6).
         backup.restore(json).getOrThrow()
 
-        assertEquals(2, db.fundDao().getAll().size)
-        assertEquals(2, db.transactionDao().getAll().size)
-        assertEquals(3, db.suggestionRecordDao().getAll().size)
-        assertEquals(2, db.suggestionDismissalDao().getAll().size)
+        assertEquals(2, funds().size)
+        assertEquals(2, txs().size)
+        assertEquals(3, records().size)
+        assertEquals(2, dismissals().size)
     }
 
     @Test
@@ -656,9 +597,9 @@ class BackupRoundTripTest {
         val error = backup.restore("inte en sakerhetskopia").exceptionOrNull()
 
         assertEquals(BackupFormatException.Reason.UNREADABLE, (error as BackupFormatException).reason)
-        assertEquals(2, db.fundDao().getAll().size)
-        assertEquals(2, db.transactionDao().getAll().size)
-        assertEquals(3, db.suggestionRecordDao().getAll().size)
+        assertEquals(2, funds().size)
+        assertEquals(2, txs().size)
+        assertEquals(3, records().size)
         assertEquals(AccountType.ISK_KF, preferences.accountType.first())
     }
 
@@ -712,6 +653,8 @@ class BackupRoundTripTest {
         assertEquals(20_789L, kept.fetch.fetchedAtEpochDay)
         assertEquals(0.0652, kept.rows.single().weight, 1e-12)
     }
+
+    private fun repositoryRecords() = FirestoreSuggestionRecordRepository(store)
 
     private companion object {
         val TARGET = TargetPortfolio(

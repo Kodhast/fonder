@@ -25,6 +25,7 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
 import se.kodhast.fonder.domain.model.TradingPlatform
+import se.kodhast.fonder.testing.testPreferences
 
 /** Bankbytet och sparandet av en jämförelse under samma lås (SET-13, issue #308). */
 class TradingPlatformSwitchTest {
@@ -46,7 +47,7 @@ class TradingPlatformSwitchTest {
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("trading_platform_switch.preferences_pb") }
         )
-        preferences = PreferencesRepository(dataStore)
+        preferences = testPreferences(dataStore)
         switch = TradingPlatformSwitch(preferences, dao)
         dao.stored["SE_HELD"] = comparedRow()
     }

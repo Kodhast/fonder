@@ -29,7 +29,7 @@ allvarligaste formen av regel 1-brott. Se även skill `data-safety-backup` (rund
   indexfonder", ANA-13, #150) — defaulten står också i entiteten (`@ColumnInfo(defaultValue = "0")`),
   så Rooms validering prövar den.
 - Migreringstester: `Migration12Test … Migration2324Test` (ett per steg) i
-  `androidTest/…/data/room/`, plus DAO-tester och `BackupRoundTripTest`. De körs bara i
+  `androidTest/…/data/room/`, plus DAO-tester. De körs bara i
   jobbet `instrumented-tests` i `android.yml`, alltså bara i PR som rör `app/src/main`,
   `app/src/androidTest` eller byggfilerna (skill `ci-budget`).
 - `room.schemaLocation = $projectDir/schemas` är satt och `androidTest` mountar katalogen

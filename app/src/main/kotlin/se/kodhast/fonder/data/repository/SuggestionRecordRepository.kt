@@ -1,17 +1,14 @@
 package se.kodhast.fonder.data.repository
 
-import androidx.room.withTransaction
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import se.kodhast.fonder.data.room.AppDatabase
-import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
-import se.kodhast.fonder.data.room.entities.SuggestionCandidateEntity
-import se.kodhast.fonder.data.room.entities.SuggestionRecordEntity
-import se.kodhast.fonder.data.room.entities.SuggestionRecordWithCandidates
+import se.kodhast.db.schema.SafeIds
+import se.kodhast.fonder.data.firestore.FonderStore
+import se.kodhast.fonder.data.firestore.LongIds
 import se.kodhast.fonder.domain.model.SuggestionCandidate
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.model.SuggestionRecord
@@ -30,8 +27,7 @@ interface SuggestionRecordRepository {
 
     /**
      * Förslag av sorten [kind] inspelade [sinceEpochDay] eller senare, nyast först — Beslutets läsväg
-     * för avgiftsbytena (ANA-9, NAV-9). Room filtrerar i SQL, så flikmärket inte materialiserar hela
-     * historiken vid varje ändring; defaulten här är samma urval ur [observeHistory], för fakes.
+     * för avgiftsbytena (ANA-9, NAV-9). Defaulten här är urvalet ur [observeHistory], för fakes.
      */
     fun observeRecent(kind: SuggestionKind, sinceEpochDay: Long): Flow<List<SuggestionRecord>> = observeHistory().map { all -> all.filter { it.kind == kind && it.suggestedAtEpochDay >= sinceEpochDay } }
 
@@ -58,7 +54,7 @@ interface SuggestionRecordRepository {
     )
 
     /**
-     * Skriver en omräknad plan (HEM-8, issue #143) i **en** transaktion: rader för par som redan
+     * Skriver en omräknad plan (HEM-8, issue #143) i **en** skrivning: rader för par som redan
      * spelats in i dag flyttas till den nya körningen ([moves] — samma rad, samma kvittering, så
      * facit räknar rådet en gång), nya par spelas in ([records]). Atomärt, så en avbruten
      * skrivning aldrig lämnar en körning utan sitt steg 0. Kandidaterna ([SuggestionRecord.candidates],
@@ -72,8 +68,7 @@ interface SuggestionRecordRepository {
 
     /**
      * Den senaste planraden ([SuggestionKind.RISK_PLAN]) per fondpar i [pairs] (sälj-ISIN, köp-ISIN)
-     * — de avstådda förslagens rader (HEM-14). Room frågar riktat i SQL så märkesflödet (NAV-9)
-     * aldrig materialiserar historiken; defaulten här är samma urval ur [observeHistory], för fakes.
+     * — de avstådda förslagens rader (HEM-14). Defaulten här är samma urval ur [observeHistory], för fakes.
      */
     fun observeLatestPlanRecordsFor(pairs: Set<Pair<String, String>>): Flow<List<SuggestionRecord>> = if (pairs.isEmpty()) {
         flowOf(emptyList())
@@ -101,7 +96,7 @@ interface SuggestionRecordRepository {
         /** Två år räcker med marginal för att utvärdera ett förslag mot att ha behållit innehavet. */
         const val RETENTION_DAYS = 730L
 
-        /** Den senaste planraden per fondpar, i planordning — samma urval som DAO:ns `observeLatestPlanRecordsFor`. */
+        /** Den senaste planraden per fondpar, i planordning — också Firestore-repositoryts urval. */
         fun latestPlanRecordPerPair(records: List<SuggestionRecord>): List<SuggestionRecord> = records
             .filter { it.kind == SuggestionKind.RISK_PLAN }
             .sortedWith(
@@ -114,54 +109,109 @@ interface SuggestionRecordRepository {
     }
 }
 
+/**
+ * Bytesplanens facit-inspelning i Firestore (ADR-002, #341 steg C) – samlingen `suggestionRecords`, kandidaterna
+ * inbäddade i sitt förslag. Urvalen som Room gjorde i SQL görs på den delade listan ([FonderStore]); en omräknad plan
+ * skrivs i en batch under [FonderStore.locked].
+ */
 @Singleton
-class RoomSuggestionRecordRepository @Inject constructor(
-    private val database: AppDatabase,
-    private val dao: SuggestionRecordDao
+class FirestoreSuggestionRecordRepository @Inject constructor(
+    private val store: FonderStore
 ) : SuggestionRecordRepository {
 
-    override fun observeLatestBatch(): Flow<List<SuggestionRecord>> = dao.observeLatestBatch().map { list -> list.map(SuggestionRecordWithCandidates::toDomain) }
+    private val records get() = store.suggestionRecords
 
-    override fun observeHistory(): Flow<List<SuggestionRecord>> = dao.observeHistory().map { list -> list.map(SuggestionRecordWithCandidates::toDomain) }
+    private val all: Flow<List<SuggestionRecord>> = records.values.map { list -> list.map(SuggestionRecord::withSortedCandidates) }
 
-    override fun observeRecent(kind: SuggestionKind, sinceEpochDay: Long): Flow<List<SuggestionRecord>> = dao.observeRecent(kind.name, sinceEpochDay).map { list -> list.map(SuggestionRecordWithCandidates::toDomain) }
+    override fun observeLatestBatch(): Flow<List<SuggestionRecord>> = all.map(::latestBatch)
 
-    override suspend fun hasRecordedToday(sellIsin: String, buyIsin: String, epochDay: Long, kind: SuggestionKind): Boolean = dao.existsForDay(sellIsin, buyIsin, epochDay, kind.name)
-
-    override suspend fun record(record: SuggestionRecord) {
-        database.withTransaction { insertWithCandidates(record) }
+    override fun observeHistory(): Flow<List<SuggestionRecord>> = all.map { list ->
+        list.sortedWith(compareByDescending<SuggestionRecord> { it.suggestedAtEpochDay }.thenByDescending { it.batchEpochMillis }.thenBy { it.planIndex }.thenBy { it.id })
     }
 
-    override suspend fun commitBatch(moves: List<SuggestionRecordRepository.BatchMove>, records: List<SuggestionRecord>) {
-        database.withTransaction {
-            moves.forEach { move ->
-                // En rad som hunnit försvinna (gallring, återställning) flyttas inte — och får då inga
-                // kandidater heller: en kandidat utan förslag fäller främmande nyckeln och hela körningen.
-                val moved = dao.moveToBatch(move.id, move.batchEpochMillis, move.planIndex, move.switchValueKr)
-                if (moved > 0) dao.replaceCandidates(move.id, move.candidates.map { SuggestionCandidateEntity.fromDomain(it, move.id) })
-            }
-            records.forEach { insertWithCandidates(it) }
+    override fun observeRecent(kind: SuggestionKind, sinceEpochDay: Long): Flow<List<SuggestionRecord>> = all.map { list ->
+        list.filter { it.kind == kind && it.suggestedAtEpochDay >= sinceEpochDay }
+            .sortedWith(compareByDescending<SuggestionRecord> { it.suggestedAtEpochDay }.thenByDescending { it.batchEpochMillis }.thenByDescending { it.id })
+    }
+
+    override suspend fun hasRecordedToday(sellIsin: String, buyIsin: String, epochDay: Long, kind: SuggestionKind): Boolean = records.all().any { (_, record) ->
+        record.sellIsin == sellIsin && record.buyIsin == buyIsin && record.suggestedAtEpochDay == epochDay && record.kind == kind
+    }
+
+    override suspend fun record(record: SuggestionRecord) {
+        store.locked {
+            val taken = records.all().mapTo(mutableSetOf()) { it.id }
+            records.upsert(record.withId(idFor(record, taken)))
         }
     }
 
-    private suspend fun insertWithCandidates(record: SuggestionRecord) {
-        dao.insertWithCandidates(SuggestionRecordEntity.fromDomain(record), record.candidates.map { SuggestionCandidateEntity.fromDomain(it, record.id) })
+    override suspend fun commitBatch(moves: List<SuggestionRecordRepository.BatchMove>, records: List<SuggestionRecord>) {
+        store.locked {
+            val stored = this.records.all().associate { it.id to it.value }
+            val taken = stored.keys.toMutableSet()
+            // En rad som hunnit försvinna (gallring, återställning) flyttas inte – och återuppstår inte.
+            val moved = moves.mapNotNull { move ->
+                stored[LongIds.text(move.id)]?.copy(
+                    batchEpochMillis = move.batchEpochMillis,
+                    planIndex = move.planIndex,
+                    switchValueKr = move.switchValueKr,
+                    candidates = move.candidates
+                )?.withId(move.id)
+            }
+            val added = records.map { it.withId(idFor(it, taken)) }
+            // Atomärt (en batch upp till 500 dokument): en avbruten skrivning lämnar aldrig en körning utan sitt steg 0.
+            this.records.batch(upserts = moved + added)
+        }
     }
 
-    override fun observeByIds(ids: Set<Long>): Flow<List<SuggestionRecord>> = if (ids.isEmpty()) flowOf(emptyList()) else dao.observeByIds(ids.toList()).map { list -> list.map(SuggestionRecordWithCandidates::toDomain) }
+    override fun observeByIds(ids: Set<Long>): Flow<List<SuggestionRecord>> = if (ids.isEmpty()) flowOf(emptyList()) else all.map { list -> list.filter { it.id in ids } }
 
     override fun observeLatestPlanRecordsFor(pairs: Set<Pair<String, String>>): Flow<List<SuggestionRecord>> = if (pairs.isEmpty()) {
         flowOf(emptyList())
     } else {
-        dao.observeLatestPlanRecordsFor(pairs.map { it.first }.distinct(), pairs.map { it.second }.distinct())
-            .map { list -> list.map(SuggestionRecordWithCandidates::toDomain).filter { (it.sellIsin to it.buyIsin) in pairs } }
+        all.map { list -> SuggestionRecordRepository.latestPlanRecordPerPair(list).filter { (it.sellIsin to it.buyIsin) in pairs } }
     }
 
     override suspend fun setFollowed(id: Long, followed: Boolean) {
-        dao.setFollowed(id, followed)
+        if (!SafeIds.isSafe(id)) return
+        store.locked {
+            val stored = records.get(LongIds.text(id)) ?: return@locked
+            records.update(stored, stored.copy(followed = followed))
+        }
     }
 
     override suspend fun prune(today: LocalDate) {
-        dao.deleteOlderThan(today.toEpochDay() - SuggestionRecordRepository.RETENTION_DAYS)
+        val cutoff = today.toEpochDay() - SuggestionRecordRepository.RETENTION_DAYS
+        store.locked {
+            records.batch(deletes = records.all().filter { it.value.suggestedAtEpochDay < cutoff }.map { it.id })
+        }
     }
+
+    /**
+     * Id:t för en ny rad: radens eget om det är säkert och ledigt, annars ett nytt. En ny rad skriver aldrig över en
+     * befintlig (Room avvisade id-krocken); [taken] fylls på, så att två rader i samma skrivning inte får samma.
+     */
+    private fun idFor(record: SuggestionRecord, taken: MutableSet<String>): Long {
+        val id = record.id.takeIf { SafeIds.isSafe(it) && LongIds.text(it) !in taken } ?: SafeIds.newLongId(taken = { LongIds.text(it) in taken })
+        taken += LongIds.text(id)
+        return id
+    }
+}
+
+/** Förslaget med [id], kandidaterna knutna till det (deras egna Room-radid lagras inte, `SuggestionRecordCodec`). */
+private fun SuggestionRecord.withId(id: Long): SuggestionRecord = copy(id = id, candidates = candidates.map { it.copy(id = 0, recordId = id) })
+
+/** Kandidaterna i visningsordning ([SuggestionCandidate.position]), som Room-relationen gav dem. */
+private fun SuggestionRecord.withSortedCandidates(): SuggestionRecord = copy(candidates = candidates.sortedBy { it.position })
+
+/**
+ * Den senast inspelade **körningen** av riskplanen – senaste dygnet, och inom det den senaste körningen – i planordning.
+ * `kind = RISK_PLAN` gäller alla tre urvalen (issue #91): annars väljs dygn och körning ur avgiftsskanningens rader, och
+ * Hem visar ett avgiftsbyte som "1. Sälj X → Köp Y" i en plan det aldrig ingick i.
+ */
+internal fun latestBatch(records: List<SuggestionRecord>): List<SuggestionRecord> {
+    val plan = records.filter { it.kind == SuggestionKind.RISK_PLAN }
+    val day = plan.maxOfOrNull { it.suggestedAtEpochDay } ?: return emptyList()
+    val batch = plan.filter { it.suggestedAtEpochDay == day }.maxOf { it.batchEpochMillis }
+    return plan.filter { it.suggestedAtEpochDay == day && it.batchEpochMillis == batch }.sortedWith(compareBy({ it.planIndex }, { it.id }))
 }
