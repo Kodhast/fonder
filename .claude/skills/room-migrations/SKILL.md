@@ -1,6 +1,6 @@
 ---
 name: room-migrations
-description: 'Fonders Room-schemamigreringar — varje databasändring måste migreras utan dataförlust (kärnan i datasäkerhetsregeln). Ladda denna ALLTID när du ändrar en @Entity, lägger till eller ändrar en kolumn eller tabell, höjer databasversionen eller rör Room-schemat. Trigger-ord: Room, migration, migrering, @Entity, schema, AppDatabase, databasversion, SupportSQLiteDatabase, execSQL, exportSchema, fallbackToDestructiveMigration, MigrationXYTest, kolumn, tabell, DAO.'
+description: "Fonders Room-schemamigreringar — varje databasändring måste migreras utan dataförlust (kärnan i datasäkerhetsregeln). Ladda denna ALLTID när ett nytt fält ska sparas, när du ändrar en @Entity, lägger till eller ändrar en kolumn eller tabell, höjer databasversionen eller rör Room-schemat. Trigger-ord: nytt fält, spara, transaktion, fond, Room, migration, migrering, @Entity, schema, AppDatabase, databasversion, execSQL, exportSchema, fallbackToDestructiveMigration, MigrationXYTest, kolumn, tabell, DAO."
 ---
 
 # Room-migreringar

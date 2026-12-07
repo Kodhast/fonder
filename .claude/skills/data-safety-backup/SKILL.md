@@ -1,6 +1,6 @@
 ---
 name: data-safety-backup
-description: 'Regel 1 i Fonder — backup och restore får aldrig tappa användardata. Ladda alltid när persisterad data läggs till, ändras eller tas bort: Room-entitet eller -kolumn, DataStore-värde, sparad domänmodell, backup/restore/export/import. Trigger-ord: backup, restore, återställ, säkerhetskopia, BackupPayload, BackupSerializer, BackupRoundTripTest, fältvakt, formatVersion, DataStore, rundtur, Drive, appDataFolder, DriveBackupRepository, LocalBackupRepository, BackupFingerprint, PreferencesRepository, SAF, molnbackup, gallring, dataförlust.'
+description: "Regel 1 i Fonder — backup och restore får aldrig tappa användardata. Ladda alltid när persisterad data planeras, läggs till, ändras eller tas bort: nytt fält på en fond, transaktion eller inställning, Room-entitet eller -kolumn, DataStore-värde, backup/restore/import. Trigger-ord: nytt fält, spara, transaktion, fond, innehav, inställning, backup, restore, säkerhetskopia, BackupPayload, BackupRoundTripTest, fältvakt, formatVersion, DataStore, Drive, BackupFingerprint, molnbackup, dataförlust."
 ---
 
 # Datasäkerhet: backup & restore
