@@ -3,14 +3,17 @@ package se.kodhast.fonder.data.firestore
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -47,7 +50,10 @@ class UserSessionTest {
     private val versions = MutableStateFlow<Map<String, Int>>(emptyMap())
     private var denied = false
     private val versionSource = object : UserVersionSource {
-        override fun schemaVersion(uid: String): Flow<Int?> = if (denied) flow { throw DataError.PermissionDenied } else versions.map { it[uid] }
+        override fun schemaVersion(uid: String): Flow<Int?> = flow {
+            if (denied) throw DataError.PermissionDenied
+            emitAll(versions.map { it[uid] })
+        }
         override fun stamp(uid: String, version: Int) = Unit
     }
 
@@ -64,6 +70,10 @@ class UserSessionTest {
             return Result.success(initial)
         }
     }
+
+    /** Sessionens försök igen (varje minut) får inte leva kvar efter testet. */
+    @After
+    fun tearDown() = scope.cancel()
 
     private fun session(startId: String? = "uid-a") = UserSession(auth(startId), versionSource, directory, scope)
 
@@ -117,5 +127,12 @@ class UserSessionTest {
 
         assertEquals("uid-a", session.unreadable.value)
         assertEquals(emptyList<Pair<String, Doc>>(), created)
+
+        // Ett nej direkt efter inloggningen (t.ex. innan den nått Firestore) spärrar inte resten av sessionen.
+        denied = false
+        advanceTimeBy(61_000)
+        runCurrent()
+        assertNull(session.unreadable.value)
+        assertEquals(true, session.schemaVersion.value?.exists)
     }
 }

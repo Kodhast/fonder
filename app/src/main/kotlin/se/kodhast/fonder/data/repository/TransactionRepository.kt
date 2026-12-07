@@ -108,7 +108,7 @@ interface TransactionRepository {
 @Singleton
 class FirestoreTransactionRepository @Inject constructor(
     private val store: FonderStore,
-    private val marketCache: MarketCache
+    private val deviceStorage: DeviceStorage
 ) : TransactionRepository {
 
     override fun observeFunds(): Flow<List<Fund>> = store.funds.values.map { list -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) }
@@ -144,8 +144,10 @@ class FirestoreTransactionRepository @Inject constructor(
     }
 
     override suspend fun addTransaction(tx: Transaction): Long = store.locked {
-        // Som Room-insättningen: id 0 = nytt id; ett givet id behålls (importen och återställningen bevarar sina).
-        val id = if (tx.id == 0L) store.transactions.newLongId() else tx.id
+        // Ett givet id behålls bara om det är giltigt och ledigt: en ny transaktion skriver aldrig över en befintlig (Room
+        // avvisade id-krocken). Annars, och för id 0, ett nytt id.
+        val free = SafeIds.isSafe(tx.id) && store.transactions.get(LongIds.text(tx.id)) == null
+        val id = if (free) tx.id else store.transactions.newLongId()
         store.transactions.upsert(tx.copy(id = id))
         id
     }
@@ -174,12 +176,8 @@ class FirestoreTransactionRepository @Inject constructor(
     override suspend fun deleteTransaction(id: Long) {
         if (!SafeIds.isSafe(id)) return
         store.locked {
-            // Länkarna nollas först, som i Room: en bevakning ska aldrig peka på en transaktion som inte finns.
-            store.switchWatches.all().map { it.value }
-                .filter { it.sellTransactionId == id || it.buyTransactionId == id }
-                .forEach { watch ->
-                    store.switchWatches.update(watch, watch.withoutTransactionLinks(id))
-                }
+            // Länkarna nollas först, som i Room.
+            clearWatchLinks(store, id)
             store.transactions.delete(LongIds.text(id))
         }
     }
@@ -190,7 +188,7 @@ class FirestoreTransactionRepository @Inject constructor(
             store.userLists.forEach { it.clear() }
         }
         // Cachen i Room: kurserna och innehavsdatan hämtades för de fonder som just tömts (issue #307).
-        marketCache.clear()
+        deviceStorage.clear()
     }
 
     private companion object {

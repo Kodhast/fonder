@@ -10,6 +10,7 @@ import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.LegacyUserSettings
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.firestore.AppSettings
+import se.kodhast.fonder.data.firestore.FonderRules
 import se.kodhast.fonder.data.firestore.FonderStore
 import se.kodhast.fonder.data.firestore.SharedCollection
 import se.kodhast.fonder.data.firestore.UserData
@@ -108,15 +109,18 @@ class FirestoreBackupRepository @Inject constructor(
      */
     override suspend fun restore(json: String): Result<RestoreSummary> {
         val payload = BackupSerializer.decode(json).getOrElse { return Result.failure(it) }
-        val data = payload.toUserData()
+        val data = payload.toUserData().let { it.copy(switchWatches = withSafeIds(it.switchWatches)) }
+        // Allt prövas innan något skrivs: ett id eller fält som rules inte släpper in hade annars fällt återställningen
+        // mitt i, med några samlingar ersatta och andra inte (Room rullade tillbaka hela).
+        if (!writable(data)) return Result.failure(BackupFormatException(BackupFormatException.Reason.UNREADABLE))
 
         return suspendRunCatching {
             store.locked {
-                replace(store.funds, data.funds)
-                replace(store.transactions, data.transactions)
-                replace(store.suggestionRecords, data.suggestionRecords)
-                replaceSwitchWatches(store, data.switchWatches)
-                replace(store.suggestionDismissals, data.suggestionDismissals)
+                store.funds.replaceAll(data.funds)
+                store.transactions.replaceAll(data.transactions)
+                store.suggestionRecords.replaceAll(data.suggestionRecords)
+                store.switchWatches.replaceAll(data.switchWatches)
+                store.suggestionDismissals.replaceAll(data.suggestionDismissals)
             }
 
             // "Handlar hos" (SET-13, issue #308) går via bytet, som tömmer cachens jämförelser om banken ändras – före
@@ -126,8 +130,15 @@ class FirestoreBackupRepository @Inject constructor(
             // Alla val i en skrivning: en återställning **ersätter**, den slår inte ihop (SET-6). Ett värde som den här
             // versionen inte kan spara (en bevakningstid som inte är tillåten, en ogiltig målportfölj, en okänd "Sök
             // hos") blir förvalet i stället för att fälla återställningen.
+            // Riskprofilen och kontotypen skrevs bara när filen hade dem (som före ADR-002): en fil från före enkäten tar
+            // inte bort en profil användaren gjort sedan.
+            val current = store.settings.get(AppSettings.ID) ?: AppSettings()
+            val keepAccountType = data.settings.accountType == null && data.settings.unknownAccountType == null
             preferences.replaceUserSettings(
                 data.settings.copy(
+                    riskProfile = data.settings.riskProfile ?: current.riskProfile,
+                    accountType = if (keepAccountType) current.accountType else data.settings.accountType,
+                    unknownAccountType = if (keepAccountType) current.unknownAccountType else data.settings.unknownAccountType,
                     switchWatchTtlDays = data.settings.switchWatchTtlDays?.takeIf { it in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS },
                     targetPortfolio = data.settings.targetPortfolio?.takeIf { it.isValid },
                     fundSearchChoice = data.settings.fundSearchChoice?.let { FundSearchChoice.decode(it).encoded },
@@ -147,10 +158,16 @@ class FirestoreBackupRepository @Inject constructor(
         }
     }
 
-    /** [collection] blir exakt [items]: allt i [items] skrivs, resten tas bort – i samma batchar. Anroparen håller låset. */
-    private suspend fun <T> replace(collection: SharedCollection<T>, items: List<T>) {
-        val kept = items.mapTo(mutableSetOf()) { collection.codec.idOf(it) }
-        collection.batch(upserts = items, deletes = collection.all().map { it.id }.filterNot { it in kept })
+    /** Om varje dokument i [data] har ett id som är unikt i sin samling och som rules ([FonderRules]) släpper in. */
+    private fun writable(data: UserData): Boolean = writable(store.funds, data.funds) && writable(store.transactions, data.transactions) &&
+        writable(store.suggestionRecords, data.suggestionRecords) && writable(store.switchWatches, data.switchWatches) &&
+        writable(store.suggestionDismissals, data.suggestionDismissals)
+
+    private fun <T> writable(collection: SharedCollection<T>, items: List<T>): Boolean {
+        val codec = collection.codec
+        val ids = items.map { item -> runCatching { codec.idOf(item) }.getOrNull() ?: return false }
+        return ids.toSet().size == ids.size &&
+            items.zip(ids).all { (item, id) -> FonderRules.validate(collection.definition.name, id, codec.encode(codec.keyed(item))).isEmpty() }
     }
 }
 

@@ -141,16 +141,22 @@ användardatan genom **`FonderStore`** (`data/firestore`):
   lyssnaren visar den. Det som var en Room-transaktion är en `WriteBatch`.
 - **Inloggningen** kommer ur `UserSession` (`UserScope`): användaren ur Firebase-inloggningen, versionen ur
   `users/{uid}` (skapas med `createIfMissing` när servern bekräftar att det saknas). Utloggad visas inga listor,
-  valen i `settings/app` är förvalen, en skrivning nekas (`NotSignedIn`) och `FundPriceUpdateWorker` hoppar över.
+  valen i `settings/app` är förvalen, ett val som görs utloggad loggas och sparas inte, andra skrivningar nekas
+  (`NotSignedIn`) och `FundPriceUpdateWorker` hoppar över. Varje lista är märkt med sin användare, så att en ny
+  användare aldrig ser eller skriver på den förras. Nekar rules läsningen av `users/{uid}` prövas den igen efter en minut.
 - **Fel:** stängs en lyssnare (spärren, rules) står senast visade lista kvar på skärmarna – inget flöde kastar – och en
-  läsning inför en skrivning får felet. Lyssnaren prövas igen efter en minut. Orsaken visas på ett ställe (spärrens
+  läsning inför en skrivning får felet. Har lyssnaren inte visat något gäller förvalet för temat (`observeOr`), så att starten
+  inte väntar; övriga val (riskprofil, målportfölj) får då inget värde, så att inget formulär visas tomt och sparas över. Lyssnaren prövas igen efter en minut. Orsaken visas på ett ställe (spärrens
   banderoll, steg D).
 - **`settings/app`** skrivs fält för fält med merge, så att fält från en nyare app står kvar. Riskprofilen och
   återställningen ersätter sina fält i sin helhet (`update`), eftersom Firestore slår ihop nästlade maps och en risknivå
   som tagits bort ur målfördelningen annars stod kvar.
+- **Återställningen** (SET-6) prövar hela filen före första skrivningen (unika id:n, `FonderRules`) och ersätter sedan
+  samling för samling med `replaceAll` (behållna id:n skrivs, resten tas bort). Avbryts den halvvägs ger samma fil
+  igen rätt resultat.
 - **Kandidaterna** i ett byte har inget eget id i Firestore och pekas ut med ISIN (`removeCandidate`, `setNavAtStart`).
-- **Kvar i Room:** kurser, växelkurser, metadata och innehavsdata (`MarketCache` töms med användardatan, SET-1). De
-  gamla användartabellerna och DataStore-valen läses bara av flytten i steg D (`RoomUserData`, `LegacyUserSettings`).
+- **Kvar i Room:** kurser, växelkurser, metadata och innehavsdata (`DeviceStorage` töms med användardatan, SET-1, och
+  tömmer då även de gamla användartabellerna i Room). De gamla användartabellerna och DataStore-valen läses bara av flytten i steg D (`RoomUserData`, `LegacyUserSettings`).
 
 Testerna kör repositoryerna mot db-bibliotekets `FakeCollections` på JVM (`TestFonderData`); backup-rundturen
 (`BackupRoundTripTest`) kör med Robolectric mot fejken, Rooms cache och riktig DataStore. Instrumenttesterna får fejken
@@ -210,7 +216,7 @@ data/
 │                 HoldingsImportParser (Excel-innehav, #8) · AvrakningsnotaPdfParser + PdfTextExtractor
 │                 (PDF-avräkningsnotor, flera filer samtidigt, #8-uppföljning) · AvanzaTransactionsParser
 │                 (Avanzas transaktionsexport, xlsx eller CSV, #305)
-├── repository/   TransactionRepository (Firestore) · MarketCache (kurs- och innehavscachen i Room, töms med SET-1) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
+├── repository/   TransactionRepository (Firestore) · DeviceStorage (kurs- och innehavscachen i Room, töms med SET-1) · FundPriceRepository (Handelsbanken + ISIN-källkedja) ·
 │                 FundMetadataRepository (fondmetadata + köpbarhet hos vald bank, SET-13 + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
 │                 TradingPlatformSwitch (bankbytet och sparade jämförelser under ett lås, SET-13) ·

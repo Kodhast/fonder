@@ -323,11 +323,7 @@ class FirestoreSwitchWatchRepository @Inject constructor(
     ): Boolean = modify(watchId) { current -> current.closedAs(reason, today, boughtIsin, buyTransactionId) }
 
     override suspend fun clearTransactionLinks(transactionId: Long) {
-        store.locked {
-            stored().filter { it.sellTransactionId == transactionId || it.buyTransactionId == transactionId }.forEach { watch ->
-                watches.update(watch, watch.withoutTransactionLinks(transactionId))
-            }
-        }
+        store.locked { clearWatchLinks(store, transactionId) }
     }
 
     override suspend fun expireStale(today: LocalDate, ttlDays: Long): Int = store.locked {
@@ -376,18 +372,31 @@ private fun SwitchWatch.closedAs(reason: SwitchWatchCloseReason, today: LocalDat
 }
 
 /**
- * Ersätter alla bevakningar med [watches] – återställningens skrivväg (SET-6), aldrig en sammanslagning. Id:n bevaras;
- * en bevakning utan giltigt id får ett nytt, och kandidaterna knyts till det id bevakningen faktiskt fick. Allt i en
- * batch per 500 dokument, så att listan aldrig är tom på vägen. Anroparen håller låset.
+ * Ersätter alla bevakningar med [watches] – återställningens skrivväg (SET-6), aldrig en sammanslagning
+ * ([SharedCollection.replaceAll]). Anroparen håller låset.
  */
 internal suspend fun replaceSwitchWatches(store: FonderStore, watches: List<SwitchWatch>) {
-    val collection = store.switchWatches
-    val existing = collection.all().map { it.id }
+    store.switchWatches.replaceAll(withSafeIds(watches))
+}
+
+/**
+ * [watches] med id:n som går att skriva: id:n bevaras, en bevakning utan giltigt id får ett nytt (som Room gav en rad
+ * med id 0), och kandidaterna knyts till det id bevakningen faktiskt fick.
+ */
+internal fun withSafeIds(watches: List<SwitchWatch>): List<SwitchWatch> {
     val taken = watches.mapNotNullTo(mutableSetOf()) { it.id.takeIf(SafeIds::isSafe) }
-    val rows = watches.map { watch ->
+    return watches.map { watch ->
         val id = watch.id.takeIf(SafeIds::isSafe) ?: SafeIds.newLongId(taken = { it in taken }).also { taken += it }
         watch.copy(id = id, candidates = watch.candidates.map { it.copy(id = 0, watchId = id) })
     }
-    val kept = rows.mapTo(mutableSetOf()) { LongIds.text(it.id) }
-    collection.batch(upserts = rows, deletes = existing.filterNot { it in kept })
+}
+
+/**
+ * Nollar länkarna till transaktionen [transactionId] i varje bevakning som har den (TRX-2): en bevakning ska aldrig peka
+ * på en transaktion som inte finns, och den rörs inte i övrigt. Anroparen håller låset.
+ */
+internal suspend fun clearWatchLinks(store: FonderStore, transactionId: Long) {
+    store.switchWatches.all().map { it.value }
+        .filter { it.sellTransactionId == transactionId || it.buyTransactionId == transactionId }
+        .forEach { watch -> store.switchWatches.update(watch, watch.withoutTransactionLinks(transactionId)) }
 }

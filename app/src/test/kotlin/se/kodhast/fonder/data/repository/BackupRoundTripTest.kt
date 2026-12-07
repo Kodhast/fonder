@@ -27,9 +27,12 @@ import org.robolectric.RobolectricTestRunner
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
+import se.kodhast.fonder.data.room.entities.FundEntity
 import se.kodhast.fonder.data.room.entities.FundExposureEntity
 import se.kodhast.fonder.data.room.entities.FundMetadataEntity
 import se.kodhast.fonder.data.room.entities.FundPriceEntity
+import se.kodhast.fonder.data.room.entities.SuggestionDismissalEntity
+import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
@@ -93,7 +96,7 @@ class BackupRoundTripTest {
         )
         preferences = data.preferences(dataStore)
         backup = backupWith(db.fundMetadataDao())
-        transactions = FirestoreTransactionRepository(store, RoomMarketCache(db, db.fundPriceDao(), db.fundExposureDao()))
+        transactions = FirestoreTransactionRepository(store, RoomDeviceStorage(db, db.fundPriceDao(), db.fundExposureDao(), db.fundDao(), db.transactionDao(), db.suggestionRecordDao(), db.switchWatchDao(), db.suggestionDismissalDao()))
     }
 
     private fun backupWith(metadata: FundMetadataDao) = FirestoreBackupRepository(store, TradingPlatformSwitch(preferences, metadata), preferences)
@@ -655,6 +658,63 @@ class BackupRoundTripTest {
     }
 
     private fun repositoryRecords() = FirestoreSuggestionRecordRepository(store)
+
+    @Test
+    fun en_fil_med_ett_id_som_inte_gar_att_skriva_lamnar_allt_orort() = runTest {
+        // Firestore har ingen transaktion över samlingarna: allt prövas innan något skrivs, annars hade fonderna
+        // ersatts och transaktionerna fällt resten.
+        seed()
+        val json = backup.export().getOrThrow()
+        val withZeroId = json.replaceFirst(Regex("\"id\": 11\\b"), "\"id\": 0")
+        assertTrue(withZeroId != json)
+        store.funds.upsert(Fund(fundId = "SE0000000777", name = "Bara här"))
+
+        val error = backup.restore(withZeroId).exceptionOrNull()
+
+        assertEquals(BackupFormatException.Reason.UNREADABLE, (error as BackupFormatException).reason)
+        assertEquals(3, funds().size)
+        assertEquals(2, txs().size)
+    }
+
+    @Test
+    fun en_fil_med_tva_transaktioner_med_samma_id_aterstalls_inte() = runTest {
+        seed()
+        val json = backup.export().getOrThrow()
+        val duplicated = json.replaceFirst(Regex("\"id\": 12\\b"), "\"id\": 11")
+        assertTrue(duplicated != json)
+
+        assertTrue(backup.restore(duplicated).isFailure)
+        assertEquals(listOf(11L, 12L), txs().map { it.id })
+    }
+
+    @Test
+    fun en_fil_utan_riskprofil_och_kontotyp_behaller_de_sparade() = runTest {
+        // Som före ADR-002: profilen och kontotypen skrivs bara när filen har dem.
+        seed()
+        val root = Json.parseToJsonElement(backup.export().getOrThrow()).jsonObject
+        val utan = JsonObject(root.filterKeys { it != "riskProfile" && it != "accountType" }).toString()
+
+        backup.restore(utan).getOrThrow()
+
+        assertEquals(mapOf(3 to 0.25, 4 to 0.5, 5 to 0.25), preferences.riskProfile.first()?.targetAllocation)
+        assertEquals(AccountType.ISK_KF, preferences.accountType.first())
+    }
+
+    @Test
+    fun tomningen_tar_aven_anvandartabellerna_fran_fore_firestore() = runTest {
+        // Tabellerna läses av flytten i steg D: en portfölj som tömts (SET-1) får inte komma tillbaka därifrån.
+        db.fundDao().upsert(FundEntity(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033"))
+        db.transactionDao().insert(TransactionEntity(id = 1, fundId = "SHB0000442", type = "KOP", epochDay = 100, shares = 1.0, pricePerShare = 1.0))
+        db.suggestionDismissalDao().upsert(SuggestionDismissalEntity(sellIsin = "SE0000582033", buyIsin = "SE0004617590", kind = SuggestionKind.FEE.name, dismissedAtEpochDay = 1))
+        db.fundPriceDao().upsertAll(listOf(FundPriceEntity(fundId = "SHB0000442", epochDay = 100, nav = 1.0, currency = "SEK")))
+
+        transactions.clearAll()
+
+        assertTrue(db.fundDao().getAll().isEmpty())
+        assertTrue(db.transactionDao().getAll().isEmpty())
+        assertTrue(db.suggestionDismissalDao().getAll().isEmpty())
+        assertNull(db.fundPriceDao().getLatest("SHB0000442"))
+    }
 
     private companion object {
         val TARGET = TargetPortfolio(

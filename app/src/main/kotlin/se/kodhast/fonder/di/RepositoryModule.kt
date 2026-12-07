@@ -27,6 +27,7 @@ import se.kodhast.fonder.data.repository.AvanzaFundExposureRepository
 import se.kodhast.fonder.data.repository.AvanzaFundMetadataRepository
 import se.kodhast.fonder.data.repository.AvanzaInstrumentSearchRepository
 import se.kodhast.fonder.data.repository.BackupRepository
+import se.kodhast.fonder.data.repository.DeviceStorage
 import se.kodhast.fonder.data.repository.DriveBackupRepository
 import se.kodhast.fonder.data.repository.FirestoreBackupRepository
 import se.kodhast.fonder.data.repository.FirestoreSuggestionDismissalRepository
@@ -39,8 +40,7 @@ import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.GoogleDriveBackupRepository
 import se.kodhast.fonder.data.repository.HandelsbankenFundPriceRepository
 import se.kodhast.fonder.data.repository.InstrumentSearchRepository
-import se.kodhast.fonder.data.repository.MarketCache
-import se.kodhast.fonder.data.repository.RoomMarketCache
+import se.kodhast.fonder.data.repository.RoomDeviceStorage
 import se.kodhast.fonder.data.repository.SuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
 import se.kodhast.fonder.data.repository.SwitchWatchRepository
@@ -56,7 +56,7 @@ abstract class RepositoryModule {
     abstract fun bindTransactionRepository(impl: FirestoreTransactionRepository): TransactionRepository
 
     @Binds
-    abstract fun bindMarketCache(impl: RoomMarketCache): MarketCache
+    abstract fun bindDeviceStorage(impl: RoomDeviceStorage): DeviceStorage
 
     @Binds
     abstract fun bindFundPriceRepository(impl: HandelsbankenFundPriceRepository): FundPriceRepository

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,6 +35,7 @@ import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.testing.SilentAndroidLog
 import se.kodhast.fonder.testing.TestFonderData
 import se.kodhast.fonder.testing.testPreferences
 
@@ -44,6 +46,9 @@ import se.kodhast.fonder.testing.testPreferences
  * DataStore krävs: [PreferenceDataStoreFactory.create] fungerar direkt i ett JVM-enhetstest.
  */
 class PreferencesRepositoryTest {
+
+    @get:Rule
+    val log = SilentAndroidLog()
 
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -120,6 +125,20 @@ class PreferencesRepositoryTest {
         // Andra fält, också ett som den här versionen inte känner, står kvar.
         assertEquals(ThemeMode.DARK, repository.themeMode.first())
         assertEquals("x", storedSettings()?.get("annat"))
+    }
+
+    @Test
+    fun `stangs lyssnaren innan valen visats far temat forvalet men formularens val inget varde`() = runTest {
+        // Temat vid start väntar inte; en riskprofil som inte gått att läsa får aldrig se ut som "ingen profil" i ett
+        // formulär som sedan sparas. Lyssnarna på testets schemaläggare, så att lyssnarens nya försök inte väntar på riktigt.
+        val local = TestFonderData(appScope = backgroundScope)
+        local.storeSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(3 to 1.0)), themeMode = ThemeMode.DARK))
+        local.tripBrake()
+        val repository = local.preferences(dataStore)
+
+        assertEquals(ThemeMode.AUTO, repository.themeMode.first())
+        assertNull(withTimeoutOrNull(5_000) { repository.riskProfile.first() })
+        assertNull(withTimeoutOrNull(5_000) { repository.targetPortfolio.first() })
     }
 
     @Test

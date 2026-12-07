@@ -11,7 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -50,15 +50,19 @@ import se.kodhast.fonder.di.ApplicationScope
 @OptIn(ExperimentalCoroutinesApi::class)
 class SharedCollection<T>(
     val collection: EntityCollection<Keyed<T>>,
-    val codec: KeyedCodec<T>,
+    /** Samlingens namn och codec ur samlingstabellen ([FonderDb]). */
+    val definition: FonderCollection<T>,
     private val userScope: UserScope,
     appScope: CoroutineScope
 ) {
+    val codec: KeyedCodec<T> get() = definition.codec
+
     /**
-     * Lyssnarens senaste svar, delat: `null` före första svaret för en användare (så att en ny användare aldrig ser den
-     * förras), annars listan eller felet som stängde lyssnaren. Ett tillfälligt fel görs om med backoff utan att synas;
+     * Lyssnarens senaste svar, delat och märkt med användaren det gäller: [Shown.Loading] före första svaret, annars
+     * listan eller felet som stängde lyssnaren; `null` utloggad. Ett tillfälligt fel görs om med backoff utan att synas;
      * ett bestående (spärren, rules) visas för alla som läser, och lyssnaren prövas igen efter [RETRY_MAX] – utlöst
-     * spärr kostar då inget anrop, och öppnas den igen (banderollen) syns listan igen utan omstart av appen.
+     * spärr kostar då inget anrop, och öppnas den igen (banderollen) syns listan igen utan omstart av appen. När
+     * lyssnaren stannat glöms svaret (`replayExpiration` 0), så att ingen läser en lista som kan vara inaktuell.
      */
     private val shared: Flow<Shown<T>?> = userScope.uid
         .flatMapLatest { uid ->
@@ -68,28 +72,34 @@ class SharedCollection<T>(
                 var last: List<Keyed<T>>? = null
                 collection.observe()
                     .retryWithBackoff(first = RETRY_FIRST, max = RETRY_MAX, retryOn = ::isTransient)
-                    .map<List<Keyed<T>>, Shown<T>?> { list -> Shown.Loaded(list).also { last = list } }
+                    .map<List<Keyed<T>>, Shown<T>?> { list -> Shown.Loaded(uid, list).also { last = list } }
                     .retryWhen { error, _ ->
                         Log.w(TAG, "Lyssnaren på en samling stängdes", error)
-                        emit(Shown.Failed(error, last))
+                        emit(Shown.Failed(uid, error, last))
                         delay(RETRY_MAX)
                         true
                     }
-                    .onStart { emit(null) }
+                    .onStart { emit(Shown.Loading(uid)) }
             }
         }
-        .shareIn(appScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), replay = 1)
+        .shareIn(appScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS, replayExpirationMillis = 0), replay = 1)
+
+    /**
+     * Svaren för den användare som är inloggad nu. Ett svar för en annan användare (precis vid ett kontobyte, innan
+     * lyssnaren startat om) släpps aldrig igenom – en ny användare ser aldrig den förras lista.
+     */
+    private val current: Flow<Shown<T>> = shared.filter { it != null && it.uid == userScope.uid.value }.map { it!! }
 
     /**
      * Dokumenten med sina id:n. Kastar aldrig: kan lyssnaren inte visa samlingen står senast visade lista kvar (eller
      * väntar flödet på den första), och appen visar orsaken på ett ställe (spärrens banderoll, steg D) i stället för
      * att varje skärm som samlar flödet kraschar.
      */
-    val keyed: Flow<List<Keyed<T>>> = shared.mapNotNull { shown ->
+    val keyed: Flow<List<Keyed<T>>> = current.mapNotNull { shown ->
         when (shown) {
             is Shown.Loaded -> shown.list
             is Shown.Failed -> shown.last
-            null -> null
+            is Shown.Loading -> null
         }
     }.distinctUntilChanged()
 
@@ -99,12 +109,26 @@ class SharedCollection<T>(
     /** Dokumentet [id] ur den delade listan; `null` när det inte finns. */
     fun observe(id: String): Flow<T?> = keyed.map { list -> list.firstOrNull { it.id == id }?.value }.distinctUntilChanged()
 
-    /** Hela samlingen inför en skrivning: lyssnarens senaste lista (offline först). */
+    /**
+     * Dokumentet [id], eller [fallback] när det inte finns – också när lyssnaren stängts innan den visat något. För
+     * värden appen inte kan vänta på, som temat vid start: hellre förvalen än en app som står still.
+     */
+    fun observeOr(id: String, fallback: T): Flow<T> = current.mapNotNull { shown ->
+        val list = when (shown) {
+            is Shown.Loaded -> shown.list
+            is Shown.Failed -> shown.last.orEmpty()
+            is Shown.Loading -> return@mapNotNull null
+        }
+        list.firstOrNull { it.id == id }?.value ?: fallback
+    }.distinctUntilChanged()
+
+    /** Hela samlingen inför en skrivning: lyssnarens senaste lista (offline först) för den inloggade användaren. */
     suspend fun all(): List<Keyed<T>> {
         if (userScope.uid.value == null) throw DataError.NotSignedIn
-        return when (val shown = shared.filterNotNull().first()) {
+        return when (val shown = current.first { it !is Shown.Loading }) {
             is Shown.Loaded -> shown.list
             is Shown.Failed -> throw shown.error
+            is Shown.Loading -> error("filtrerat bort")
         }
     }
 
@@ -128,6 +152,7 @@ class SharedCollection<T>(
     /** Skriver bara [fields] ur [value] med merge, utan att läsa; saknas dokumentet skapas det med bara dem. */
     suspend fun merge(value: T, fields: Set<FieldPath>) {
         collection.merge(codec.keyed(value), fields).getOrThrow()
+        awaitFields(value, fields.mapTo(mutableSetOf()) { it.first() })
     }
 
     suspend fun delete(id: String) {
@@ -152,6 +177,16 @@ class SharedCollection<T>(
     /** Ersätter toppfälten [fields] ur [value] i ett befintligt dokument i sin helhet (också en nästlad map); övriga fält står kvar. */
     suspend fun replace(value: T, fields: Set<String>) {
         collection.update(codec.keyed(value), fields).getOrThrow()
+        awaitFields(value, fields)
+    }
+
+    /**
+     * Samlingen blir exakt [items]: allt i [items] skrivs med sina id:n, resten tas bort – i samma batchar, så att listan
+     * aldrig är tom på vägen. Anroparen håller låset.
+     */
+    suspend fun replaceAll(items: List<T>) {
+        val kept = items.mapTo(mutableSetOf()) { codec.idOf(it) }
+        batch(upserts = items, deletes = all().map { it.id }.filterNot { it in kept })
     }
 
     /** Tar bort alla dokument i samlingen, i batchar. */
@@ -168,21 +203,34 @@ class SharedCollection<T>(
     private suspend fun awaitShown(expected: Map<String, T?>) {
         if (expected.isEmpty()) return
         val wanted = expected.mapValues { (_, value) -> value?.let(::stored) }
+        awaitListener { list -> wanted.all { (id, doc) -> list[id]?.let(::stored) == doc } }
+    }
+
+    /** Som [awaitShown] för en skrivning av bara toppfälten [fields] ur [value] (merge, ersätt). */
+    private suspend fun awaitFields(value: T, fields: Set<String>) {
+        val id = codec.idOf(value)
+        val wanted = stored(value).filterKeys { it in fields }
+        awaitListener { list -> list[id]?.let { shown -> stored(shown).filterKeys { it in fields } == wanted } == true }
+    }
+
+    private suspend fun awaitListener(shows: (Map<String, T>) -> Boolean) {
         withTimeoutOrNull(SHOW_WAIT) {
             // Kan lyssnaren inte visa samlingen finns inget att vänta på; skrivningen är gjord.
-            shared.filterNotNull().first { shown ->
-                shown !is Shown.Loaded || shown.list.associate { it.id to stored(it.value) }.let { list -> wanted.all { (id, doc) -> list[id] == doc } }
-            }
+            current.first { shown -> shown is Shown.Failed || (shown is Shown.Loaded && shows(shown.list.associate { it.id to it.value })) }
         } ?: Log.w(TAG, "En skrivning syntes inte i lyssnaren inom $SHOW_WAIT")
     }
 
     private fun stored(value: T): Doc = codec.encode(codec.keyed(value))
 
     private sealed interface Shown<out T> {
-        data class Loaded<T>(val list: List<Keyed<T>>) : Shown<T>
+        val uid: String
+
+        data class Loading(override val uid: String) : Shown<Nothing>
+
+        data class Loaded<T>(override val uid: String, val list: List<Keyed<T>>) : Shown<T>
 
         /** [last] är listan lyssnaren visade innan den stängdes, `null` om den aldrig visat någon. */
-        data class Failed<T>(val error: Throwable, val last: List<Keyed<T>>?) : Shown<T>
+        data class Failed<T>(override val uid: String, val error: Throwable, val last: List<Keyed<T>>?) : Shown<T>
     }
 
     private companion object {
@@ -218,12 +266,12 @@ class FonderStore @Inject constructor(
     /** Samlingarna utan delning – säkerhetskopians läsning och skrivning ([UserCollections.read]/[UserCollections.write]). */
     val raw = UserCollections(source)
 
-    val funds = SharedCollection(raw.funds, FundCodec, userScope, appScope)
-    val transactions = SharedCollection(raw.transactions, TransactionCodec, userScope, appScope)
-    val switchWatches = SharedCollection(raw.switchWatches, SwitchWatchCodec, userScope, appScope)
-    val suggestionRecords = SharedCollection(raw.suggestionRecords, SuggestionRecordCodec, userScope, appScope)
-    val suggestionDismissals = SharedCollection(raw.suggestionDismissals, SuggestionDismissalCodec, userScope, appScope)
-    val settings = SharedCollection(raw.settings, AppSettingsCodec, userScope, appScope)
+    val funds = SharedCollection(raw.funds, FonderDb.FUNDS, userScope, appScope)
+    val transactions = SharedCollection(raw.transactions, FonderDb.TRANSACTIONS, userScope, appScope)
+    val switchWatches = SharedCollection(raw.switchWatches, FonderDb.SWITCH_WATCHES, userScope, appScope)
+    val suggestionRecords = SharedCollection(raw.suggestionRecords, FonderDb.SUGGESTION_RECORDS, userScope, appScope)
+    val suggestionDismissals = SharedCollection(raw.suggestionDismissals, FonderDb.SUGGESTION_DISMISSALS, userScope, appScope)
+    val settings = SharedCollection(raw.settings, FonderDb.SETTINGS, userScope, appScope)
 
     private val mutex = Mutex()
 

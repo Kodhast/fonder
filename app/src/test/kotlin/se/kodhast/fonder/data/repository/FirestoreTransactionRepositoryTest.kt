@@ -29,10 +29,10 @@ class FirestoreTransactionRepositoryTest {
 
     private val data = TestFonderData()
     private val store = data.store
-    private val marketCache = CountingMarketCache()
-    private val repository: TransactionRepository = FirestoreTransactionRepository(store, marketCache)
+    private val deviceStorage = CountingDeviceStorage()
+    private val repository: TransactionRepository = FirestoreTransactionRepository(store, deviceStorage)
 
-    private class CountingMarketCache : MarketCache {
+    private class CountingDeviceStorage : DeviceStorage {
         var clears = 0
         override suspend fun clear() {
             clears++
@@ -90,7 +90,7 @@ class FirestoreTransactionRepositoryTest {
         assertTrue(repository.observeTransactions().first().isEmpty())
         store.userLists.forEach { assertTrue(it.all().isEmpty()) }
         // Kurserna och innehavsdatan (Room) hämtades för fonderna som just tömts (issue #307).
-        assertEquals(1, marketCache.clears)
+        assertEquals(1, deviceStorage.clears)
     }
 
     @Test
@@ -173,6 +173,19 @@ class FirestoreTransactionRepositoryTest {
 
         assertTrue(first != second)
         assertEquals(setOf(first, second), repository.observeTransactions().first().map { it.id }.toSet())
+    }
+
+    @Test
+    fun addTransaction_skriver_aldrig_over_en_befintlig_transaktion() = runTest {
+        // Room avvisade id-krocken; här får den nya transaktionen ett eget id i stället för att ersätta den gamla.
+        repository.upsertFund(fundA)
+        val existing = storeTransaction(Transaction(id = 7, fundId = fundA.fundId, type = TransactionType.KOP, epochDay = 19_000, shares = 1.0, pricePerShare = 100.0))
+
+        val added = repository.addTransaction(Transaction(id = existing, fundId = fundA.fundId, type = TransactionType.SALJ, epochDay = 19_100, shares = 1.0, pricePerShare = 120.0))
+
+        assertTrue(added != existing)
+        assertEquals(TransactionType.KOP, repository.getTransaction(existing)!!.type)
+        assertEquals(TransactionType.SALJ, repository.getTransaction(added)!!.type)
     }
 
     @Test

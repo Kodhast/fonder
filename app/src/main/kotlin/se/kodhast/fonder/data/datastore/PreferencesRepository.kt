@@ -95,10 +95,16 @@ class PreferencesRepository @Inject constructor(
 
     /**
      * Användarens val i `settings/app` – förvalen ([AppSettings]) när ingen är inloggad eller dokumentet inte finns än.
-     * Delar samlingens lyssnare ([FonderStore.settings]).
+     * Delar samlingens lyssnare ([FonderStore.settings]). Stängs lyssnaren innan den visat valen kommer inget värde:
+     * ett formulär (riskprofilen, målportföljen) får aldrig visas med förvalen och sedan spara dem över användarens val.
      */
-    private val settings: Flow<AppSettings> = userScope.uid
-        .flatMapLatest { uid -> if (uid == null) flowOf(AppSettings()) else store.settings.observe(AppSettings.ID).map { it ?: AppSettings() } }
+    private val settings: Flow<AppSettings> = settingsOr { store.settings.observe(AppSettings.ID).map { it ?: AppSettings() } }
+
+    /** Som [settings], men förvalen gäller också när lyssnaren stängts innan den visat valen – för temat vid start. */
+    private val startupSettings: Flow<AppSettings> = settingsOr { store.settings.observeOr(AppSettings.ID, AppSettings()) }
+
+    private fun settingsOr(signedIn: () -> Flow<AppSettings>): Flow<AppSettings> = userScope.uid
+        .flatMapLatest { uid -> if (uid == null) flowOf(AppSettings()) else signedIn() }
         .distinctUntilChanged()
 
     /**
@@ -106,15 +112,14 @@ class PreferencesRepository @Inject constructor(
      * ingen användare att spara det hos, och inloggningen (steg D) står före alla skärmar som gör val.
      */
     private suspend fun writeSetting(field: String, value: AppSettings) {
-        if (userScope.uid.value == null) {
-            Log.w(TAG, "Ett val gjordes utan inloggning och sparades inte")
-            return
-        }
-        store.settings.merge(value, setOf(listOf(field)))
+        if (signedIn()) store.settings.merge(value, setOf(listOf(field)))
     }
 
+    /** Om någon är inloggad; annars loggas att valet inte sparades. */
+    private fun signedIn(): Boolean = (userScope.uid.value != null).also { if (!it) Log.w(TAG, "Ett val gjordes utan inloggning och sparades inte") }
+
     /** Valt tema; [ThemeMode.AUTO] när inget val gjorts (eller valet kommer från en nyare app), som `BackupPayload.themeMode`. */
-    val themeMode: Flow<ThemeMode> = settings.map { it.themeMode ?: ThemeMode.AUTO }.distinctUntilChanged()
+    val themeMode: Flow<ThemeMode> = startupSettings.map { it.themeMode ?: ThemeMode.AUTO }.distinctUntilChanged()
 
     suspend fun setThemeMode(mode: ThemeMode) {
         writeSetting(AppSettingsFields.THEME_MODE, AppSettings(themeMode = mode))
@@ -239,11 +244,7 @@ class PreferencesRepository @Inject constructor(
      * längre finns i målfördelningen hade stått kvar ([replaceFields]).
      */
     suspend fun setRiskProfile(profile: RiskProfile) {
-        if (userScope.uid.value == null) {
-            Log.w(TAG, "Ett val gjordes utan inloggning och sparades inte")
-            return
-        }
-        replaceFields(AppSettings(riskProfile = profile), setOf(AppSettingsFields.RISK_PROFILE))
+        if (signedIn()) replaceFields(AppSettings(riskProfile = profile), setOf(AppSettingsFields.RISK_PROFILE))
     }
 
     /**

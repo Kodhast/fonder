@@ -140,4 +140,52 @@ class FonderStoreTest {
         assertEquals(setOf(fundA, fundB), seen.last().toSet())
         assertEquals(setOf(fundA, fundB), data.store.funds.all().map { it.value }.toSet())
     }
+
+    @Test
+    fun efter_ett_kontobyte_laser_ingen_den_forra_anvandarens_lista_infor_en_skrivning() = runTest(dispatcher) {
+        val data = data()
+        data.store.funds.upsert(fundA)
+        val job = data.store.funds.values.launchIn(this)
+        runCurrent()
+
+        data.userScope.uid.value = "uid-annan"
+        data.userScope.setVersion(FonderDb.SCHEMA.currentVersion)
+        // Direkt, innan lyssnaren hunnit starta om för den nya användaren.
+        val read = data.store.funds.all()
+        job.cancelAndJoin()
+
+        assertEquals(emptyList<Fund>(), read.map { it.value })
+    }
+
+    @Test
+    fun en_lyssnare_som_stannat_ger_aldrig_sin_gamla_lista() = runTest(dispatcher) {
+        // Ändringar från en annan enhet medan lyssnaren stod still får inte saknas i nästa läs–ändra–skriv.
+        val data = data()
+        data.store.funds.upsert(fundA)
+        advanceTimeBy(61_000)
+        runCurrent()
+        data.collections.store.set("users/uid-test/${FonderDb.FUNDS.name}", fundB.fundId, FundCodec.encode(FundCodec.keyed(fundB)), merge = false)
+
+        assertEquals(setOf(fundA, fundB), data.store.funds.all().map { it.value }.toSet())
+    }
+
+    @Test
+    fun ett_dokument_som_inte_kan_lasas_ger_reservvardet_i_stallet_for_att_vanta() = runTest(dispatcher) {
+        // Temat vid start väntar på valen: stängs lyssnaren innan den visat något gäller förvalen.
+        val data = data()
+        data.tripBrake()
+
+        assertEquals(AppSettings(), data.store.settings.observeOr(AppSettings.ID, AppSettings()).first())
+    }
+
+    @Test
+    fun en_merge_syns_i_nasta_lasning_infor_en_skrivning() = runTest(dispatcher) {
+        val data = data()
+        val job = data.store.settings.values.launchIn(this)
+
+        data.store.settings.merge(AppSettings(chosenBenchmarkIsin = "SE0000000009"), setOf(listOf(AppSettingsFields.CHOSEN_BENCHMARK_ISIN)))
+
+        assertEquals("SE0000000009", data.store.settings.get(AppSettings.ID)?.chosenBenchmarkIsin)
+        job.cancelAndJoin()
+    }
 }
