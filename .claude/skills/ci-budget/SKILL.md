@@ -22,9 +22,11 @@ att inte skriva det (regel 2).
 | PR som bara rör dokument, `.claude/` eller andra workflows | `changes` (med regel 4-kontrollen) + `ci-ok` | ~2 |
 | PR som rör `tools/fondmatte/**` eller skill `fondmatematik` (testindata till `TaxCalcTest`) | som en kod-PR, utan emulatorn | ~6–7 |
 | PR som rör kod eller byggfiler | `changes` + `build-and-test` + `ci-ok` | ~6–7 |
+| PR som rör `firestore.rules`, `firebase.json` eller `tools/db/**` | dessutom `rules-test` (`rules.yml`) | +~1–2 |
 | … och `core/src/main/**`, `app/src/main/**`, `app/src/androidTest/**` eller byggfiler | dessutom `instrumented-tests` | +~10–15 |
 | Push till `master` | `changes` + `build-and-test` + `ci-ok` | ~6–7 |
 | Veckovis `quality.yml` (bara om `master` ändrats) | `quality` | ~8–12 |
+| Veckovis `backup.yml` (krypterad export av Firestore) | `backup` | ~1 |
 | Release (`release.yml`) | `gate` + `release` (signerat R8-bygge och `lintDebug`) | ~9–12 (före grindarna ~6–8) |
 | … och instrumenttesternas kod inte grön i en PR med samma innehåll | dessutom `instrumented` (`instrumented.yml`) | +~10–15 |
 
@@ -62,6 +64,7 @@ Tabellen beskriver workflowfilerna **som de är** och ska kontrolleras mot dem v
 |---|---|---|
 | `app` | `core/src/**`, `core/build.gradle.kts`, `tools/fondmatte/**`, `.claude/skills/fondmatematik/**`, `app/src/**`, `app/build.gradle.kts`, `config/**`, `build.gradle.kts`, `settings.gradle.kts`, `gradle/**`, `gradle.properties`, `.github/workflows/android.yml`, `.github/actions/**` | `build-and-test` (`TaxCalcTest` jämför ISK-parametrarna i `tools/fondmatte` och skill `fondmatematik`, issue #199) |
 | `instrumented` | `core/src/main/**`, `core/build.gradle.kts`, `app/src/main/**`, `app/src/androidTest/**`, `app/build.gradle.kts`, `build.gradle.kts`, `settings.gradle.kts`, `gradle/**`, `gradle.properties` | `instrumented-tests` (emulatorn), bara i PR; `release.yml` läser samma filter |
+| `rules` | `firestore.rules`, `firebase.json`, `tools/db/**`, `.github/workflows/rules.yml`, `.github/actions/setup-db-tools/**` | `rules-test` (Firestore-reglerna och `tools/db` mot Firebase-emulatorn, ADR-002), bara i PR |
 | – | allt annat (`*.md`, `.claude/**`, andra workflows) | bara `changes` med nyckelgrinden och dokumentkontrollerna |
 <!-- ci-table:end -->
 
@@ -74,6 +77,10 @@ Jobben:
 | `android.yml` · `build-and-test` (timeout 8) | som ovan | PR: filtret `app`; `push`/`workflow_dispatch`: alltid | `setup-android` (provar att token når android-ui och sätter `GPR_USER`/`GPR_TOKEN`, JDK 21 och `setup-gradle`, cache skrivs från `master`, läses i PR), `actions/cache@v4` för Robolectrics SDK-jar (`~/.m2/repository/org/robolectric`), **ett** Gradle-anrop `--continue :core:test :app:compileDebugKotlin :app:verifyRoborazziDebug :app:compileDebugAndroidTestKotlin :cpdCheck` med build cache (`org.gradle.caching=true`) – `:core:test` kör domänens rena JVM-tester; `verifyRoborazziDebug` kör `testDebugUnitTest` (alla enhetstester, Robolectric-testerna och `UiConsistencyTest`) **en gång** med skärmdumpsjämförelsen mot `app/src/test/screenshots/` påslagen (tolerans 0,1 % pixlar i `captureLightAndDark`); testrapporterna (`core` och `app`) och CPD-rapporten som artifact (`test-results`, `if: always()`), vid fel även diffbilderna (`screenshot-diffs`: `app/build/outputs/roborazzi/`, `app/build/test-results/roborazzi/`, `app/build/reports/roborazzi/`; `if: failure()`, 7 dagar) |
 | `android.yml` · `instrumented-tests` | som ovan | PR: filtret `instrumented`; `workflow_dispatch`: input `instrumented`; aldrig på `master`-push. `needs: build-and-test` – startar inte om bygget är rött | anropar `instrumented.yml` (check-run `instrumented-tests / instrumented`) |
 | `instrumented.yml` · `instrumented` (timeout 18) | bara `workflow_call` (från `android.yml` och `release.yml`) | – | `setup-android`, KVM, `reactivecircus/android-emulator-runner@v2` (API 36, `google_apis`, x86_64, `pixel_6`) med `:app:connectedDebugAndroidTest`; fel-stackar och rapport som artifact. Ingen AVD-cache |
+| `android.yml` · `rules-test` | som ovan | PR: filtret `rules`; aldrig på `master`-push | anropar `rules.yml` (check-run `rules-test / rules`) |
+| `rules.yml` · `rules` (timeout 10) | `workflow_call` (från `android.yml`), `workflow_dispatch` (input `deploy`) | – | `setup-db-tools` (Node 22, `npm ci --ignore-scripts` i `tools/db`, Java 21 och emulatorcachen), `npm test` (samlingarna i rules, `db.config.json` och `firebase.json`) och `npm run test:emulator` (rules och `kodhast-db` mot emulatorn, projekt `demo-fonder`, databas `fonder`) |
+| `rules.yml` · `deploy` (timeout 10) | `workflow_dispatch` | input `deploy` och `master`; `needs: rules` | `firebase deploy --only firestore:fonder --project dagboken-711d2` med nyckeln i `FIREBASE_RULES_SERVICE_ACCOUNT` (docs/FIRESTORE-SETUP.md) |
+| `backup.yml` · `backup` (timeout 10) | `schedule` söndagar 03:37 UTC, `workflow_dispatch` | schemalagd körning hoppar över när hemligheterna saknas | `setup-db-tools`, `kodhast-db stats` och `export` med `FIREBASE_SERVICE_ACCOUNT`, `gpg --symmetric` med `BACKUP_PASSPHRASE`, artifact `firestore-backup` (90 dagar); klartexten raderas |
 | `android.yml` · `ci-ok` (timeout 2) | som ovan | alltid (`if: always()`) | grönt när alla jobb ovan blivit `success` eller `skipped` – **enda obligatoriska statuskravet** |
 | `quality.yml` · `quality` (timeout 20) | `schedule` måndagar 04:23 UTC, `workflow_dispatch` | schemalagd körning hoppas över om senaste gröna `quality.yml` gällde samma commit | `setup-android` (cachen bara läsning), `:app:assembleRelease` osignerat och sedan `:app:lintDebug` (separata anrop – i samma anrop krockade debug- och release-KSP om Room-schemat) (R8 + resursskrympning); lintrapport som artifact vid fel |
 | `release-debug.yml` · `release-debug` | bara `workflow_dispatch` | – | `:app:assembleDebug` (valfritt `-PversionNameOverride`), ersätter den rullande releasen `debug-snapshot` |
@@ -98,7 +105,7 @@ Jobben:
 4. ~~`cancel-instrumented-on-failure` fungerar inte i PR~~ *(löst: borttaget, ersatt av `needs` + `concurrency`)*.
 5. ~~Fyra separata Gradle-anrop~~ *(löst: ett anrop)*.
 6. ~~Ingen `setup-gradle` och ingen build cache~~ *(löst; configuration cache är fortfarande av – prövas separat)*.
-7. ~~Setup-stegen är kopierade mellan workflows~~ *(löst: JDK 21 och `setup-gradle` i composite action `.github/actions/setup-android`, som alla fem arbetsflöden använder; JDK 21 eftersom Robolectric kräver det för SDK 36, koden byggs för Java 17)*.
+7. ~~Setup-stegen är kopierade mellan workflows~~ *(löst: JDK 21 och `setup-gradle` i composite action `.github/actions/setup-android`, som de fem Android-arbetsflödena använder; `rules.yml` och `backup.yml` har `.github/actions/setup-db-tools`; JDK 21 eftersom Robolectric kräver det för SDK 36, koden byggs för Java 17)*.
 8. ~~`release.yml` kör varken lint eller instrumenttester~~ *(löst: grinden `gate`, `instrumented.yml` och `lintDebug` i `release`, Mats beslut 2026-10-18)*.
 9. Inget kontrollskript håller tabellen ovan i synk med workflowfilerna.
 

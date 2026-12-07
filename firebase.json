@@ -1,0 +1,17 @@
+{
+  "firestore": [
+    {
+      "database": "fonder",
+      "rules": "firestore.rules"
+    }
+  ],
+  "emulators": {
+    "singleProjectMode": true,
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

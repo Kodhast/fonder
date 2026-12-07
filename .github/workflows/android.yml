@@ -37,6 +37,7 @@ jobs:
     outputs:
       run_app: ${{ steps.decide.outputs.run_app }}
       run_instrumented: ${{ steps.decide.outputs.run_instrumented }}
+      run_rules: ${{ steps.decide.outputs.run_rules }}
     steps:
       - uses: actions/checkout@v4
 
@@ -104,6 +105,13 @@ jobs:
               - 'settings.gradle.kts'
               - 'gradle/**'
               - 'gradle.properties'
+            # Firestore-reglerna och databasverktygen (ADR-002): rules-testerna mot emulatorn, bara i PR som rör dem.
+            rules:
+              - 'firestore.rules'
+              - 'firebase.json'
+              - 'tools/db/**'
+              - '.github/workflows/rules.yml'
+              - '.github/actions/setup-db-tools/**'
 
       - name: Vad körs
         id: decide
@@ -111,24 +119,27 @@ jobs:
           EVENT: ${{ github.event_name }}
           APP: ${{ steps.filter.outputs.app }}
           INSTRUMENTED: ${{ steps.filter.outputs.instrumented }}
+          RULES: ${{ steps.filter.outputs.rules }}
           DISPATCH_INSTRUMENTED: ${{ inputs.instrumented }}
         run: |
           set -euo pipefail
           # Instrumenttesterna (emulator) bara i PR:er som rör koden de testar, eller på begäran –
           # inte på master: PR:en har redan kört dem.
           if [ "$EVENT" = "pull_request" ]; then
-            app=false; instrumented=false
+            app=false; instrumented=false; rules=false
             if [ "$APP" = true ]; then app=true; fi
             if [ "$INSTRUMENTED" = true ]; then instrumented=true; fi
-            why="PR – filter: app=$APP instrumented=$INSTRUMENTED"
+            if [ "$RULES" = true ]; then rules=true; fi
+            why="PR – filter: app=$APP instrumented=$INSTRUMENTED rules=$RULES"
           else
-            app=true; instrumented=false
+            app=true; instrumented=false; rules=false
             if [ "$DISPATCH_INSTRUMENTED" = true ]; then instrumented=true; fi
             why="$EVENT – bygg och enhetstester alltid (baslinje och cache), instrumenttester=$instrumented"
           fi
           {
             echo "run_app=$app"
             echo "run_instrumented=$instrumented"
+            echo "run_rules=$rules"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### Vad körs"
@@ -140,6 +151,7 @@ jobs:
             echo "| regel 4-kontrollen | true |"
             echo "| kompilering, :core:test, enhetstester, Robolectric, skärmdumpsjämförelse, UiConsistencyTest och cpdCheck (\`build-and-test\`) | $app |"
             echo "| instrumenttester på emulator (\`instrumented-tests\`) | $instrumented |"
+            echo "| Firestore-reglerna mot emulatorn (\`rules-test\`) | $rules |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   build-and-test:
@@ -215,9 +227,15 @@ jobs:
     uses: ./.github/workflows/instrumented.yml
     secrets: inherit # GPR_TOKEN för android-ui
 
+  rules-test:
+    name: rules-test
+    needs: changes
+    if: needs.changes.outputs.run_rules == 'true'
+    uses: ./.github/workflows/rules.yml
+
   ci-ok:
     name: ci-ok
-    needs: [changes, build-and-test, instrumented-tests]
+    needs: [changes, build-and-test, instrumented-tests, rules-test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2

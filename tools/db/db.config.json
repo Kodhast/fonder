@@ -1,0 +1,15 @@
+{
+  "projectId": "dagboken-711d2",
+  "databaseId": "fonder",
+  "root": "users",
+  "schema": { "currentVersion": 1 },
+  "collections": [
+    { "name": "funds", "path": "users/{uid}/funds" },
+    { "name": "transactions", "path": "users/{uid}/transactions" },
+    { "name": "switchWatches", "path": "users/{uid}/switchWatches" },
+    { "name": "suggestionRecords", "path": "users/{uid}/suggestionRecords" },
+    { "name": "suggestionDismissals", "path": "users/{uid}/suggestionDismissals" },
+    { "name": "settings", "path": "users/{uid}/settings" }
+  ],
+  "credentialsEnv": "FIREBASE_SERVICE_ACCOUNT"
+}

@@ -9,8 +9,8 @@ De generella skillsen kommer från pluginen `android@claude-android` och heter `
 Pluginen är generell; det som bara gäller Fonder står här, en sektion per pluginskill.
 **CLAUDE.md:s fem regler och repots egna skills går före båda.** Arkitekturen, paketträdet och
 datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i [README.md](../../../README.md); tekniska krav i
-[KRAVLISTA.md](../../../KRAVLISTA.md) (TP-serien). Fonder har ingen Firestore och därför inga
-security rules – `android:firebase-security-rules-auditor` gäller inte här.
+[KRAVLISTA.md](../../../KRAVLISTA.md) (TP-serien). Användardatan flyttar till Firestore (ADR-002, #341); appen läser ännu Room. Säkerhetsreglerna står i
+`firestore.rules` och granskas med `android:firebase-security-rules-auditor` när de ändras (testerna i `tools/db/test`).
 
 ## Baslinje (android:android-dev)
 
@@ -332,8 +332,9 @@ Release här; GUI → avsnittet Mockup här och `ui-style`.
   baslinjen (`ui-allowlist.txt` ur pluginens `regel4-check.mjs --baseline`) får bara krympa, och `cpdCheck`
   har ingen.
 - **Regel 5:** emulatorn i fler jobb än `instrumented-tests`.
-- **Integritet:** innehav, belopp, transaktioner eller tokens i loggar. Fonder har ingen
-  Firestore, så `android:firebase-security-rules-auditor` gäller inte.
+- **Integritet:** innehav, belopp, transaktioner eller tokens i loggar. Ändrad `firestore.rules` → en rad i
+  `tools/db/test/emulator/rules.test.mjs` för varje nytt fält eller ny samling, samma samlingar i
+  `tools/db/db.config.json`, och `android:firebase-security-rules-auditor` på reglerna.
 
 ## Issues (android:refine-issue)
 

@@ -1,0 +1,22 @@
+{
+  "name": "fonder-db",
+  "private": true,
+  "description": "Fonders databasverktyg: kodhast-db mot den namngivna databasen fonder (db.config.json) och testerna av firestore.rules mot emulatorn. Skill db-access.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "db": "kodhast-db",
+    "test": "node --test 'test/*.test.mjs'",
+    "test:emulator": "firebase emulators:exec --config ../../firebase.json --only firestore --project demo-fonder \"node --test --test-concurrency=1 'test/emulator/*.test.mjs'\""
+  },
+  "dependencies": {
+    "@kodhast/db": "github:Kodhast/db#v0.1.0",
+    "firebase-admin": "14.5.1"
+  },
+  "devDependencies": {
+    "firebase": "13.4.0",
+    "firebase-tools": "15.38.1"
+  }
+}
