@@ -49,7 +49,7 @@ De generella Android/Kotlin-skillsen kommer från pluginen (se nedan). De projek
 | Skill | När |
 |---|---|
 | `android-projekt` | Fonders delar av pluginens `android:`-skills (se nedan) – ladda alltid tillsammans med dem; mockupens data, länk och skärmdumpar; avsnitten Arbetsflöde, Issues och Release till `android:implement-issue`, `android:refine-issue` och `android:release`. |
-| `android-data-layer` | Repository/Room/DAO – cachen i Room. Användardatan i Firestore: `android:firestore-data-layer`. |
+| `android-data-layer` | Repository/Room/DAO – cachen i Room och de gamla användartabellerna som flytten läser (till steg F). Användardatan i Firestore: `android:firestore-data-layer`. |
 | `data-safety-backup` | Regel 1 — persisterad data, backup-kontraktet, rundturen. |
 | `testing-strategy` | Regel 2 i Fonder — nivåer, fakes, kommandon och den flakiness som redan bitit. Det generella: `android:testing-strategy`. |
 | `requirements-kravlista` | Regel 3 — ID-serier, hur en kravrad skrivs här, historiken. |

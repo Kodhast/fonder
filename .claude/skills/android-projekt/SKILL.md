@@ -208,16 +208,18 @@ Pluginens skills är det generella (Kodhast/db, `kodhast-db`); här står bara F
   (`FonderDb` i `:core`). Samlingarna `funds`, `transactions`, `switchWatches`, `suggestionRecords`,
   `suggestionDismissals` och dokumentet `settings/app`; listan står i `FonderDb.COLLECTIONS` och `tools/db/db.config.json`
   (`FonderRulesTest` håller dem lika, `config.test.mjs` dessutom med rules). Cachen (kurser, valuta, metadata, exponeringar) ligger kvar i
-  Room och är aldrig Firestore-data.
+  Room och är aldrig Firestore-data; de gamla användartabellerna i Room läses bara av flytten (NFR-9) och tas bort i steg F.
 - **Id:n:** `transactions`, `switchWatches` och `suggestionRecords` har numeriska id:n som text
   (`FonderDb.LONG_ID_COLLECTIONS`, `SafeIds.newLongId`), eftersom de pekar på varandra och på målportföljen.
 - **`FonderStore`** (`data/firestore`) håller en delad lyssnare per samling (`SharedCollection`) och ett `Mutex` runt
-  läs–ändra–skriv; `RecordTransaction` är enda skrivvägen för transaktioner och byten. Spärren har högre gränser än
+  läs–ändra–skriv; `RecordTransaction` är enda skrivvägen för transaktioner och byten, utom återläsningen av en fil (`BackupRepository`). Spärren har högre gränser än
   bibliotekets förval (10 000/min, 100 000/dygn, motiveringen i `di/FirestoreModule`).
 - **Verktygen** i `tools/db` (`fonder-db`, `@kodhast/db` från taggen i `package.json`). Kör i katalogen:
   `npm run db -- stats` (eller `npx kodhast-db stats`). Låsfilen hämtar Kodhast/db via ssh, så installera med
   `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=ssh://git@github.com/ npm ci`.
   Nycklarna och återläsningen av veckobackupen: [docs/FIRESTORE-SETUP.md](../../../docs/FIRESTORE-SETUP.md).
+- **Nuvarande läge, avviker från pluginen:** Fonder använder db 0.1.0 utan `ListLimit`, medan `firestore.rules` kräver
+  `limit` på listfrågor (ARKITEKTUR.md → ADR-002, öppet). 0.2.0 (Kodhast/db#2) krävs före releasen.
 - **Känsligt:** allt i databasen är ekonomisk persondata (skill `data-privacy-security`). Belopp, andelar, kurser vid köp
   och innehavens namn visas bara när frågan gäller dem; svara hellre med antal per samling.
 
