@@ -43,7 +43,7 @@ class DataErrorMessageTest {
         assertEquals("Kunde inte läsa filen. Kontrollera att det är en giltig Handelsbanken-export.", context.getString(DataError.ImportUnreadable.toMessage()))
         assertEquals("Inga rader hittades i filen.", context.getString(DataError.ImportEmpty.toMessage()))
         assertEquals(
-            "Kunde inte läsa någon transaktion ur de valda filerna. Kontrollera att det är Handelsbankens avräkningsnotor (PDF) eller Avanzas transaktionsexport (Excel).",
+            "Kunde inte läsa någon transaktion ur de valda filerna. Kontrollera att det är avräkningsnotor (PDF) från Handelsbanken eller Avanza, eller Avanzas transaktionsexport (Excel).",
             context.getString(DataError.ImportNoTransactions.toMessage())
         )
     }

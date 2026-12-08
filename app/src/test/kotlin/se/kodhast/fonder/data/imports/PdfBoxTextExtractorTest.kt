@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,16 +39,35 @@ class PdfBoxTextExtractorTest {
         assertTrue(text, text.contains("Tva"))
     }
 
-    /** En minimal ensidig PDF med [line] i standardtypsnittet Helvetica, byggd för hand så att testet inte behöver PdfBox för att skapa den. */
-    private fun onePagePdf(line: String): ByteArray {
+    @Test
+    fun `formularfaltens varden lases med sitt namn och tomma falt utelamnas`() = runTest(dispatcher) {
+        // Som Avanzas avräkningsnota: värdena står i formulärfält, inte i sidtexten (IMP-12).
+        val content = extractor.extract(onePagePdf("Avrakningsnota", formFields = mapOf("isin_number" to "IE0000000307", "sum_3_value" to " ")))
+
+        assertTrue(content.text, content.text.contains("Avrakningsnota"))
+        assertEquals(mapOf("isin_number" to "IE0000000307"), content.formFields)
+    }
+
+    @Test
+    fun `en pdf utan formular har inga falt`() = runTest(dispatcher) {
+        assertEquals(emptyMap<String, String>(), extractor.extract(onePagePdf("Ett")).formFields)
+    }
+
+    /**
+     * En minimal ensidig PDF med [line] i standardtypsnittet Helvetica och textfälten [formFields] (namn till värde),
+     * byggd för hand så att testet inte behöver PdfBox för att skapa den.
+     */
+    private fun onePagePdf(line: String, formFields: Map<String, String> = emptyMap()): ByteArray {
         val stream = "BT /F1 12 Tf 72 720 Td ($line) Tj ET"
+        val fieldRefs = formFields.keys.indices.joinToString(" ") { "${it + 6} 0 R" }
+        val acroForm = if (formFields.isEmpty()) "" else " /AcroForm << /Fields [$fieldRefs] >>"
         val objects = listOf(
-            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Catalog /Pages 2 0 R$acroForm >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
             "<< /Length ${stream.length} >>\nstream\n$stream\nendstream",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-        )
+        ) + formFields.map { (name, value) -> "<< /FT /Tx /T ($name) /V ($value) >>" }
         val out = StringBuilder("%PDF-1.4\n")
         val offsets = objects.mapIndexed { index, body ->
             val offset = out.length
