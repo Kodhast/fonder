@@ -15,9 +15,9 @@ Relaterade krav: **NFR-1**, **NFR-3**, **TP-7**, **SET-6**, **SET-7**, **HEM-12*
 ## Kedjan (var datan passerar)
 
 ```
-Room + DataStore  →  BackupPayload  →  BackupSerializer.encode  →  JSON-sträng  ─┬→  SAF-fil (SET-6)
-       ▲                                                                         └→  Drive appDataFolder (SET-7)
-       └────  LocalBackupRepository.restore  ←  BackupSerializer.decode  ←  samma sträng
+Firestore (ADR-002)  →  BackupPayload  →  BackupSerializer.encode  →  JSON-sträng  ─┬→  SAF-fil (SET-6)
+       ▲                                                                            └→  Drive appDataFolder (SET-7)
+       └────  FirestoreBackupRepository.restore  ←  BackupSerializer.decode  ←  samma sträng
 ```
 
 Filer under `data/repository/`:
@@ -28,11 +28,11 @@ Filer under `data/repository/`:
   `BackupFormatException` med `Reason.UNSUPPORTED_VERSION` / `Reason.UNREADABLE`.
 - **`BackupRepository.kt`** — interfacet (`export(): Result<String>`,
   `restore(json): Result<RestoreSummary>`, `snapshot(): BackupPayload`, `observeChanges()`) och
-  `LocalBackupRepository`. `snapshot` är samma läsning som `export` gör, oserialiserad;
-  `observeChanges` signalerar (grovt, via Room-`InvalidationTracker` på kontraktets tabeller och, via
-  `contractSettingChanges`, de DataStore-värden som räknas i fingeravtrycket – bara vid verklig ändring) att
-  något kan ha ändrats. Ny tabell i kontraktet → lägg entitetens `TABLE_NAME` i
-  `CONTRACT_TABLES` också, annars missar Hems påminnelse (HEM-12) ändringar i den.
+  `FirestoreBackupRepository` (sedan #341 steg C: användardatan ur `FonderStore`, mappad med `BackupDocuments`).
+  `snapshot` är samma läsning som `export` gör, oserialiserad; `observeChanges` signalerar (grovt, via samlingarnas
+  delade lyssnare och, via `contractSettingChanges`, de val som räknas i fingeravtrycket – bara vid verklig ändring)
+  att något kan ha ändrats. Ny samling i kontraktet → lägg den i `FonderStore.userLists` också, annars missar Hems
+  påminnelse (HEM-12) ändringar i den.
 
 **Kontraktet är en `String`, inte en `Uri` eller en fil.** Transporten hör inte hemma i
 repositoryt: SAF skriver strängen (SET-6) och Drive `appDataFolder` skriver samma sträng
@@ -105,11 +105,12 @@ BackupPayload ⇄ UserData (BackupDocuments.kt, :app) ⇄ UserCollections + code
 
 ## Checklista: nytt fält på en befintlig kontraktsbärande modell
 
-1. Lägg fältet på Room-entiteten **och** skriv migreringen (skill `room-migrations`).
-2. Lägg fältet på domänmodellen.
+1. Lägg fältet på domänmodellen och i dess codec i `:core` `data/firestore` (och i `firestore.rules` med test, ADR-002).
+   Room-entiteterna för användardatan ändras inte längre (de läses bara av flytten, steg D).
+2. Fältet följer med i Firestore genom codecen.
 3. Lägg fältet i `BackupPayload` — **med default-värde**, annars går äldre
    säkerhetskopior sönder vid inläsning.
-4. Fyll fältet i `LocalBackupRepository.export()` och skriv tillbaka det i `restore()`.
+4. Fyll fältet i mappningen `BackupDocuments` (`BackupPayload` ↔ dokument) åt båda hållen.
 5. **Fältvakten i `BackupSerializerTest` kommer att falla.** Det är meningen: den låser
    formatets nyckelmängd per modell, så ett nytt fält kräver ett medvetet beslut i stället
    för att tyst falla ur formatet. Uppdatera vakten *efter* att fältet faktiskt är med.
@@ -135,7 +136,7 @@ BackupPayload ⇄ UserData (BackupDocuments.kt, :app) ⇄ UserCollections + code
 | Test | Plats | Vad det skyddar |
 |---|---|---|
 | Fältvakt + serialisering | `test/.../data/repository/BackupSerializerTest.kt` | Formatets nyckelmängd per modell; versionsavvisning; att en trasig fil ger `UNREADABLE` och inte en halv inläsning. |
-| Rundtur | `androidTest/.../data/repository/BackupRoundTripTest.kt` | backup → SET-1-tömning → restore mot **riktig** Room och **riktig** DataStore. |
+| Rundtur | `test/.../data/repository/BackupRoundTripTest.kt` (Robolectric) | backup → SET-1-tömning → restore mot användardatan i db-bibliotekets fejk (appens codecs), Rooms cache och **riktig** DataStore. |
 | Migrering | `androidTest/.../data/room/MigrationXYTest.kt` | Att schemaändringen inte tappar data (skill `room-migrations`). |
 | Firestore-rundtur + fältvakt | `test/.../data/repository/BackupDocumentsTest.kt` | `BackupPayload` → dokument (db-testings `FakeCollections`) → `BackupPayload`, med `fullBackupPayload()` (`BackupFixtures.kt`, delad med `BackupSerializerTest`). |
 | Codecs, rules-paritet | `core/src/test/.../data/firestore/` | Fixturen, tolerans för saknat/okänt, `FonderRules` mot `firestore.rules` och `violations.json`. |

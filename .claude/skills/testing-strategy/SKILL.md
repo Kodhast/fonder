@@ -25,7 +25,8 @@ Krav: NFR-2 (tester), NFR-1 (rundtur), NFR-3 (migrering) i KRAVLISTA.md.
 | Rules mot emulatorn, `tools/db` | `tools/db/test/` (`npm test`; `npm run test:emulator` kräver Java och laddar ner emulatorn) | node:test, Firebase-emulatorn | `rules.yml` (på begäran och vid release) |
 | Room-DAO | `app/src/androidTest/…/data/room/*DaoTest.kt` | AndroidX Test, in-memory Room | `instrumented-tests` (bara PR) |
 | Migrering | `app/src/androidTest/…/data/room/MigrationXYTest.kt` | rå `SQLiteDatabase` (skill `room-migrations`) | `instrumented-tests` |
-| Backup-rundtur | `app/src/androidTest/…/data/repository/BackupRoundTripTest.kt` | riktig Room + riktig DataStore | `instrumented-tests` |
+| Backup-rundtur | `app/src/test/…/data/repository/BackupRoundTripTest.kt` | Robolectric: användardatan i `FakeCollections` (`TestFonderData`), Rooms cache, riktig DataStore | `android.yml` |
+| Repositories mot Firestore | `app/src/test/…/data/repository/Firestore*RepositoryTest.kt`, `data/firestore/FonderStoreTest.kt` | JUnit4, `TestFonderData` (db-testings `FakeCollections`); felvägar med `SilentAndroidLog` | `android.yml` |
 | Compose-UI (skärmar och komponenter) | `app/src/androidTest/…/ui/**` | `createComposeRule` mot `*Content` | `instrumented-tests` |
 | WorkManager-schemaläggning | `app/src/androidTest/…/worker/` | `work-testing` | `instrumented-tests` |
 | Compose-UI i JVM | `app/src/test/…/ui/**` (först: `ui/components/EmptyStateTest.kt`) | Robolectric (`@RunWith(RobolectricTestRunner::class)`) + `createComposeRule`; SDK, mått och `Application` i `app/src/test/resources/robolectric.properties` | `android.yml` (`build-and-test`) |

@@ -18,6 +18,7 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
+import se.kodhast.fonder.testing.testPreferences
 
 /** HEM-12/SET-7: anteckningen av en kopia och påminnelsen som räknas ur den. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -29,7 +30,7 @@ class BackupStatusRepositoryTest {
     private val dispatcher = StandardTestDispatcher()
     private val backup = FakeBackupRepository()
 
-    private fun preferences() = PreferencesRepository(
+    private fun preferences() = testPreferences(
         PreferenceDataStoreFactory.create(
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("backup_status.preferences_pb") }

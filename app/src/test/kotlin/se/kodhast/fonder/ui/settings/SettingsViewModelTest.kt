@@ -68,6 +68,7 @@ import se.kodhast.fonder.domain.usecase.DriveBackupFile
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.testing.testPreferences
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -137,11 +138,11 @@ class SettingsViewModelTest {
     /** Uppsamlade auktoriseringsintent — UI:t startar dem, testet räknar dem. */
     private val authorizationRequests = mutableListOf<PendingIntent>()
 
-    private fun viewModel(preferences: PreferencesRepository = PreferencesRepository(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeDriveRepo, BackupStatusRepository(fakeBackupRepo, preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
+    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeDriveRepo, BackupStatusRepository(fakeBackupRepo, preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
 
     @Test
     fun `clearDatabase anropar repository och satter databaseCleared i uiState`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         // Tom-markören pekar på en körning som töms med databasen — den får inte dölja nästa plan.
         preferences.setSwitchPlanEmptiedAt(5_000)
         // Notisloggen (issue #311) pekar på förslag och byten som töms; valet är en inställning och står kvar.
@@ -197,7 +198,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `lastPriceSyncEpochMillis speglar preferences efter en uppdatering (SET-2)`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         val vm = viewModel(preferences)
 
         vm.uiState.test {
@@ -377,7 +378,7 @@ class SettingsViewModelTest {
     @Test
     fun `vald bevakningstid sparas visas och ber om en omrakning`() = runTest(dispatcher) {
         // Bakgrundskörningen stänger då byten som passerat den nya tiden och räknar om likviden på väg.
-        val preferencesRepository = PreferencesRepository(dataStore)
+        val preferencesRepository = testPreferences(dataStore)
         val vm = viewModel(preferencesRepository)
 
         vm.uiState.test {
@@ -392,7 +393,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `samma bevakningstid igen eller en otillaten tid kostar ingen skanning`() = runTest(dispatcher) {
-        val preferencesRepository = PreferencesRepository(dataStore)
+        val preferencesRepository = testPreferences(dataStore)
         val vm = viewModel(preferencesRepository)
 
         vm.onEvent(SettingsEvent.SetSwitchWatchTtl(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS))
@@ -407,7 +408,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `vald bank sparas visas och gor jamforelserna inaktuella med en omrakning`() = runTest(dispatcher) {
-        val preferencesRepository = PreferencesRepository(dataStore)
+        val preferencesRepository = testPreferences(dataStore)
         val vm = viewModel(preferencesRepository)
 
         vm.uiState.test {
@@ -429,7 +430,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `samma bank igen kostar ingen skanning men valet sparas`() = runTest(dispatcher) {
-        val preferencesRepository = PreferencesRepository(dataStore)
+        val preferencesRepository = testPreferences(dataStore)
         val vm = viewModel(preferencesRepository)
 
         vm.onEvent(SettingsEvent.SetTradingPlatform(TradingPlatform.HANDELSBANKEN))
@@ -457,7 +458,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `reglaget pa med behorighet sparas och visas pa - av sparas och visas av`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         val vm = viewModel(preferences)
 
         vm.uiState.test {
@@ -477,7 +478,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `nekad behorighet slar av installningen och raden sager hur man tillater`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         preferences.setNotificationsEnabled(true)
         val vm = viewModel(preferences)
 
@@ -501,7 +502,7 @@ class SettingsViewModelTest {
     @Test
     fun `aterstalld installning utan behorighet visas av utan att nagot skrivs`() = runTest(dispatcher) {
         // En backup från en annan telefon återställd hit: inställningen är på, behörigheten saknas.
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         preferences.setNotificationsEnabled(true)
         val vm = viewModel(preferences)
 
@@ -559,7 +560,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `valt referens-ISIN sparas och startar en skanning`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         fakeFundMetadataRepo.metadataByIsin = mapOf("SE0011527613" to benchmarkMetadata())
         val vm = viewModel(preferences)
 
@@ -574,7 +575,7 @@ class SettingsViewModelTest {
     @Test
     fun `en katalogfond utan ISIN slas upp innan den sparas`() = runTest(dispatcher) {
         // Katalogens träffar saknar ISIN — hela jämförelsekedjan är ISIN-nycklad.
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         isinByFundId = mapOf("SHB1" to "SE0011527613")
         val vm = viewModel(preferences)
 
@@ -588,7 +589,7 @@ class SettingsViewModelTest {
     fun `en fond vars ISIN inte gar att sla upp sparas inte alls`() = runTest(dispatcher) {
         // Ett sparat fond-id som inget annat lager kan använda hade gett ett val som såg gjort
         // ut men aldrig gav en kurva.
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         val vm = viewModel(preferences)
 
         vm.uiState.test {
@@ -607,7 +608,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `rensat val faller tillbaka pa appens referens`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         preferences.setChosenBenchmarkIsin("SE0011527613")
         val vm = viewModel(preferences)
 
@@ -619,7 +620,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `det egna valet visas med fondens namn ur cachen`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         fakeFundMetadataRepo.metadataByIsin = mapOf("SE0011527613" to benchmarkMetadata())
         preferences.setChosenBenchmarkIsin("SE0011527613")
         val vm = viewModel(preferences)
@@ -636,7 +637,7 @@ class SettingsViewModelTest {
     @Test
     fun `en vald ETF som inte bevakas visas med sitt namn, inte sitt ISIN`() = runTest(dispatcher) {
         // HEM-10: metadatacachen har bara bevakade ETF:er; den valda slås upp innan valet sparas.
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         fakeFundMetadataRepo.etfFactsByIsin = mapOf("IE0000NT1001" to benchmarkMetadata().copy(isin = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF"))
         val vm = viewModel(preferences)
 
@@ -655,7 +656,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `ett senare val av jämförelsefond skrivs inte över av ett långsamt ETF-uppslag`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         val gate = CompletableDeferred<Unit>()
         fakeFundMetadataRepo.beforeCacheEtfFacts = { gate.await() }
         val vm = viewModel(preferences)
@@ -672,7 +673,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `en ETF sparas som jämförelsefond även när uppslaget av namnet kastar`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         fakeFundMetadataRepo.beforeCacheEtfFacts = { throw IllegalStateException("databasen låst") }
         val vm = viewModel(preferences)
 
@@ -684,7 +685,7 @@ class SettingsViewModelTest {
 
     @Test
     fun `ett val vars namn inte finns i cachen visas som ISIN, aldrig tomt`() = runTest(dispatcher) {
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         preferences.setChosenBenchmarkIsin("SE0011527613")
         val vm = viewModel(preferences)
 
@@ -855,7 +856,7 @@ class SettingsViewModelTest {
             override suspend fun downloadLatest(): DriveResult<String> = DriveResult.NoBackupFound
             override suspend fun list(): DriveResult<List<DriveBackupFile>> = DriveResult.Success(emptyList())
         }
-        val preferences = PreferencesRepository(dataStore)
+        val preferences = testPreferences(dataStore)
         val vm = SettingsViewModel(
             preferences,
             fakeTransactionRepo,

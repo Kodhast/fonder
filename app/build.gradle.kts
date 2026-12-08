@@ -217,6 +217,9 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)
+    // Användardatan i Firestore offline-först (ADR-002, #341 steg C): db-biblioteket och Firestore-SDK:t ur samma BoM.
+    implementation(libs.kodhast.db.firestore)
+    implementation(libs.firebase.firestore)
     // Explicit, inte transitivt: FirebaseAuthRepository importerar kotlinx.coroutines.tasks.await
     // direkt, och versionen måste följa projektets övriga coroutines-version.
     implementation(libs.kotlinx.coroutines.play.services)
@@ -258,5 +261,7 @@ dependencies {
     androidTestImplementation(libs.turbine)
     androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.hilt.android.testing)
+    // FakeCollections i stället för Firestore i Hilt-testerna (FakeFirestoreModule)
+    androidTestImplementation(libs.kodhast.db.testing)
     kspAndroidTest(libs.hilt.compiler)
 }

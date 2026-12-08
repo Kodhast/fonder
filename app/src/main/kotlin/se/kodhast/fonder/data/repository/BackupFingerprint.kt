@@ -32,7 +32,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
  *
  * - Valet "Sök hos" i Fondsök (`fundSearchChoice`, NAV-3) — ingår i säkerhetskopian så att det följer med en
  *   återställning, men är ett sökläge och inget innehav: att byta sökkälla ska inte ge en påminnelse om ny
- *   kopia. [LocalBackupRepository.observeChanges] signalerar därför inte heller på det.
+ *   kopia. [FirestoreBackupRepository.observeChanges] signalerar därför inte heller på det.
  *
  * Avståendena (HEM-14) är användarens val och räknas oförändrade, liksom banken (`tradingPlatform`, SET-13):
  * till skillnad från "Sök hos" styr den vilka råd appen ger.

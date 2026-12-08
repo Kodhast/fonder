@@ -36,6 +36,7 @@ import se.kodhast.fonder.domain.usecase.FundMetadataFreshness
 import se.kodhast.fonder.domain.usecase.FundNameKey
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.testing.XNAS_SEARCH_HITS
+import se.kodhast.fonder.testing.testPreferences
 
 private class FakeAvanzaSource(var response: String = """{"fundListViews":[],"totalNoFunds":0,"filterCounts":{}}""") : AvanzaSource {
     var lastRequestBody: String? = null
@@ -139,7 +140,7 @@ class FundMetadataRepositoryTest {
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>(), any()) } returns 0
         dataStore = PreferenceDataStoreFactory.create(produceFile = { tempFolder.newFile("fund_metadata_test.preferences_pb") })
-        preferencesRepository = PreferencesRepository(dataStore)
+        preferencesRepository = testPreferences(dataStore)
     }
 
     @After

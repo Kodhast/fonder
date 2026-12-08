@@ -83,6 +83,7 @@ import se.kodhast.fonder.testing.holdRecentWithLongHistory
 import se.kodhast.fonder.testing.price
 import se.kodhast.fonder.testing.quoteOnly
 import se.kodhast.fonder.testing.testFundMetadata
+import se.kodhast.fonder.testing.testPreferences
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.fonder.worker.BackgroundWork
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
@@ -170,7 +171,7 @@ class HemViewModelTest {
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("hem_test.preferences_pb") }
         )
-        preferencesRepository = PreferencesRepository(dataStore)
+        preferencesRepository = testPreferences(dataStore)
     }
 
     @After fun tearDown() = Dispatchers.resetMain()

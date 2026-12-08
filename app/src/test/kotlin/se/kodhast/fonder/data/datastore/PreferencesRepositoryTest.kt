@@ -6,13 +6,12 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,6 +20,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import se.kodhast.fonder.data.firestore.AppSettings
+import se.kodhast.fonder.data.firestore.FonderDb
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.DownturnReaction
@@ -34,6 +35,9 @@ import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.testing.SilentAndroidLog
+import se.kodhast.fonder.testing.TestFonderData
+import se.kodhast.fonder.testing.testPreferences
 
 /**
  * Riskprofilens DataStore-rundtur (SET-3, issue #68) — genuin användardata, till skillnad
@@ -44,16 +48,29 @@ import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 class PreferencesRepositoryTest {
 
     @get:Rule
+    val log = SilentAndroidLog()
+
+    @get:Rule
     val tempFolder = TemporaryFolder()
 
     private lateinit var dataStore: DataStore<Preferences>
     private lateinit var repository: PreferencesRepository
+    private val data = TestFonderData()
 
     @Before
     fun setUp() {
         dataStore = PreferenceDataStoreFactory.create(produceFile = { tempFolder.newFile("preferences_test.preferences_pb") })
-        repository = PreferencesRepository(dataStore)
+        repository = testPreferences(dataStore, data)
     }
+
+    /** Skriver `settings/app` som det ligger i Firestore – t.ex. skrivet av en äldre eller nyare app. */
+    private val settingsPath get() = "users/${data.userScope.uid.value}/${FonderDb.SETTINGS.name}"
+
+    private fun storeSettings(doc: Map<String, Any?>) {
+        data.collections.store.set(settingsPath, AppSettings.ID, doc, merge = false)
+    }
+
+    private fun storedSettings(): Map<String, Any?>? = data.collections.store.documents.value[settingsPath]?.get(AppSettings.ID)
 
     @Test
     fun `riskProfile ar null innan nagon profil sparats`() = runTest {
@@ -98,6 +115,44 @@ class PreferencesRepositoryTest {
     }
 
     @Test
+    fun `en ny malfordelning ersatter den gamla helt, ocksa nivaer som inte langre finns`() = runTest {
+        // Firestore slår ihop nästlade maps vid merge: nivå 3 fick inte stå kvar bredvid den nya nivå 5.
+        storeSettings(mapOf("riskProfile" to mapOf("targetAllocation" to mapOf("3" to 1.0), "nytt" to 1L), "themeMode" to "DARK", "annat" to "x"))
+
+        repository.setRiskProfile(RiskProfile(targetAllocation = mapOf(5 to 1.0)))
+
+        assertEquals(mapOf(5 to 1.0), repository.riskProfile.first()?.targetAllocation)
+        // Andra fält, också ett som den här versionen inte känner, står kvar.
+        assertEquals(ThemeMode.DARK, repository.themeMode.first())
+        assertEquals("x", storedSettings()?.get("annat"))
+    }
+
+    @Test
+    fun `stangs lyssnaren innan valen visats far temat forvalet men formularens val inget varde`() = runTest {
+        // Temat vid start väntar inte; en riskprofil som inte gått att läsa får aldrig se ut som "ingen profil" i ett
+        // formulär som sedan sparas. Lyssnarna på testets schemaläggare, så att lyssnarens nya försök inte väntar på riktigt.
+        val local = TestFonderData(appScope = backgroundScope)
+        local.storeSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(3 to 1.0)), themeMode = ThemeMode.DARK))
+        local.tripBrake()
+        val repository = local.preferences(dataStore)
+
+        assertEquals(ThemeMode.AUTO, repository.themeMode.first())
+        assertNull(withTimeoutOrNull(5_000) { repository.riskProfile.first() })
+        assertNull(withTimeoutOrNull(5_000) { repository.targetPortfolio.first() })
+    }
+
+    @Test
+    fun `en aterstallning ersatter valen i sin helhet`() = runTest {
+        repository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 0.5, 4 to 0.5)))
+        repository.setThemeMode(ThemeMode.DARK)
+
+        repository.replaceUserSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(6 to 1.0))))
+
+        assertEquals(mapOf(6 to 1.0), repository.riskProfile.first()?.targetAllocation)
+        assertEquals(ThemeMode.AUTO, repository.themeMode.first())
+    }
+
+    @Test
     fun `en malfordelning rundturar genom DataStore`() = runTest {
         val profile = RiskProfile(
             targetAllocation = mapOf(3 to 0.25, 4 to 0.5, 5 to 0.25),
@@ -111,12 +166,11 @@ class PreferencesRepositoryTest {
     }
 
     @Test
-    fun `en rastext sparad i det gamla SET-3-formatet avkodas till en migrerad fordelning, aldrig till null`() = runTest {
-        // Regressionstest för dataförlustbuggen i issue #71: RiskProfile.riskProfile sväljer
-        // avkodningsfel tyst (runCatching { … }.getOrNull()) — en profil sparad av #68:s app-
-        // version (bara targetRiskLevel, aldrig targetAllocation) måste fortsätta avkodas.
-        val riskProfileKey = stringPreferencesKey("risk_profile")
-        dataStore.edit { it[riskProfileKey] = """{"targetRiskLevel":4}""" }
+    fun `en profil i det gamla SET-3-formatet avkodas till en migrerad fordelning, aldrig till null`() = runTest {
+        // Regressionstest för dataförlustbuggen i issue #71: en profil sparad av #68:s appversion (bara
+        // targetRiskLevel, aldrig targetAllocation) måste fortsätta avkodas – också i settings/app (ADR-002).
+        // DataStore-formatet täcks av LegacyUserSettingsTest.
+        storeSettings(mapOf("riskProfile" to mapOf("targetRiskLevel" to 4L)))
 
         val loaded = repository.riskProfile.first()
 
@@ -128,7 +182,6 @@ class PreferencesRepositoryTest {
     private val target = TargetPortfolio(
         listOf(TargetWeight("FOND1", 0.7), TargetWeight("FOND2", 0.15), TargetWeight("FOND3", 0.15))
     )
-    private val targetPortfolioKey = stringPreferencesKey("target_portfolio")
 
     @Test
     fun `targetPortfolio ar null innan nagot mal sparats`() = runTest {
@@ -153,13 +206,13 @@ class PreferencesRepositoryTest {
     }
 
     @Test
-    fun `en borttagen malportfolj lases som inget mal och nyckeln forsvinner`() = runTest {
+    fun `en borttagen malportfolj lases som inget mal och faltet tomms`() = runTest {
         repository.setTargetPortfolio(target)
 
         repository.clearTargetPortfolio()
 
         assertNull(repository.targetPortfolio.first())
-        assertNull(dataStore.data.first()[targetPortfolioKey])
+        assertNull(storedSettings()?.get("targetPortfolio"))
     }
 
     @Test
@@ -192,26 +245,24 @@ class PreferencesRepositoryTest {
 
     @Test
     fun `ett trasigt sparat varde lases som inget mal i stallet for att krascha`() = runTest {
-        dataStore.edit { it[targetPortfolioKey] = """{"weights":[{"fundId":"FOND1","wei""" }
+        storeSettings(mapOf("targetPortfolio" to "inte ett objekt"))
         assertNull(repository.targetPortfolio.first())
 
-        dataStore.edit { it[targetPortfolioKey] = "inte json alls" }
+        storeSettings(mapOf("targetPortfolio" to 42L))
         assertNull(repository.targetPortfolio.first())
     }
 
     @Test
     fun `ett lasbart men ogiltigt sparat varde lases som inget mal`() = runTest {
         // Summan 0,5 — kalkylatorn får aldrig räkna på ett mål som inte går att spara.
-        dataStore.edit { it[targetPortfolioKey] = """{"weights":[{"fundId":"FOND1","weight":0.5}]}""" }
+        storeSettings(mapOf("targetPortfolio" to mapOf("weights" to listOf(mapOf("fundId" to "FOND1", "weight" to 0.5)))))
 
         assertNull(repository.targetPortfolio.first())
     }
 
     @Test
     fun `ett varde med ett okant falt fran en nyare app lases anda`() = runTest {
-        dataStore.edit {
-            it[targetPortfolioKey] = """{"weights":[{"fundId":"FOND1","weight":1.0,"nytt":true}],"annat":1}"""
-        }
+        storeSettings(mapOf("targetPortfolio" to mapOf("weights" to listOf(mapOf("fundId" to "FOND1", "weight" to 1.0, "nytt" to true)), "annat" to 1L)))
 
         assertEquals(TargetPortfolio(listOf(TargetWeight("FOND1", 1.0))), repository.targetPortfolio.first())
     }
@@ -265,7 +316,7 @@ class PreferencesRepositoryTest {
     @Test
     fun `ett okant sparat varde lases som standardtiden`() = runTest {
         // En fil skriven av en nyare version, eller ett trasigt värde, ska inte ge ett godtyckligt fönster.
-        dataStore.edit { it[longPreferencesKey("switch_watch_ttl_days")] = 45L }
+        storeSettings(mapOf("switchWatchTtlDays" to 45L))
 
         assertEquals(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS, repository.switchWatchTtlDays.first())
     }
@@ -340,7 +391,7 @@ class PreferencesRepositoryTest {
     @Test
     fun `ett okant sparat Sok hos-varde lases som Avanza`() = runTest {
         // Ett värde från en nyare app eller ett trasigt värde ska ge förvalet, inte ett undantag.
-        dataStore.edit { it[stringPreferencesKey("fund_search_choice")] = "nordnet" }
+        storeSettings(mapOf("fundSearchChoice" to "nordnet"))
 
         assertEquals(FundSearchChoice.Avanza, repository.fundSearchChoice.first())
     }
@@ -368,7 +419,7 @@ class PreferencesRepositoryTest {
 
     @Test
     fun `ett okant sparat Handlar hos-varde lases som Handelsbanken`() = runTest {
-        dataStore.edit { it[stringPreferencesKey("trading_platform")] = "NORDNET" }
+        storeSettings(mapOf("tradingPlatform" to "NORDNET"))
 
         assertEquals(TradingPlatform.HANDELSBANKEN, repository.tradingPlatform.first())
         // Det råa värdet står kvar – säkerhetskopian skriver det användaren (eller en nyare app) sparat.
@@ -390,7 +441,7 @@ class PreferencesRepositoryTest {
             produceFile = { corruptFile }
         )
 
-        val repo = PreferencesRepository(corruptStore)
+        val repo = testPreferences(corruptStore)
 
         assertEquals(ThemeMode.AUTO, repo.themeMode.first())
         assertNull(repo.riskProfile.first())
@@ -405,7 +456,7 @@ class PreferencesRepositoryTest {
     fun `ett IO-fel vid lasning ger standardvarden i stallet for att kastas vidare`() = runTest {
         // Sista skyddet: även om filen inte är korrupt kan själva läsningen fela (t.ex. under
         // en pågående återställning). Flödena får aldrig kasta — de samlas i viewModelScope.
-        val repo = PreferencesRepository(FailingDataStore())
+        val repo = testPreferences(FailingDataStore())
 
         assertEquals(ThemeMode.AUTO, repo.themeMode.first())
         assertNull(repo.riskProfile.first())

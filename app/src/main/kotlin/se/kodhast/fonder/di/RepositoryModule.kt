@@ -27,18 +27,20 @@ import se.kodhast.fonder.data.repository.AvanzaFundExposureRepository
 import se.kodhast.fonder.data.repository.AvanzaFundMetadataRepository
 import se.kodhast.fonder.data.repository.AvanzaInstrumentSearchRepository
 import se.kodhast.fonder.data.repository.BackupRepository
+import se.kodhast.fonder.data.repository.DeviceStorage
 import se.kodhast.fonder.data.repository.DriveBackupRepository
+import se.kodhast.fonder.data.repository.FirestoreBackupRepository
+import se.kodhast.fonder.data.repository.FirestoreSuggestionDismissalRepository
+import se.kodhast.fonder.data.repository.FirestoreSuggestionRecordRepository
+import se.kodhast.fonder.data.repository.FirestoreSwitchWatchRepository
+import se.kodhast.fonder.data.repository.FirestoreTransactionRepository
 import se.kodhast.fonder.data.repository.FundExposureRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.GoogleDriveBackupRepository
 import se.kodhast.fonder.data.repository.HandelsbankenFundPriceRepository
 import se.kodhast.fonder.data.repository.InstrumentSearchRepository
-import se.kodhast.fonder.data.repository.LocalBackupRepository
-import se.kodhast.fonder.data.repository.RoomSuggestionDismissalRepository
-import se.kodhast.fonder.data.repository.RoomSuggestionRecordRepository
-import se.kodhast.fonder.data.repository.RoomSwitchWatchRepository
-import se.kodhast.fonder.data.repository.RoomTransactionRepository
+import se.kodhast.fonder.data.repository.RoomDeviceStorage
 import se.kodhast.fonder.data.repository.SuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.SuggestionRecordRepository
 import se.kodhast.fonder.data.repository.SwitchWatchRepository
@@ -51,7 +53,10 @@ import se.kodhast.fonder.worker.WorkManagerFundPriceRefreshScheduler
 abstract class RepositoryModule {
 
     @Binds
-    abstract fun bindTransactionRepository(impl: RoomTransactionRepository): TransactionRepository
+    abstract fun bindTransactionRepository(impl: FirestoreTransactionRepository): TransactionRepository
+
+    @Binds
+    abstract fun bindDeviceStorage(impl: RoomDeviceStorage): DeviceStorage
 
     @Binds
     abstract fun bindFundPriceRepository(impl: HandelsbankenFundPriceRepository): FundPriceRepository
@@ -66,13 +71,13 @@ abstract class RepositoryModule {
     abstract fun bindInstrumentSearchRepository(impl: AvanzaInstrumentSearchRepository): InstrumentSearchRepository
 
     @Binds
-    abstract fun bindSuggestionRecordRepository(impl: RoomSuggestionRecordRepository): SuggestionRecordRepository
+    abstract fun bindSuggestionRecordRepository(impl: FirestoreSuggestionRecordRepository): SuggestionRecordRepository
 
     @Binds
-    abstract fun bindSwitchWatchRepository(impl: RoomSwitchWatchRepository): SwitchWatchRepository
+    abstract fun bindSwitchWatchRepository(impl: FirestoreSwitchWatchRepository): SwitchWatchRepository
 
     @Binds
-    abstract fun bindSuggestionDismissalRepository(impl: RoomSuggestionDismissalRepository): SuggestionDismissalRepository
+    abstract fun bindSuggestionDismissalRepository(impl: FirestoreSuggestionDismissalRepository): SuggestionDismissalRepository
 
     @Binds
     abstract fun bindFondlistaHtmlSource(impl: HandelsbankenFondlistaClient): FondlistaHtmlSource
@@ -96,7 +101,7 @@ abstract class RepositoryModule {
     abstract fun bindImportFileReader(impl: ContentResolverImportFileReader): ImportFileReader
 
     @Binds
-    abstract fun bindBackupRepository(impl: LocalBackupRepository): BackupRepository
+    abstract fun bindBackupRepository(impl: FirestoreBackupRepository): BackupRepository
 
     @Binds
     abstract fun bindDriveBackupRepository(impl: GoogleDriveBackupRepository): DriveBackupRepository

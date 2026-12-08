@@ -1,15 +1,14 @@
 package se.kodhast.fonder.data.repository
 
-import androidx.room.withTransaction
 import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import se.kodhast.fonder.data.room.AppDatabase
-import se.kodhast.fonder.data.room.daos.SwitchWatchDao
-import se.kodhast.fonder.data.room.entities.SwitchWatchCandidateEntity
-import se.kodhast.fonder.data.room.entities.SwitchWatchWithCandidates
+import se.kodhast.db.schema.SafeIds
+import se.kodhast.fonder.data.firestore.FonderStore
+import se.kodhast.fonder.data.firestore.LongIds
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
@@ -62,7 +61,7 @@ interface SwitchWatchRepository {
      *
      * Med [soldAtEpochDay] (en annan dag än bevakningens — efter att användaren tillfrågats,
      * issue #144) flyttas säljdagen dit och kandidaternas nollpunkt nollas i samma
-     * databastransaktion: nollpunkten är ankrad på den gamla dagen och mäter annars en utveckling
+     * skrivning: nollpunkten är ankrad på den gamla dagen och mäter annars en utveckling
      * från fel dag. Kandidaterna själva — även de manuellt tillagda — ligger kvar. Är dagen
      * densamma som bevakningens rörs ingen nollpunkt.
      *
@@ -90,7 +89,7 @@ interface SwitchWatchRepository {
     suspend fun fillMissingTargetLevel(watchId: Long, targetLevel: Int): Boolean
 
     /**
-     * Användarens val av målnivå på skärmen (ANA-13, issue #150). I **en** databastransaktion:
+     * Användarens val av målnivå på skärmen (ANA-13, issue #150). I **en** skrivning:
      * nivån skrivs och appens förslag ([SwitchWatchCandidateSource.AUTO]) tas bort — de hörde till
      * den gamla nivån — medan de handplockade ligger kvar. Anroparen fyller sedan på med förslag på
      * den nya nivån ([addAutoCandidates]). Bara en öppen bevakning, och bara när nivån faktiskt ändras.
@@ -127,17 +126,21 @@ interface SwitchWatchRepository {
     /**
      * Som [addCandidates], för appens förslag hämtade för [targetLevel] och [indexOnly] — skrivs
      * **bara** om bevakningen fortfarande är öppen med just den nivån och det filtret, prövat i samma
-     * databastransaktion som insättningen. Ett svar på en sökning som hann bli inaktuell (användaren
+     * skrivning som insättningen. Ett svar på en sökning som hann bli inaktuell (användaren
      * bytte nivå medan källan svarade) läggs alltså aldrig till på fel nivå (issue #150).
      *
      * @return antalet kandidater som faktiskt lades till; 0 när valet ändrats under tiden.
      */
     suspend fun addAutoCandidates(watchId: Long, targetLevel: Int, indexOnly: Boolean, candidates: List<SwitchWatchCandidate>): Int
 
-    suspend fun removeCandidate(candidateId: Long)
+    /**
+     * Tar bort kandidaten [isin] ur bevakningen [watchId]. En kandidat identifieras med sitt ISIN inom bevakningen – en
+     * bevakning har aldrig samma fond två gånger ([addCandidates]) – eftersom kandidaterna saknar egna id:n i Firestore.
+     */
+    suspend fun removeCandidate(watchId: Long, isin: String)
 
-    /** Ankrar kandidatens nollpunkt en gång, se [SwitchWatchCandidate.navAtStart]. */
-    suspend fun setNavAtStart(candidateId: Long, nav: Double, epochDay: Long)
+    /** Ankrar kandidatens nollpunkt en gång, se [SwitchWatchCandidate.navAtStart]. Kandidaten identifieras som i [removeCandidate]. */
+    suspend fun setNavAtStart(watchId: Long, isin: String, nav: Double, epochDay: Long)
 
     /**
      * Stänger bevakningen. [boughtIsin] och [buyTransactionId] bara vid
@@ -172,25 +175,42 @@ interface SwitchWatchRepository {
     suspend fun replaceAll(watches: List<SwitchWatch>)
 }
 
+/**
+ * Det pågående bytet i Firestore (ADR-002, #341 steg C) – samlingen `switchWatches`, kandidaterna inbäddade i sin
+ * bevakning. Varje ändring läser bevakningen ur cachen och skriver de fält som ändrats, under [FonderStore.locked]: det
+ * som i Room var en villkorad `UPDATE … WHERE` (stäng bara en öppen, koppla bara en okopplad) prövas här på den lästa
+ * bevakningen, och låset gör att ingen annan skrivning i appen kommer emellan (ADR-002 punkt 3b).
+ */
 @Singleton
-class RoomSwitchWatchRepository @Inject constructor(
-    private val database: AppDatabase,
-    private val dao: SwitchWatchDao
+class FirestoreSwitchWatchRepository @Inject constructor(
+    private val store: FonderStore
 ) : SwitchWatchRepository {
 
-    override fun observeOpen(): Flow<List<SwitchWatch>> = dao.observeOpen().map { list -> list.map(SwitchWatchWithCandidates::toDomain) }
+    private val watches get() = store.switchWatches
 
-    override fun observeClosedSince(epochDay: Long): Flow<List<SwitchWatch>> = dao.observeClosedSince(epochDay).map { list -> list.map(SwitchWatchWithCandidates::toDomain) }
+    /** Alla bevakningar, kandidaterna i visningsordning. */
+    private val all: Flow<List<SwitchWatch>> = watches.values.map { list -> list.map(SwitchWatch::withSortedCandidates) }
 
-    override fun observe(id: Long): Flow<SwitchWatch?> = dao.observeById(id).map { it?.toDomain() }
+    override fun observeOpen(): Flow<List<SwitchWatch>> = all.map { list ->
+        list.filter { it.isOpen }.sortedWith(compareByDescending<SwitchWatch> { it.soldAtEpochDay }.thenByDescending { it.id })
+    }
 
-    override fun observeFromSuggestions(): Flow<List<SwitchWatch>> = dao.observeFromSuggestions().map { list -> list.map(SwitchWatchWithCandidates::toDomain) }
+    override fun observeClosedSince(epochDay: Long): Flow<List<SwitchWatch>> = all.map { list ->
+        list.filter { (it.closedAtEpochDay ?: return@filter false) >= epochDay }
+            .sortedWith(compareByDescending<SwitchWatch> { it.closedAtEpochDay }.thenByDescending { it.id })
+    }
 
-    override suspend fun getAll(): List<SwitchWatch> = dao.getAll().map(SwitchWatchWithCandidates::toDomain)
+    override fun observe(id: Long): Flow<SwitchWatch?> = if (SafeIds.isSafe(id)) watches.observe(LongIds.text(id)).map { it?.withSortedCandidates() } else flowOf(null)
 
-    override suspend fun hasOpenFor(sellIsin: String, soldAtEpochDay: Long): Boolean = dao.hasOpenFor(sellIsin, soldAtEpochDay)
+    override fun observeFromSuggestions(): Flow<List<SwitchWatch>> = all.map { list -> list.filter { it.sourceRecordId != null }.sortedBy { it.id } }
 
-    override suspend fun findOpenWithoutTransactionFor(sellIsin: String, soldAtEpochDay: Long): SwitchWatch? = dao.getOpenWithoutTransactionFor(sellIsin, soldAtEpochDay).firstOrNull()?.toDomain()
+    override suspend fun getAll(): List<SwitchWatch> = stored().sortedBy { it.id }
+
+    override suspend fun hasOpenFor(sellIsin: String, soldAtEpochDay: Long): Boolean = stored().any { it.isOpen && it.sellIsin == sellIsin && it.soldAtEpochDay == soldAtEpochDay }
+
+    override suspend fun findOpenWithoutTransactionFor(sellIsin: String, soldAtEpochDay: Long): SwitchWatch? = stored()
+        .filter { it.isOpen && it.sellIsin == sellIsin && it.soldAtEpochDay == soldAtEpochDay && it.sellTransactionId == null }
+        .minByOrNull { it.id }
 
     override suspend fun linkSellTransaction(
         watchId: Long,
@@ -199,100 +219,99 @@ class RoomSwitchWatchRepository @Inject constructor(
         soldAtEpochDay: Long?,
         sourceRecordId: Long?,
         targetLevel: Int?
-    ): Boolean = database.withTransaction {
-        val current = dao.getById(watchId)?.watch ?: return@withTransaction false
-        val linked = if (soldAtEpochDay == null || soldAtEpochDay == current.soldAtEpochDay) {
-            dao.linkSellTransaction(watchId, transactionId, proceedsKr) == 1
-        } else {
-            // Länk, dag och nollpunkt i **en** transaktion: en flyttad dag med gamla nollpunkter
-            // kvar hade mätt kandidaterna från fel dag tills nästa hämtning råkade skriva om dem.
-            val moved = dao.linkSellTransactionOnDay(watchId, transactionId, proceedsKr, soldAtEpochDay) == 1
-            if (moved) dao.resetCandidateAnchors(watchId)
-            moved
+    ): Boolean = modify(watchId) { current ->
+        // Aldrig över en befintlig länk, och aldrig en stängd bevakning – den har ett avslut.
+        if (current.sellTransactionId != null || !current.isOpen) return@modify null
+        var linked = current.copy(sellTransactionId = transactionId, proceedsKr = proceedsKr)
+        if (soldAtEpochDay != null && soldAtEpochDay != current.soldAtEpochDay) {
+            // Länk, dag och nollpunkt i **en** skrivning: en flyttad dag med gamla nollpunkter kvar hade mätt
+            // kandidaterna från fel dag tills nästa hämtning råkade skriva om dem (issue #144).
+            linked = linked.copy(
+                soldAtEpochDay = soldAtEpochDay,
+                candidates = linked.candidates.map { it.copy(navAtStart = null, navAtStartEpochDay = null) }
+            )
         }
-        if (linked && sourceRecordId != null && targetLevel != null) dao.adoptSuggestion(watchId, sourceRecordId, targetLevel)
+        // En bevakning utan förslag tar över planraden den kopplades för (BYT-1); en ur ett annat förslag skrivs aldrig om.
+        if (sourceRecordId != null && targetLevel != null && current.sourceRecordId == null) {
+            linked = linked.copy(sourceRecordId = sourceRecordId, targetLevel = targetLevel)
+        }
         linked
     }
 
-    override suspend fun hasOpenForTransaction(sellTransactionId: Long): Boolean = dao.hasOpenForTransaction(sellTransactionId)
+    override suspend fun hasOpenForTransaction(sellTransactionId: Long): Boolean = stored().any { it.isOpen && it.sellTransactionId == sellTransactionId }
 
-    override suspend fun isLinkedToTransaction(transactionId: Long): Boolean = dao.isLinkedToTransaction(transactionId)
+    override suspend fun isLinkedToTransaction(transactionId: Long): Boolean = stored().any { it.sellTransactionId == transactionId || it.buyTransactionId == transactionId }
 
-    override suspend fun fillMissingTargetLevel(watchId: Long, targetLevel: Int): Boolean = dao.fillMissingTargetLevel(watchId, targetLevel) == 1
-
-    override suspend fun start(watch: SwitchWatch): Long {
-        val row = SwitchWatchWithCandidates.fromDomain(watch)
-        // Bevakningen och dess kandidater i **en** transaktion: en avbruten start ska inte
-        // kunna lämna en tom bevakning som ser ut som "inga alternativ hittades".
-        return database.withTransaction {
-            val id = dao.insertWatch(row.watch.copy(id = 0))
-            val candidates = watch.candidates
-                .take(SwitchWatchCalc.MAX_CANDIDATES)
-                .mapIndexed { index, candidate ->
-                    SwitchWatchCandidateEntity.fromDomain(candidate.copy(id = 0, position = index), watchId = id)
-                }
-            if (candidates.isNotEmpty()) dao.insertCandidates(candidates)
-            id
-        }
+    override suspend fun fillMissingTargetLevel(watchId: Long, targetLevel: Int): Boolean = modify(watchId) { current ->
+        current.takeIf { it.targetLevel == null }?.copy(targetLevel = targetLevel)
     }
 
-    override suspend fun setTargetLevel(watchId: Long, targetLevel: Int): Boolean = changeSelection(watchId) { dao.setTargetLevel(watchId, targetLevel) }
+    override suspend fun start(watch: SwitchWatch): Long = store.locked {
+        val id = watches.newLongId()
+        val candidates = watch.candidates
+            .take(SwitchWatchCalc.MAX_CANDIDATES)
+            .mapIndexed { index, candidate -> candidate.copy(id = 0, watchId = id, position = index) }
+        // Bevakningen och dess kandidater i **ett** dokument: en avbruten start kan inte lämna en tom bevakning.
+        watches.upsert(watch.copy(id = id, candidates = candidates))
+        id
+    }
 
-    override suspend fun setIndexOnly(watchId: Long, indexOnly: Boolean): Boolean = changeSelection(watchId) { dao.setIndexOnly(watchId, indexOnly) }
+    override suspend fun setTargetLevel(watchId: Long, targetLevel: Int): Boolean = changeSelection(watchId) { current ->
+        current.takeIf { it.targetLevel != targetLevel }?.copy(targetLevel = targetLevel)
+    }
 
-    /** Valet och borttagningen av appens förslag i **en** transaktion — aldrig en ny nivå med den gamlas förslag kvar. */
-    private suspend fun changeSelection(watchId: Long, write: suspend () -> Int): Boolean = database.withTransaction {
-        val changed = write() == 1
-        if (changed) dao.deleteAutoCandidates(watchId, SwitchWatchCandidateSource.MANUELL.name)
-        changed
+    override suspend fun setIndexOnly(watchId: Long, indexOnly: Boolean): Boolean = changeSelection(watchId) { current ->
+        current.takeIf { it.indexOnly != indexOnly }?.copy(indexOnly = indexOnly)
+    }
+
+    /**
+     * Valet och borttagningen av appens förslag i **en** skrivning – aldrig en ny nivå med den gamlas förslag kvar. Bara
+     * en öppen bevakning. "Inte manuell" i stället för "AUTO", så att en okänd källa också räknas som appens.
+     */
+    private suspend fun changeSelection(watchId: Long, choose: (SwitchWatch) -> SwitchWatch?): Boolean = modify(watchId) { current ->
+        if (!current.isOpen) return@modify null
+        choose(current)?.let { chosen -> chosen.copy(candidates = chosen.candidates.filter { it.source == SwitchWatchCandidateSource.MANUELL }) }
     }
 
     override suspend fun addCandidates(watchId: Long, candidates: List<SwitchWatchCandidate>): Int {
         if (candidates.isEmpty()) return 0
-        return database.withTransaction {
-            val existing = dao.getById(watchId) ?: return@withTransaction 0
-            insertWithinCap(existing, candidates)
-        }
+        return addWithinCap(watchId, candidates) { true }
     }
 
     override suspend fun addAutoCandidates(watchId: Long, targetLevel: Int, indexOnly: Boolean, candidates: List<SwitchWatchCandidate>): Int {
         if (candidates.isEmpty()) return 0
-        return database.withTransaction {
-            val existing = dao.getById(watchId) ?: return@withTransaction 0
-            val current = existing.watch
-            val stillChosen = current.closedAtEpochDay == null && current.targetLevel == targetLevel && current.indexOnly == indexOnly
-            if (!stillChosen) return@withTransaction 0
-            insertWithinCap(existing, candidates)
-        }
+        // Prövat på den lästa bevakningen under låset: ett svar som hann bli inaktuellt läggs aldrig till på fel nivå (#150).
+        return addWithinCap(watchId, candidates) { it.isOpen && it.targetLevel == targetLevel && it.indexOnly == indexOnly }
     }
 
-    /** Lägger [candidates] sist under taket, utan dubbletter och utan säljfonden. Körs inuti anroparens transaktion. */
-    private suspend fun insertWithinCap(existing: SwitchWatchWithCandidates, candidates: List<SwitchWatchCandidate>): Int {
+    /** Lägger [candidates] sist under taket, utan dubbletter och utan säljfonden, när [stillValid] godtar bevakningen. */
+    private suspend fun addWithinCap(watchId: Long, candidates: List<SwitchWatchCandidate>, stillValid: (SwitchWatch) -> Boolean): Int = store.locked {
+        val existing = read(watchId)?.takeIf(stillValid) ?: return@locked 0
         val room = SwitchWatchCalc.MAX_CANDIDATES - existing.candidates.size
-        if (room <= 0) return 0
-
+        if (room <= 0) return@locked 0
         val alreadyWatched = existing.candidates.mapTo(mutableSetOf()) { it.isin }
         val nextPosition = (existing.candidates.maxOfOrNull { it.position } ?: -1) + 1
         val toAdd = candidates
-            .filterNot { it.isin in alreadyWatched || it.isin == existing.watch.sellIsin }
+            .filterNot { it.isin in alreadyWatched || it.isin == existing.sellIsin }
             .distinctBy { it.isin }
             .take(room)
-            .mapIndexed { index, candidate ->
-                SwitchWatchCandidateEntity.fromDomain(
-                    candidate.copy(id = 0, position = nextPosition + index),
-                    watchId = existing.watch.id
-                )
-            }
-        if (toAdd.isNotEmpty()) dao.insertCandidates(toAdd)
-        return toAdd.size
+            .mapIndexed { index, candidate -> candidate.copy(id = 0, watchId = existing.id, position = nextPosition + index) }
+        if (toAdd.isNotEmpty()) watches.update(existing, existing.copy(candidates = existing.candidates + toAdd))
+        toAdd.size
     }
 
-    override suspend fun removeCandidate(candidateId: Long) {
-        dao.deleteCandidateById(candidateId)
+    override suspend fun removeCandidate(watchId: Long, isin: String) {
+        modify(watchId) { current ->
+            current.takeIf { watch -> watch.candidates.any { it.isin == isin } }?.copy(candidates = current.candidates.filterNot { it.isin == isin })
+        }
     }
 
-    override suspend fun setNavAtStart(candidateId: Long, nav: Double, epochDay: Long) {
-        dao.setNavAtStart(candidateId, nav, epochDay)
+    override suspend fun setNavAtStart(watchId: Long, isin: String, nav: Double, epochDay: Long) {
+        modify(watchId) { current ->
+            current.takeIf { watch -> watch.candidates.any { it.isin == isin } }?.copy(
+                candidates = current.candidates.map { if (it.isin == isin) it.copy(navAtStart = nav, navAtStartEpochDay = epochDay) else it }
+            )
+        }
     }
 
     override suspend fun close(
@@ -301,41 +320,83 @@ class RoomSwitchWatchRepository @Inject constructor(
         today: LocalDate,
         boughtIsin: String?,
         buyTransactionId: Long?
-    ): Boolean {
-        val bought = reason == SwitchWatchCloseReason.KOPT
-        return dao.close(
-            id = watchId,
-            closedAtEpochDay = today.toEpochDay(),
-            boughtIsin = if (bought) boughtIsin else null,
-            closeReason = reason.name,
-            buyTransactionId = if (bought) buyTransactionId else null
-        ) == 1
-    }
+    ): Boolean = modify(watchId) { current -> current.closedAs(reason, today, boughtIsin, buyTransactionId) }
 
     override suspend fun clearTransactionLinks(transactionId: Long) {
-        dao.clearTransactionLinks(transactionId)
+        store.locked { clearWatchLinks(store, transactionId) }
     }
 
-    override suspend fun expireStale(today: LocalDate, ttlDays: Long): Int {
-        val stale = dao.getOpen()
-            .map(SwitchWatchWithCandidates::toDomain)
-            .filter { SwitchWatchCalc.isExpired(it, today, ttlDays) }
-        stale.forEach { close(it.id, SwitchWatchCloseReason.UTGANGEN, today) }
-        return stale.size
+    override suspend fun expireStale(today: LocalDate, ttlDays: Long): Int = store.locked {
+        val stale = stored().filter { it.isOpen && SwitchWatchCalc.isExpired(it, today, ttlDays) }
+        stale.forEach { watch -> watch.closedAs(SwitchWatchCloseReason.UTGANGEN, today)?.let { watches.update(watch, it) } }
+        stale.size
     }
 
     override suspend fun replaceAll(watches: List<SwitchWatch>) {
-        database.withTransaction {
-            dao.deleteAll()
-            watches.forEach { watch ->
-                val row = SwitchWatchWithCandidates.fromDomain(watch)
-                val id = dao.insertWatch(row.watch)
-                // Kandidaternas `watchId` sätts om till det id insättningen faktiskt gav:
-                // bevaras id:t (som normalt) är de identiska, men en fil med krockande id:n
-                // ska ge kandidater som hänger ihop med sin bevakning, inte föräldralösa rader.
-                val candidates = row.candidates.map { it.copy(watchId = id) }
-                if (candidates.isNotEmpty()) dao.insertCandidates(candidates)
-            }
-        }
+        store.locked { replaceSwitchWatches(store, watches) }
     }
+
+    /** Bevakningarna ur cachen, inför ett beslut eller en skrivning. */
+    private suspend fun stored(): List<SwitchWatch> = watches.all().map { it.value.withSortedCandidates() }
+
+    private suspend fun read(watchId: Long): SwitchWatch? = if (SafeIds.isSafe(watchId)) watches.get(LongIds.text(watchId))?.withSortedCandidates() else null
+
+    /**
+     * Läser bevakningen [watchId], ger den till [change] och skriver resultatet under låset – `null` från [change] (eller
+     * en bevakning som inte finns) betyder ingen ändring. Sant när något skrevs.
+     */
+    private suspend fun modify(watchId: Long, change: (SwitchWatch) -> SwitchWatch?): Boolean = store.locked {
+        val current = read(watchId) ?: return@locked false
+        val changed = change(current)?.takeIf { it != current } ?: return@locked false
+        watches.update(current, changed)
+        true
+    }
+}
+
+/** Kandidaterna i visningsordning ([SwitchWatchCandidate.position]), som Room-relationen gav dem. */
+private fun SwitchWatch.withSortedCandidates(): SwitchWatch = copy(candidates = candidates.sortedBy { it.position })
+
+/**
+ * Den stängda bevakningen, eller `null` när den redan är stängd – ett andra avslut skriver aldrig över det första.
+ * [boughtIsin] och [buyTransactionId] bara vid [SwitchWatchCloseReason.KOPT].
+ */
+private fun SwitchWatch.closedAs(reason: SwitchWatchCloseReason, today: LocalDate, boughtIsin: String? = null, buyTransactionId: Long? = null): SwitchWatch? {
+    if (!isOpen) return null
+    val bought = reason == SwitchWatchCloseReason.KOPT
+    return copy(
+        closedAtEpochDay = today.toEpochDay(),
+        boughtIsin = if (bought) boughtIsin else null,
+        closeReason = reason,
+        buyTransactionId = if (bought) buyTransactionId else null
+    )
+}
+
+/**
+ * Ersätter alla bevakningar med [watches] – återställningens skrivväg (SET-6), aldrig en sammanslagning
+ * ([SharedCollection.replaceAll]). Anroparen håller låset.
+ */
+internal suspend fun replaceSwitchWatches(store: FonderStore, watches: List<SwitchWatch>) {
+    store.switchWatches.replaceAll(withSafeIds(watches))
+}
+
+/**
+ * [watches] med id:n som går att skriva: id:n bevaras, en bevakning utan giltigt id får ett nytt (som Room gav en rad
+ * med id 0), och kandidaterna knyts till det id bevakningen faktiskt fick.
+ */
+internal fun withSafeIds(watches: List<SwitchWatch>): List<SwitchWatch> {
+    val taken = watches.mapNotNullTo(mutableSetOf()) { it.id.takeIf(SafeIds::isSafe) }
+    return watches.map { watch ->
+        val id = watch.id.takeIf(SafeIds::isSafe) ?: SafeIds.newLongId(taken = { it in taken }).also { taken += it }
+        watch.copy(id = id, candidates = watch.candidates.map { it.copy(id = 0, watchId = id) })
+    }
+}
+
+/**
+ * Nollar länkarna till transaktionen [transactionId] i varje bevakning som har den (TRX-2): en bevakning ska aldrig peka
+ * på en transaktion som inte finns, och den rörs inte i övrigt. Anroparen håller låset.
+ */
+internal suspend fun clearWatchLinks(store: FonderStore, transactionId: Long) {
+    store.switchWatches.all().map { it.value }
+        .filter { it.sellTransactionId == transactionId || it.buyTransactionId == transactionId }
+        .forEach { watch -> store.switchWatches.update(watch, watch.withoutTransactionLinks(transactionId)) }
 }

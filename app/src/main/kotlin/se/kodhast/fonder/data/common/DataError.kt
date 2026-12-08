@@ -8,7 +8,7 @@ import se.kodhast.fonder.data.repository.BackupFormatException
 import se.kodhast.fonder.data.repository.DriveResult
 
 /**
- * Alla fel från datalagret, mappade en gång: Room, de externa källorna (Handelsbanken, Avanza,
+ * Alla fel från datalagret, mappade en gång: Room, Firestore (ADR-002), de externa källorna (Handelsbanken, Avanza,
  * Riksbanken), importerna, inloggningen, säkerhetskopian och Drive. UI visar dem via [AppErrors]
  * och `DataError.toMessage()` i `ui/common` (NFR-6).
  */
@@ -62,15 +62,23 @@ sealed class DataError : Exception() {
 
     companion object {
         /**
-         * Den enda översättningen från ett fel i datalagret till [DataError]: SQLite (Room) blir
-         * [Database], ett I/O-fel från en källa [Network], inloggningens och säkerhetskopians fel
-         * efter sin orsak, allt annat [Unknown]. Felets meddelande följer aldrig med – det kan bära
+         * Den enda översättningen från ett fel i datalagret till [DataError]: SQLite (Room) och
+         * Firestore (db-biblioteket) blir [Database] eller, utan nät, [Network], ett I/O-fel från en
+         * källa [Network], inloggningens och säkerhetskopians fel efter sin orsak, allt annat [Unknown]. Felets meddelande följer aldrig med – det kan bära
          * innehav eller belopp.
          */
         fun of(error: Throwable): DataError = when (error) {
             is DataError -> error
 
             is SQLiteException -> Database
+
+            // db-biblioteket (Firestore, ADR-002): utan nät som en källa utan nät, det som saknas som saknat, och resten
+            // (rules, spärren, nyare dataformat, utloggad) som att appens databas inte gick att läsa eller skriva.
+            is se.kodhast.db.data.DataError -> when (error) {
+                se.kodhast.db.data.DataError.Offline -> Network
+                se.kodhast.db.data.DataError.NotFound -> NotFound
+                else -> Database
+            }
 
             is IOException -> Network
 

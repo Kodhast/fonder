@@ -103,6 +103,12 @@ class FonderCodecsTest {
     }
 
     @Test
+    fun `AppSettingsFields ALL ar exakt falten codecen skriver`() {
+        // En återställning ersätter ALL; ett fält som saknas där hade stått kvar från före återställningen.
+        assertEquals(AppSettingsFields.ALL, AppSettingsCodec.encode(AppSettingsCodec.keyed(FULL_SETTINGS)).keys)
+    }
+
+    @Test
     fun `saknade falt ger modellens default`() {
         assertEquals(
             listOf(

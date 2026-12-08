@@ -27,6 +27,7 @@ import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
+import se.kodhast.fonder.testing.testPreferences
 
 /**
  * Innehavsdatan i workern (issue #307): bara ägda fonder, störst värde först, med körningens budget
@@ -139,7 +140,7 @@ class FundPriceUpdateWorkerExposureTest {
         verify(exactly = 1) { Log.w("FundPriceUpdateWorker", "Innehavsdatan kunde inte fyllas på – försöker nästa körning") }
     }
 
-    private fun preferences() = PreferencesRepository(PreferenceDataStoreFactory.create { tempFolder.newFile("exposure_${System.nanoTime()}.preferences_pb") })
+    private fun preferences() = testPreferences(PreferenceDataStoreFactory.create { tempFolder.newFile("exposure_${System.nanoTime()}.preferences_pb") })
 
     private suspend fun runScans(
         refreshSucceeded: Boolean,

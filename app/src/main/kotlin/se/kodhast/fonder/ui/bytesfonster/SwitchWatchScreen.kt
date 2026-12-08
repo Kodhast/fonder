@@ -120,7 +120,7 @@ fun SwitchWatchContent(
     onBack: () -> Unit = {},
     onRefresh: () -> Unit = {},
     onBuy: (String) -> Unit = {},
-    onRemoveCandidate: (Long) -> Unit = {},
+    onRemoveCandidate: (String) -> Unit = {},
     onAddCandidate: () -> Unit = {},
     onCancel: () -> Unit = {},
     onMessageShow: () -> Unit = {},
@@ -165,7 +165,7 @@ fun SwitchWatchContent(
 private fun ColumnScope.SwitchWatchSections(
     state: SwitchWatchUiState,
     onBuy: (String) -> Unit,
-    onRemoveCandidate: (Long) -> Unit,
+    onRemoveCandidate: (String) -> Unit,
     onAddCandidate: () -> Unit,
     onCancel: () -> Unit,
     onMessageShow: () -> Unit,
@@ -225,7 +225,7 @@ private fun ColumnScope.SwitchWatchSections(
     }
 
     content.rows.forEach { row ->
-        key(row.candidateId) {
+        key(row.isin) {
             CandidateCard(
                 row = row,
                 closed = content.closed,
@@ -445,7 +445,7 @@ private fun CandidateCard(
     row: CandidateRow,
     closed: Boolean,
     onBuy: (String) -> Unit,
-    onRemoveCandidate: (Long) -> Unit
+    onRemoveCandidate: (String) -> Unit
 ) {
     // Bara handplockade alternativ går att radera: de automatiska är appens förslag för nivån, och att
     // plocka bort ett av dem hade sett ut som ett val men bara dolt vad planen faktiskt föreslår.
@@ -455,7 +455,7 @@ private fun CandidateCard(
         val delete = DeleteAction(
             title = stringResource(R.string.format_switch_watch_remove_title, row.name),
             message = stringResource(R.string.switch_watch_remove_message),
-            onConfirm = { onRemoveCandidate(row.candidateId) }
+            onConfirm = { onRemoveCandidate(row.isin) }
         )
         SwipeToDelete(delete) { requestDelete ->
             CandidateCardBody(row, closed, onBuy, onDelete = requestDelete)

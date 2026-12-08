@@ -45,6 +45,7 @@ import se.kodhast.fonder.domain.usecase.RecordTransaction
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.testing.FailingUntilRetry
 import se.kodhast.fonder.testing.awaitRecoveryAfterRetry
+import se.kodhast.fonder.testing.testPreferences
 import se.kodhast.fonder.testing.testTargetLevelPreselection
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
 
@@ -118,7 +119,7 @@ class TransaktionerViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        preferencesRepository = PreferencesRepository(
+        preferencesRepository = testPreferences(
             PreferenceDataStoreFactory.create(
                 scope = CoroutineScope(dispatcher + SupervisorJob()),
                 produceFile = { tempFolder.newFile("transaktioner_test.preferences_pb") }

@@ -66,7 +66,7 @@ sealed interface CandidateHistory {
  * ([SwitchWatchCalc.outcome]), aldrig från diagrammets periodstart.
  */
 data class CandidateRow(
-    val candidateId: Long,
+    /** Kandidatens fond – också radens nyckel: en bevakning har aldrig samma fond två gånger. */
     val isin: String,
     val name: String,
     val riskLevel: Int? = null,
@@ -223,7 +223,7 @@ sealed interface SwitchWatchEvent {
     data object Cancel : SwitchWatchEvent
 
     /** Tar bort ett alternativ. */
-    data class RemoveCandidate(val candidateId: Long) : SwitchWatchEvent
+    data class RemoveCandidate(val isin: String) : SwitchWatchEvent
 
     /** Lägger till en handplockad kandidat (ANA-13). */
     data class AddCandidate(val fund: Fund) : SwitchWatchEvent
@@ -274,8 +274,8 @@ class SwitchWatchViewModel @AssistedInject constructor(
     /** ISIN vars historik redan hämtats (eller pågår) — varje kandidat hämtas en gång per skärmlivstid. */
     private val requestedHistories = mutableSetOf<String>()
 
-    /** Kandidater vars nollpunkt redan skrivits från den här skärmen — en skrivning per kandidat. */
-    private val anchoredCandidates = mutableSetOf<Long>()
+    /** Kandidater (ISIN) vars nollpunkt redan skrivits från den här skärmen — en skrivning per kandidat. */
+    private val anchoredCandidates = mutableSetOf<String>()
 
     /** Säljdagen historiken i minnet hämtades för — flyttas den (BYT-2-koppling) hämtas historiken om. */
     private var historiesSoldAt: Long? = null
@@ -328,7 +328,6 @@ class SwitchWatchViewModel @AssistedInject constructor(
             val candidate = outcome.candidate
             val meta = metadataByIsin[candidate.isin]
             CandidateRow(
-                candidateId = candidate.id,
                 isin = candidate.isin,
                 name = candidate.name,
                 riskLevel = meta?.risk,
@@ -406,7 +405,7 @@ class SwitchWatchViewModel @AssistedInject constructor(
             is SwitchWatchEvent.SelectTargetLevel -> onSelectTargetLevel(event.level)
             is SwitchWatchEvent.IndexOnlyChanged -> onIndexOnlyChanged(event.indexOnly)
             SwitchWatchEvent.Cancel -> onCancel()
-            is SwitchWatchEvent.RemoveCandidate -> onRemoveCandidate(event.candidateId)
+            is SwitchWatchEvent.RemoveCandidate -> onRemoveCandidate(event.isin)
             is SwitchWatchEvent.AddCandidate -> onAddCandidate(event.fund)
             SwitchWatchEvent.MessageShown -> onMessageShown()
         }
@@ -710,7 +709,7 @@ class SwitchWatchViewModel @AssistedInject constructor(
         historiesSoldAt = watch.soldAtEpochDay
         watch.candidates.forEach { candidate ->
             // En nollpunkt som nollats efter att den skrevs här ska skrivas igen.
-            if (candidate.navAtStart == null) anchoredCandidates -= candidate.id
+            if (candidate.navAtStart == null) anchoredCandidates -= candidate.isin
             if (!requestedHistories.add(candidate.isin)) {
                 // Historiken finns redan (eller hämtas) — en kandidat som lagts till igen efter ett
                 // byte av nivå eller filter är en ny rad utan nollpunkt och ankras ur minnet.
@@ -752,10 +751,10 @@ class SwitchWatchViewModel @AssistedInject constructor(
      */
     private suspend fun anchor(candidate: SwitchWatchCandidate, points: List<Pair<Long, Double>>, soldAtEpochDay: Long) {
         val (epochDay, nav) = SwitchWatchCalc.anchor(points, soldAtEpochDay) ?: return
-        if (candidate.id in anchoredCandidates) return
+        if (candidate.isin in anchoredCandidates) return
         try {
-            switchWatchRepository.setNavAtStart(candidate.id, nav, epochDay)
-            anchoredCandidates += candidate.id
+            switchWatchRepository.setNavAtStart(watchId, candidate.isin, nav, epochDay)
+            anchoredCandidates += candidate.isin
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -781,8 +780,8 @@ class SwitchWatchViewModel @AssistedInject constructor(
         }
     }
 
-    private fun onRemoveCandidate(candidateId: Long) {
-        viewModelScope.launch { switchWatchRepository.removeCandidate(candidateId) }
+    private fun onRemoveCandidate(isin: String) {
+        viewModelScope.launch { switchWatchRepository.removeCandidate(watchId, isin) }
     }
 
     /**

@@ -1,25 +1,18 @@
 package se.kodhast.fonder.data.repository
 
-import androidx.room.withTransaction
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import se.kodhast.fonder.data.room.AppDatabase
-import se.kodhast.fonder.data.room.daos.FundDao
-import se.kodhast.fonder.data.room.daos.FundExposureDao
-import se.kodhast.fonder.data.room.daos.FundPriceDao
-import se.kodhast.fonder.data.room.daos.SuggestionDismissalDao
-import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
-import se.kodhast.fonder.data.room.daos.SwitchWatchDao
-import se.kodhast.fonder.data.room.daos.TransactionDao
-import se.kodhast.fonder.data.room.entities.FundEntity
-import se.kodhast.fonder.data.room.entities.TransactionEntity
+import se.kodhast.db.schema.SafeIds
+import se.kodhast.fonder.data.firestore.FonderStore
+import se.kodhast.fonder.data.firestore.LongIds
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.Transaction
 
-/** Kontrakt för fonder och deras transaktioner (single source of truth = Room). */
+/** Kontrakt för fonder och deras transaktioner (single source of truth = Firestore, ADR-002). */
 interface TransactionRepository {
     fun observeFunds(): Flow<List<Fund>>
     fun observeTransactions(): Flow<List<Transaction>>
@@ -37,7 +30,7 @@ interface TransactionRepository {
      * den sätts och rensas bara av [setManualFeePercent] — och [Fund.instrumentType] bevaras när det
      * inkommande är standardvärdet [InstrumentType.FUND]. En sökträff eller importrad bär alltid
      * standardvärdena och får inte radera användarens avgift eller göra en ETF till en vanlig fond.
-     * Läsningen och skrivningen sker i en transaktion, så en samtidig [setManualFeePercent] inte tappas.
+     * Läsningen och skrivningen sker under appens skrivlås, så en samtidig [setManualFeePercent] inte tappas.
      */
     suspend fun upsertFund(fund: Fund)
 
@@ -48,6 +41,16 @@ interface TransactionRepository {
      * ett värde utanför 0–100 (eller NaN) är ett programmeringsfel och kastar [IllegalArgumentException].
      */
     suspend fun setManualFeePercent(fundId: String, percent: Double?)
+
+    /** Den lagrade fonden med [fundId], null när den inte finns. */
+    suspend fun getFund(fundId: String): Fund?
+
+    /**
+     * Sätter bara fondlista-koden (issue #39) – inte hela fonden. Uppslaget görs mellan läsning och skrivning (ett
+     * nätverksanrop), och en hel fond skriven efteråt hade skrivit över det användaren hunnit ändra under tiden, som en
+     * angiven avgift (#304). En fond som inte finns är ingen ändring.
+     */
+    suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String)
 
     /**
      * Skriver raden — **bara** raden. Skärmar och importer ska inte anropa den här direkt utan gå
@@ -65,7 +68,7 @@ interface TransactionRepository {
      * [se.kodhast.fonder.domain.usecase.RecordTransaction.update] (BYT-2), som prövar ändringen
      * och begär omräkningen av planen — det här är bara skrivningen.
      *
-     * I **en** databastransaktion: raden skrivs, och är den säljet i en bevakning (öppen eller
+     * Under appens skrivlås: raden skrivs, och är den säljet i en bevakning (öppen eller
      * stängd) sätts bevakningens likvid till det nya beloppet minus avgiften — en likvid som inte
      * följer med hade visat det gamla beloppet på Beslut och räknat fel pengar på väg (BYT-3).
      * Markeringen [Transaction.dateEstimated] rensas när dagen ändras, eller när [tx] bär den
@@ -97,70 +100,107 @@ interface TransactionRepository {
     suspend fun clearAll()
 }
 
+/**
+ * Fonder och transaktioner i Firestore (ADR-002, #341 steg C) – samlingarna `funds` och `transactions`, offline först.
+ * Urvalen och sorteringen som Room gjorde i SQL görs på den delade listan ([FonderStore]); skrivningar som läser före de
+ * skriver görs under [FonderStore.locked]. Kurs- och innehavscachen ligger kvar i Room.
+ */
 @Singleton
-class RoomTransactionRepository @Inject constructor(
-    private val database: AppDatabase,
-    private val fundDao: FundDao,
-    private val transactionDao: TransactionDao,
-    private val fundPriceDao: FundPriceDao,
-    private val suggestionRecordDao: SuggestionRecordDao,
-    private val switchWatchDao: SwitchWatchDao,
-    private val suggestionDismissalDao: SuggestionDismissalDao,
-    private val fundExposureDao: FundExposureDao
+class FirestoreTransactionRepository @Inject constructor(
+    private val store: FonderStore,
+    private val deviceStorage: DeviceStorage
 ) : TransactionRepository {
 
-    override fun observeFunds(): Flow<List<Fund>> = fundDao.observeAll().map { list -> list.map(FundEntity::toDomain) }
+    override fun observeFunds(): Flow<List<Fund>> = store.funds.values.map { list -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) }
 
-    override fun observeTransactions(): Flow<List<Transaction>> = transactionDao.observeAll().map { list -> list.map(TransactionEntity::toDomain) }
+    override fun observeTransactions(): Flow<List<Transaction>> = store.transactions.values.map { list -> list.sortedWith(NEWEST_FIRST) }
 
-    override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactionDao.observeForFund(fundId).map { list -> list.map(TransactionEntity::toDomain) }
+    override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = store.transactions.values.map { list ->
+        list.filter { it.fundId == fundId }.sortedWith(compareBy<Transaction> { it.epochDay }.thenBy { it.id })
+    }
 
     override suspend fun upsertFund(fund: Fund) {
-        database.withTransaction {
-            val stored = fundDao.getByFundId(fund.fundId)?.toDomain()
-            fundDao.upsert(FundEntity.fromDomain(fund.mergedOver(stored)))
+        store.locked {
+            val stored = store.funds.get(fund.fundId)
+            store.funds.upsert(fund.mergedOver(stored))
+        }
+    }
+
+    override suspend fun getFund(fundId: String): Fund? = store.funds.get(fundId)
+
+    override suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String) {
+        store.locked {
+            val stored = store.funds.get(fundId) ?: return@locked
+            store.funds.update(stored, stored.copy(fondlistaFundId = fondlistaFundId))
         }
     }
 
     override suspend fun setManualFeePercent(fundId: String, percent: Double?) {
         requireManualFeePercent(percent)
-        fundDao.setManualFeePercent(fundId, percent)
+        store.locked {
+            val stored = store.funds.get(fundId) ?: return@locked
+            store.funds.update(stored, stored.copy(manualFeePercent = percent))
+        }
     }
 
-    override suspend fun addTransaction(tx: Transaction): Long = transactionDao.insert(TransactionEntity.fromDomain(tx))
+    override suspend fun addTransaction(tx: Transaction): Long = store.locked {
+        // Ett givet id behålls bara om det är giltigt och ledigt: en ny transaktion skriver aldrig över en befintlig (Room
+        // avvisade id-krocken). Annars, och för id 0, ett nytt id.
+        val free = SafeIds.isSafe(tx.id) && store.transactions.get(LongIds.text(tx.id)) == null
+        val id = if (free) tx.id else store.transactions.newLongId()
+        store.transactions.upsert(tx.copy(id = id))
+        id
+    }
 
-    override suspend fun getTransaction(id: Long): Transaction? = transactionDao.getById(id)?.toDomain()
+    override suspend fun getTransaction(id: Long): Transaction? = if (SafeIds.isSafe(id)) store.transactions.get(LongIds.text(id)) else null
 
-    override suspend fun updateTransaction(tx: Transaction): Boolean = database.withTransaction {
-        val updated = transactionDao.update(tx.id, tx.epochDay, tx.shares, tx.pricePerShare, tx.fee, confirmDate = !tx.dateEstimated) == 1
-        // Synken går på länken, inte på tx.type: bara ett sälj kan vara en bevaknings säljtransaktion.
-        if (updated) switchWatchDao.updateProceedsForSale(tx.id, tx.amount - tx.fee)
-        updated
+    override suspend fun updateTransaction(tx: Transaction): Boolean = store.locked {
+        val stored = getTransaction(tx.id) ?: return@locked false
+        val updated = stored.copy(
+            epochDay = tx.epochDay,
+            shares = tx.shares,
+            pricePerShare = tx.pricePerShare,
+            fee = tx.fee,
+            // Rensas när dagen ändras eller datumet bekräftats (TRX-9, IMP-2); sann i tx rensar aldrig.
+            dateEstimated = stored.dateEstimated && tx.dateEstimated && stored.epochDay == tx.epochDay
+        )
+        store.transactions.update(stored, updated)
+        // Synken går på länken, inte på typen: bara ett sälj kan vara en bevaknings säljtransaktion (BYT-3).
+        val proceeds = updated.amount - updated.fee
+        store.switchWatches.all().map { it.value }.filter { it.sellTransactionId == tx.id }.forEach { watch ->
+            store.switchWatches.update(watch, watch.copy(proceedsKr = proceeds))
+        }
+        true
     }
 
     override suspend fun deleteTransaction(id: Long) {
-        database.withTransaction {
-            switchWatchDao.clearTransactionLinks(id)
-            transactionDao.deleteById(id)
+        if (!SafeIds.isSafe(id)) return
+        store.locked {
+            // Länkarna nollas först, som i Room.
+            clearWatchLinks(store, id)
+            store.transactions.delete(LongIds.text(id))
         }
     }
 
     override suspend fun clearAll() {
-        database.withTransaction {
-            transactionDao.deleteAll()
-            fundPriceDao.deleteAll()
-            suggestionRecordDao.deleteAll()
-            // Avståendena (HEM-14) gäller en portfölj som inte längre finns.
-            suggestionDismissalDao.deleteAll()
-            // Bevakade byten är användardata i samma kategori som förslagen (NFR-1) och töms
-            // med dem (SET-1) — kandidaterna följer med via ON DELETE CASCADE.
-            switchWatchDao.deleteAll()
-            fundDao.deleteAll()
-            // Innehavsdatan hämtades för de fonder som just tömts (issue #307) – se clearAll i gränssnittet.
-            fundExposureDao.deleteAll()
+        store.locked {
+            // Användardatan i Firestore – bevakningar och förslag med avståendena hör till portföljen som töms (SET-1).
+            store.userLists.forEach { it.clear() }
         }
+        // Cachen i Room: kurserna och innehavsdatan hämtades för de fonder som just tömts (issue #307).
+        deviceStorage.clear()
+    }
+
+    private companion object {
+        val NEWEST_FIRST = compareByDescending<Transaction> { it.epochDay }.thenByDescending { it.id }
     }
 }
+
+/** Bevakningen utan länkar till transaktionen [transactionId] (TRX-2) – den rörs inte i övrigt. */
+internal fun SwitchWatch.withoutTransactionLinks(transactionId: Long): SwitchWatch = copy(
+    sellTransactionId = sellTransactionId.takeUnless { it == transactionId },
+    buyTransactionId = buyTransactionId.takeUnless { it == transactionId }
+)
 
 /**
  * Den inkommande fonden sammanslagen med den lagrade raden ([stored], null om ny) enligt
