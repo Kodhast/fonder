@@ -25,9 +25,8 @@ class FonderApp :
 
     override fun onCreate() {
         super.onCreate()
-        // Den dygnsvisa molnbackupen är borttagen (HEM-12, SET-7): säkerhetskopiering är manuell
-        // och Hem påminner. Uppgraderade installationer har kvar det periodiska jobbet, vars
-        // worker inte finns längre — det avregistreras här, före allt annat arbete.
+        // Den dygnsvisa molnbackupen är borttagen (SET-7): säkerhetskopiering är manuell.
+        // Uppgraderade installationer har kvar det periodiska jobbet, vars worker inte finns längre — det avregistreras här, före allt annat arbete.
         fundPriceRefreshScheduler.cancelRetiredWork()
         // Handelsdagsmedveten kursuppdatering (issue #27, TP-17/TP-5) — launch-gate vid
         // varje appstart plus en gles periodisk backstop, båda billiga tack vare

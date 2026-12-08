@@ -112,9 +112,8 @@ interface FundPriceRefreshScheduler {
 
     /**
      * Avregistrerar jobb som tidigare versioner schemalade men som inte finns längre — i dag den
-     * dygnsvisa molnbackupen (SET-7, borttagen till förmån för manuell kopia med påminnelse,
-     * HEM-12). Anropas vid varje appstart: en uppgraderad installation har annars kvar ett
-     * periodiskt jobb vars worker-klass saknas, och WorkManager försöker köra det för evigt.
+     * dygnsvisa molnbackupen (SET-7, borttagen till förmån för manuell kopia). Anropas vid varje
+     * appstart: en uppgraderad installation har annars kvar ett periodiskt jobb vars worker-klass saknas, och WorkManager försöker köra det för evigt.
      * Att avbryta ett namn som inte finns kostar ingenting.
      */
     fun cancelRetiredWork()
@@ -315,7 +314,7 @@ class WorkManagerFundPriceRefreshScheduler @Inject constructor(
 
         /**
          * Unika namn som tidigare versioner använde och som [cancelRetiredWork] avregistrerar:
-         * den dygnsvisa molnbackupen och dess "kör nu" (SET-7 före HEM-12). Namnen får aldrig
+         * den dygnsvisa molnbackupen och dess "kör nu" (SET-7). Namnen får aldrig
          * återanvändas för något nytt — det skulle avbrytas vid varje appstart.
          */
         internal const val RETIRED_DRIVE_BACKUP_WORK_NAME = "fonder_drive_backup"

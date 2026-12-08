@@ -81,7 +81,7 @@ data class SettingsUiState(
      * tyst behålla den gamla referensen.
      */
     val benchmarkPickFailed: Boolean = false,
-    /** Senaste lyckade säkerhetskopia till fil eller återställning från fil — null om ingen gjorts (SET-6, HEM-12). */
+    /** Senaste lyckade säkerhetskopia till fil eller återställning från fil — null om ingen gjorts (SET-6). */
     val lastBackup: BackupRecord? = null,
     /**
      * Reglaget Notiser (issue #311): inställningen **och** behörigheten. En återställd backup på en ny
@@ -166,9 +166,8 @@ class SettingsViewModel @Inject constructor(
     private val backupProgress = MutableStateFlow(BackupState())
 
     /**
-     * "Senaste säkerhetskopia" bor i DataStore och inte i [backupProgress]: Hems påminnelse
-     * (HEM-12) läser samma post, och en lokal spegling hade kunnat visa ett annat datum här än
-     * det Hem räknar med.
+     * "Senaste säkerhetskopia" bor i DataStore och inte i [backupProgress]: den är enhetsmetadata som
+     * ska överleva att skärmen stängs.
      */
     private val backupState: Flow<BackupState> = combine(
         backupProgress,
@@ -450,8 +449,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * Återställer [json] och — när det lyckas — antecknar att enhetens data nu är lika med en
-     * kopia, så Hem inte påminner om en ändring som bara är återställningen själv (HEM-12).
+     * Återställer [json] och — när det lyckas — antecknar den som senaste säkerhetskopia (SET-6).
      */
     private suspend fun restoreMessage(json: String): BackupMessage = backupRepository.restore(json).fold(
         onSuccess = {
@@ -466,9 +464,8 @@ class SettingsViewModel @Inject constructor(
     )
 
     /**
-     * Antecknar en lyckad kopia (SET-6, HEM-12) ur exakt den sträng som skrevs eller lästes. Ett fel här får inte göra den lyckade kopian
-     * till ett misslyckande i användarens ögon — värsta utfallet är att Hem påminner en gång för
-     * mycket.
+     * Antecknar en lyckad kopia (SET-6). Ett fel här får inte göra den lyckade kopian till ett misslyckande i
+     * användarens ögon — värsta utfallet är ett för gammalt datum i Inställningar.
      */
     private suspend fun recordBackup(json: String) {
         runCatching { backupStatusRepository.recordBackup(json) }

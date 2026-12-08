@@ -57,7 +57,7 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
       (TP-7 steg 2 / SET-7, #110)~~ *(borttagen i #341 steg E: datan ligger i kontot i Firestore,
       med krypterad veckobackup; kopian till fil finns kvar. Har du bara en Drive-kopia och ingen
       data på telefonen: återställ den med 1.15.1 innan du uppdaterar)*
-- [x] Påminnelse på Hem när data ändrats sedan senaste säkerhetskopian till fil (HEM-12)
+- [x] ~~Påminnelse på Hem när data ändrats sedan senaste säkerhetskopian till fil (HEM-12)~~ *(borttagen efter #341 steg E)*
 - [x] Fliken Beslut — pågående byten, bytesplanen och vägen till Facit på ett ställe, med antal
       på flikens kopparmärke och i Översiktens "Att besluta" (NAV-9, HEM-13)
 - [x] Följ och Avstå på bytesförslagen — ett avstått fondpar döljs i 30 dagar och kan ångras

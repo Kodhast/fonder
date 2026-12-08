@@ -19,14 +19,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.repository.BackupStatusRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
@@ -39,7 +37,6 @@ import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
-import se.kodhast.fonder.domain.usecase.BackupReminder
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.IndexBenchmarkSelector
 import se.kodhast.fonder.domain.usecase.MoneyFormat
@@ -152,9 +149,7 @@ data class HemUiState(
     /** Referensfonden väljs/hämtas just nu ([BackgroundWork.BENCHMARK_SCAN]) — avkastningskortet säger "Hämtar …" i stället för att jämförelsen saknas. */
     val benchmarkWorking: Boolean = false,
     /** Fondmetadatan slås upp just nu (nätverk per okänd ISIN) — avgiftskortet säger "Hämtar …" i stället för att avgifter saknas. */
-    val metadataWorking: Boolean = false,
-    /** Påminnelsen om att säkerhetskopiera (HEM-12), null när innehållet redan finns i en kopia. */
-    val backupReminder: BackupReminder? = null
+    val metadataWorking: Boolean = false
 ) {
     val loading: Boolean get() = portfolio is DetailUiState.Loading
 
@@ -210,7 +205,6 @@ class HemViewModel internal constructor(
     private val preferencesRepository: PreferencesRepository,
     private val pendingDecisionsSource: PendingDecisionsSource,
     private val fundPriceRefreshScheduler: FundPriceRefreshScheduler,
-    private val backupStatusRepository: BackupStatusRepository,
     private val portfolioRiskSource: PortfolioRiskSource,
     /** Portföljens beräkningar, utanför huvudtråden – se [buildPortfolio]. Testdispatchern i testerna. */
     private val computation: CoroutineDispatcher,
@@ -226,7 +220,6 @@ class HemViewModel internal constructor(
         preferencesRepository: PreferencesRepository,
         pendingDecisionsSource: PendingDecisionsSource,
         fundPriceRefreshScheduler: FundPriceRefreshScheduler,
-        backupStatusRepository: BackupStatusRepository,
         portfolioRiskSource: PortfolioRiskSource,
         @DefaultDispatcher computation: CoroutineDispatcher
     ) : this(
@@ -236,7 +229,6 @@ class HemViewModel internal constructor(
         preferencesRepository,
         pendingDecisionsSource,
         fundPriceRefreshScheduler,
-        backupStatusRepository,
         portfolioRiskSource,
         computation,
         LocalDate::now
@@ -354,11 +346,6 @@ class HemViewModel internal constructor(
                 // med innehav, kurser eller inställningar att göra och ska inte kunna räkna om portföljen.
                 // Riskkortets effekt av planen (HEM-17) läggs på här av samma skäl — den beräkningen är liten.
                 state.copy(decisions = decisions, portfolio = state.portfolio.withRisk(decisions))
-            }.combine(backupStatusRepository.reminder.onStart { emit(null) }) { state, reminder ->
-                // Egen gren: påminnelsen (HEM-12) räknas ur backup-kontraktet, inte ur innehav och
-                // kurser, och ska inte kunna räkna om portföljen. `onStart` så Hem inte väntar in
-                // påminnelsens debounce innan något alls visas.
-                state.copy(backupReminder = reminder)
             }.combine(
                 combine(fundPriceRefreshScheduler.observeRunningWork(), metadataLoading) { running, metadataPending ->
                     running to metadataPending
@@ -373,8 +360,8 @@ class HemViewModel internal constructor(
                     metadataWorking = metadataPending
                 )
             }
-            // Sist i kedjan: ett läsfel i vilken källa som helst (innehav, kurser, förslag,
-            // påminnelsen) visas som fel i stället för att krascha Hem (NFR-6).
+            // Sist i kedjan: ett läsfel i vilken källa som helst (innehav, kurser, förslag)
+            // visas som fel i stället för att krascha Hem (NFR-6).
             .catchAsDetailError(AppErrors) { HemUiState(portfolio = it) }
             .restartOn(retrySignal)
             .stateIn(
@@ -558,7 +545,7 @@ class HemViewModel internal constructor(
         }
     }
 
-    /** "Försök igen" efter ett läsfel (NFR-6): läser om portföljen, förslagen och påminnelsen från början. */
+    /** "Försök igen" efter ett läsfel (NFR-6): läser om portföljen och förslagen från början. */
     private fun retry() {
         retrySignal.retry()
     }

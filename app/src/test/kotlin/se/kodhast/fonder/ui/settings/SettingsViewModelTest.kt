@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
@@ -26,6 +27,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,7 +36,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.repository.BackupFingerprint
 import se.kodhast.fonder.data.repository.BackupFormatException
 import se.kodhast.fonder.data.repository.BackupPayload
 import se.kodhast.fonder.data.repository.BackupSerializer
@@ -117,7 +118,7 @@ class SettingsViewModelTest {
     /** Metadatacachen bankbytet tömmer (SET-13) — räknar tömningarna. */
     private val fakeFundMetadataDao = FakeFundMetadataDao()
 
-    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, BackupStatusRepository(fakeBackupRepo, preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
+    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, BackupStatusRepository(preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
 
     @Test
     fun `clearDatabase anropar repository och satter databaseCleared i uiState`() = runTest(dispatcher) {
@@ -695,8 +696,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `en lyckad filexport antecknas med datum, antal och fingeravtryck`() = runTest(dispatcher) {
-        fakeBackupRepo.payload.value = payloadWithTransactions(3)
+    fun `en lyckad filexport antecknas med datum`() = runTest(dispatcher) {
         fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(3)))
         val vm = viewModel()
 
@@ -705,26 +705,7 @@ class SettingsViewModelTest {
             vm.onEvent(SettingsEvent.Export { })
             val record = awaitLastBackup().lastBackup!!
 
-            assertEquals(3, record.transactionCount)
-            assertEquals(BackupFingerprint.of(fakeBackupRepo.payload.value), record.fingerprint)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `kopian antecknas ur den exporterade strangen, inte ur en senare lasning`() = runTest(dispatcher) {
-        // Granskningsfynd: en ändring mellan exporten och anteckningen fanns inte i kopian.
-        fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(2)))
-        fakeBackupRepo.payload.value = payloadWithTransactions(3)
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.Export { })
-            val record = awaitLastBackup().lastBackup!!
-
-            assertEquals(BackupFingerprint.of(payloadWithTransactions(2)), record.fingerprint)
-            assertEquals(2, record.transactionCount)
+            assertTrue(record.epochMillis > 0)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -747,16 +728,13 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `en lyckad aterstallning fran fil antecknas, sa Hem inte paminner om den`() = runTest(dispatcher) {
-        fakeBackupRepo.payload.value = payloadWithTransactions(2)
+    fun `en lyckad aterstallning fran fil antecknas som senaste sakerhetskopia`() = runTest(dispatcher) {
         val vm = viewModel()
 
         vm.uiState.test {
             awaitItem()
             vm.onEvent(SettingsEvent.Restore { BackupSerializer.encode(payloadWithTransactions(2)) })
-            val record = awaitLastBackup().lastBackup!!
-
-            assertEquals(BackupFingerprint.of(fakeBackupRepo.payload.value), record.fingerprint)
+            assertNotNull(awaitLastBackup().lastBackup)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -784,7 +762,6 @@ class SettingsViewModelTest {
             it[longPreferencesKey("last_drive_backup_epoch_millis")] = 1_600_000_000_000L
             it[longPreferencesKey("last_backup_epoch_millis")] = 1_700_000_000_000L
             it[stringPreferencesKey("last_backup_target")] = "DRIVE"
-            it[stringPreferencesKey("last_backup_fingerprint")] = "x"
         }
         // Läst ur samma flöde som skärmen: uiState börjar med null och skulle visa null även om
         // posten inte hunnit läsas.
@@ -798,6 +775,9 @@ class SettingsViewModelTest {
             it[stringPreferencesKey("last_backup_target")] = "FILE"
             it[booleanPreferencesKey("drive_backup_needs_auth")] = true
             it[longPreferencesKey("last_drive_backup_epoch_millis")] = 1_600_000_000_000L
+            // HEM-12:s fingeravtryck och antal, kvar från före #341.
+            it[stringPreferencesKey("last_backup_fingerprint")] = "x"
+            it[intPreferencesKey("last_backup_transaction_count")] = 2
         }
         fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(1)))
         val vm = viewModel()
@@ -812,6 +792,8 @@ class SettingsViewModelTest {
         assertNull(prefs[booleanPreferencesKey("drive_backup_needs_auth")])
         assertNull(prefs[longPreferencesKey("last_drive_backup_epoch_millis")])
         assertNull(prefs[stringPreferencesKey("last_backup_target")])
+        assertNull(prefs[stringPreferencesKey("last_backup_fingerprint")])
+        assertNull(prefs[intPreferencesKey("last_backup_transaction_count")])
     }
 
     private fun payloadWithTransactions(count: Int) = BackupPayload(

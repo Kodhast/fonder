@@ -2,10 +2,6 @@ package se.kodhast.fonder.data.repository
 
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.LegacyUserSettings
 import se.kodhast.fonder.data.datastore.PreferencesRepository
@@ -44,19 +40,6 @@ interface BackupRepository {
     suspend fun export(): Result<String>
 
     /**
-     * Kontraktets innehåll just nu, oserialiserat — samma läsning som [export] gör. Underlaget
-     * för fingeravtrycket ([BackupFingerprint]) som Hems påminnelse (HEM-12) jämför mot.
-     */
-    suspend fun snapshot(): BackupPayload
-
-    /**
-     * Signalerar (inte nödvändigtvis bara) när något som ingår i kontraktet kan ha ändrats, med
-     * en första signal direkt. Grov med flit: anroparen räknar om [snapshot] och avgör själv om
-     * innehållet faktiskt skiljer sig — då behövs ingen krok i varje skrivväg.
-     */
-    fun observeChanges(): Flow<Unit>
-
-    /**
      * Läser in en säkerhetskopia och **ersätter** kontraktets data med den. Ersättning, inte
      * sammanslagning: det här är en återställning, inte en import — merge skulle dubblera
      * transaktioner utan väg tillbaka, och importflödena (IMP-1/IMP-6) täcker redan det fallet.
@@ -81,7 +64,7 @@ class FirestoreBackupRepository @Inject constructor(
 
     override suspend fun export(): Result<String> = suspendRunCatching { BackupSerializer.encode(snapshot()) }
 
-    override suspend fun snapshot(): BackupPayload = UserData(
+    private suspend fun snapshot(): BackupPayload = UserData(
         funds = store.funds.all().map { it.value },
         transactions = store.transactions.all().map { it.value },
         switchWatches = store.switchWatches.all().map { it.value },
@@ -89,12 +72,6 @@ class FirestoreBackupRepository @Inject constructor(
         suggestionDismissals = store.suggestionDismissals.all().map { it.value },
         settings = store.settings.get(AppSettings.ID) ?: AppSettings()
     ).toBackupPayload(exportedAtEpochMillis = System.currentTimeMillis())
-
-    /** En signal per samling (den delade lyssnaren) och per inställning i fingeravtrycket ([contractSettingChanges]). */
-    override fun observeChanges(): Flow<Unit> = merge(
-        *store.userLists.map { collection -> collection.keyed.map { } }.toTypedArray(),
-        contractSettingChanges(preferences)
-    )
 
     /**
      * Samlingarna ersätts en i taget under appens skrivlås, var och en i batchar om 500 (atomärt inom varje): det som
@@ -190,21 +167,3 @@ class RoomUserData @Inject constructor(
         settings = legacySettings.read()
     ).toBackupPayload(exportedAtEpochMillis = System.currentTimeMillis())
 }
-
-/**
- * Inställningshalvan av [FirestoreBackupRepository.observeChanges]: en signal när en inställning som räknas i
- * fingeravtrycket ([BackupFingerprint]) ändras, med en första signal per inställning. Bara de – inte valet
- * "Sök hos", som ingår i kopian men inte i fingeravtrycket – och bara vid en verklig ändring: DataStore ger ett
- * nytt värde i varje flöde vid varje skrivning, också av driftstatus som senaste kursuppdatering. Banken (SET-13)
- * läses rå, som i kopian: ett första uttryckligt val av förvalet ändrar fingeravtrycket.
- */
-internal fun contractSettingChanges(preferences: PreferencesRepository): Flow<Unit> = merge(
-    preferences.riskProfile.distinctUntilChanged().map { },
-    preferences.accountType.distinctUntilChanged().map { },
-    preferences.themeMode.distinctUntilChanged().map { },
-    preferences.chosenBenchmarkIsin.distinctUntilChanged().map { },
-    preferences.switchWatchTtlDaysSetting.distinctUntilChanged().map { },
-    preferences.targetPortfolio.distinctUntilChanged().map { },
-    preferences.notificationsEnabled.distinctUntilChanged().map { },
-    preferences.tradingPlatformSetting.distinctUntilChanged().map { }
-)

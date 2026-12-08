@@ -115,9 +115,7 @@ data class BackupPayload(
      * Banken användaren handlar hos, valet "Handlar hos" (SET-13, issue #308), som
      * [se.kodhast.fonder.domain.model.TradingPlatform.name], null om inget val gjorts — ett **val**, därför
      * med. Default null, så en fil från före valet läses som förvalet (Handelsbanken) utan att
-     * [FORMAT_VERSION] höjs; ett okänt värde (en nyare app) blir också förvalet vid återställning. Till
-     * skillnad från [fundSearchChoice] räknas valet i fingeravtrycket ([BackupFingerprint]): det styr vilka
-     * råd appen ger, inte bara var en sökning går.
+     * [FORMAT_VERSION] höjs; ett okänt värde (en nyare app) blir också förvalet vid återställning.
      */
     val tradingPlatform: String? = null
 ) {

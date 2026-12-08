@@ -92,7 +92,7 @@ fun AppNavigation(
     val signedOut by accountViewModel.signedOut.collectAsStateWithLifecycle()
     val brakeTripped by startViewModel.brakeTripped.collectAsStateWithLifecycle()
 
-    // Engångsbegäran från Översiktens påminnelse: Inställningar skrollar fram säkerhetskopieringen
+    // Engångsbegäran från den tomma Översiktens "Återställ från säkerhetskopia" (HEM-15): Inställningar skrollar fram säkerhetskopieringen
     // och kvitterar. Sparad så den överlever rotation mellan trycket och skrollningen.
     val scrollSettingsToBackup = rememberSaveable { mutableStateOf(false) }
     // Ett val i Fondsöks valläge, på väg till skärmen under (FundPick).
@@ -280,7 +280,7 @@ fun fonderEntries(
     fundPick: MutableState<FundPick?>,
     tabOwner: ViewModelStoreOwner
 ): (AppKey) -> NavEntry<AppKey> = entryProvider(fallback = { key -> error("Ingen skärm för $key") }) {
-    // Påminnelsen (HEM-12) och det tomma lägets "Återställ från säkerhetskopia" (HEM-15) går samma väg.
+    // Det tomma lägets "Återställ från säkerhetskopia" (HEM-15) går den här vägen.
     val openBackup = {
         scrollSettingsToBackup.value = true
         backStack.push(SettingsKey)

@@ -13,8 +13,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import se.kodhast.fonder.R
-import se.kodhast.fonder.domain.usecase.BackupReminder
-import se.kodhast.fonder.domain.usecase.BackupReminderCalc
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.PortfolioFeeCalc
@@ -47,7 +45,6 @@ import se.kodhast.ui.components.EntityDetailScreen
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.LeadingSlot
-import se.kodhast.ui.components.NoticeBanner
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.SectionCard
 import se.kodhast.ui.theme.AppTheme
@@ -114,9 +111,7 @@ fun HemContent(
         onRefresh = onRefresh.takeIf { state.portfolio is DetailUiState.Content && !state.isEmpty }
     ) { portfolio ->
         if (!portfolio.hasHoldings) {
-            // Påminnelsen (HEM-12) även här: en portfölj där allt sålts har inga innehav men fortfarande
-            // transaktioner att förlora. Det tomma läget har vägarna framåt (HEM-15).
-            state.backupReminder?.let { BackupReminderBanner(it, onOpenBackup) }
+            // Det tomma läget har vägarna framåt (HEM-15).
             EmptyState(
                 icon = UiR.drawable.ic_overview,
                 title = stringResource(R.string.hem_empty_title),
@@ -150,7 +145,6 @@ fun HemContent(
             onOpenSwitchWatch = onOpenSwitchWatch
         )
         ReturnChartCard(portfolio = portfolio, fetchingBenchmark = state.benchmarkWorking)
-        state.backupReminder?.let { BackupReminderBanner(it, onOpenBackup) }
         PerformanceCard(performance = portfolio.performance)
         AnalysisSummaryCard(summary = portfolio.analysisSummary, onFundClick = onFundClick)
         FeeCard(summary = portfolio.feeSummary, fetching = state.metadataWorking, onFundClick = onFundClick)
@@ -433,40 +427,6 @@ private fun FlaggedFundRow(flagged: FlaggedHolding, onClick: () -> Unit) {
         leading = { LeadingSlot { StatusDot(level = flagged.analysis.status!!) } },
         navigates = true,
         onClick = onClick
-    )
-}
-
-/**
- * Påminnelsen om att säkerhetskopiera (HEM-12) — undertexten säger hur många transaktioner som
- * tillkommit och när senaste kopian togs, eller att ingen finns. Knappen leder till
- * Inställningars säkerhetskopiering; själva kopian tas där (SET-6). android-ui:s [NoticeBanner] i kopparton.
- */
-@Composable
-private fun BackupReminderBanner(reminder: BackupReminder, onOpenBackup: () -> Unit) {
-    // Lokal kopia: BackupReminder ligger i :core, och Kotlin smart-castar inte en publik egenskap från en annan modul.
-    val lastBackupEpochMillis = reminder.lastBackupEpochMillis
-    val body = when {
-        lastBackupEpochMillis == null -> stringResource(R.string.hem_backup_reminder_never)
-
-        reminder.newTransactions > 0 -> pluralStringResource(
-            R.plurals.format_hem_backup_reminder_new_transactions,
-            reminder.newTransactions,
-            reminder.newTransactions,
-            BackupReminderCalc.formatDate(lastBackupEpochMillis)
-        )
-
-        else -> stringResource(
-            R.string.format_hem_backup_reminder_last,
-            BackupReminderCalc.formatDate(lastBackupEpochMillis)
-        )
-    }
-    NoticeBanner(
-        text = stringResource(R.string.hem_backup_reminder_title),
-        icon = UiR.drawable.ic_restore,
-        onClick = onOpenBackup,
-        tone = Tone.Copper,
-        onClickLabel = stringResource(R.string.hem_backup_reminder_action),
-        detail = body
     )
 }
 

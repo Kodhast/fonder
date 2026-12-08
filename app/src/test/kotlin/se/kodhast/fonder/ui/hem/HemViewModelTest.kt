@@ -33,10 +33,6 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.repository.BackupPayload
-import se.kodhast.fonder.data.repository.BackupSerializer
-import se.kodhast.fonder.data.repository.BackupStatusRepository
-import se.kodhast.fonder.data.repository.FakeBackupRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionDismissalRepository
@@ -57,7 +53,6 @@ import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
-import se.kodhast.fonder.domain.usecase.BackupReminder
 import se.kodhast.fonder.domain.usecase.DismissedPlanSource
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
@@ -148,7 +143,6 @@ class HemViewModelTest {
             )
         },
         fakeScheduler,
-        backupStatus,
         PortfolioRiskSource(preferencesRepository, fakeSwitchWatchRepo, fakeSuggestionRecordRepo),
         computation,
         today
@@ -156,10 +150,6 @@ class HemViewModelTest {
 
     /** Beräkningsdispatchern – samma klocka som [dispatcher], men räknar att portföljen räknas där. */
     private val computation = CountingDispatcher(dispatcher)
-
-    /** Backup-kontraktets innehåll (HEM-12) — tomt som standard, så påminnelsen syns bara i sina egna tester. */
-    private val fakeBackupRepo = FakeBackupRepository()
-    private val backupStatus by lazy { BackupStatusRepository(fakeBackupRepo, preferencesRepository) }
 
     @Before
     fun setUp() {
@@ -985,73 +975,6 @@ class HemViewModelTest {
             val benchmark = state.content.benchmarkSeries!!
             assertEquals("Mitt val", benchmark.fundName)
             assertEquals(0.30, benchmark.points.last().second, 1e-9)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    // --- Påminnelse om säkerhetskopia (HEM-12) ---
-
-    private fun backupPayload(transactionCount: Int) = BackupPayload(
-        exportedAtEpochMillis = 0,
-        funds = listOf(Fund(fundId = "SHB1", name = "Fond A")),
-        transactions = (1..transactionCount).map { i ->
-            Transaction(id = i.toLong(), fundId = "SHB1", type = TransactionType.KOP, epochDay = 19_000L + i, shares = 1.0, pricePerShare = 100.0)
-        }
-    )
-
-    @Test
-    fun `ingen paminnelse utan data`() = runTest(dispatcher) {
-        val vm = viewModel()
-        vm.uiState.test {
-            awaitItem()
-            advanceUntilIdle()
-            assertFalse(vm.uiState.value.loading)
-            assertNull(vm.uiState.value.backupReminder)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `paminner nar data finns men ingen sakerhetskopia gjorts`() = runTest(dispatcher) {
-        fakeBackupRepo.payload.value = backupPayload(transactionCount = 2)
-
-        viewModel().uiState.test {
-            var state = awaitItemSkipping { it.backupReminder == null }
-            assertEquals(BackupReminder(newTransactions = 0, lastBackupEpochMillis = null), state.backupReminder)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `paminnelsen forsvinner efter en sakerhetskopia och kommer tillbaka med antal nya transaktioner`() = runTest(dispatcher) {
-        fakeBackupRepo.payload.value = backupPayload(transactionCount = 2)
-        val vm = viewModel()
-
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.backupReminder == null }
-
-            backupStatus.recordBackup(BackupSerializer.encode(fakeBackupRepo.payload.value), nowEpochMillis = 1_700_000_000_000L)
-            while (state.backupReminder != null) state = awaitItem()
-
-            fakeBackupRepo.payload.value = backupPayload(transactionCount = 5)
-            while (state.backupReminder == null) state = awaitItem()
-            assertEquals(BackupReminder(newTransactions = 3, lastBackupEpochMillis = 1_700_000_000_000L), state.backupReminder)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en andring som tas tillbaka ger ingen paminnelse`() = runTest(dispatcher) {
-        fakeBackupRepo.payload.value = backupPayload(transactionCount = 2)
-        backupStatus.recordBackup(BackupSerializer.encode(fakeBackupRepo.payload.value), nowEpochMillis = 1_700_000_000_000L)
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            fakeBackupRepo.payload.value = backupPayload(transactionCount = 3)
-            fakeBackupRepo.payload.value = backupPayload(transactionCount = 2)
-            advanceUntilIdle()
-            assertNull(vm.uiState.value.backupReminder)
             cancelAndIgnoreRemainingEvents()
         }
     }
