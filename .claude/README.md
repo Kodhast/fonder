@@ -69,7 +69,7 @@ i sessionen: `android-dev` (baslinje, ladda alltid), `compose-expert`, `kotlin-c
 issue), `implement-issue` (genomföra ett issue hela vägen till PR, med merge-kontroll först),
 `release` (endast vid uttrycklig release; versionshöjningen i funktions-PR:en), `testing-strategy` och
 `ci-budget` (det generella i regel 2 och 5) samt Googles `android-intent-security` (manifest, `PendingIntent`,
-Intents). Pluginens `firebase-security-rules-auditor` gäller inte – Fonder har ingen Firestore.
+Intents) och `firebase-security-rules-auditor` (`firestore.rules`, ADR-002).
 Pluginen är generell; Fonders delar och nuvarande avvikelser står i `android-projekt`, och där
 de krockar gäller projektets regler.
 

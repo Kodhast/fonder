@@ -33,3 +33,12 @@ local.properties
 # Python (tools/fondmatte)
 __pycache__/
 .claude-android/
+
+# Databasverktygen (tools/db): beroenden och exporter med persondata – checka aldrig in en export
+tools/db/node_modules/
+tools/db/*.json
+!tools/db/db.config.json
+!tools/db/package.json
+!tools/db/package-lock.json
+*.json.gpg
+*-debug.log

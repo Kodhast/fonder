@@ -1,0 +1,43 @@
+name: Förbered databasverktygen
+description: >-
+  Node 22 med npm-cache och beroendena i tools/db (kodhast-db ur Kodhast/db, firebase-tools), och med emulator: true
+  även Java 21 och cache för Firebase-emulatorn. Enda stället för dessa steg i rules.yml och backup.yml (skill ci-budget).
+  Kräver att repot redan är utcheckat.
+
+inputs:
+  emulator:
+    description: Java 21 och emulatorns nedladdningar (rules-testerna); veckobackupen behöver dem inte.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: tools/db/package-lock.json
+
+    # Låsfilen pekar på Kodhast/db (publikt) via git+ssh; runnern har ingen ssh-nyckel, så git hämtar över https.
+    - name: Git över https för Kodhast/db
+      shell: bash
+      run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+
+    - name: Beroenden (utan installationsskript)
+      shell: bash
+      working-directory: tools/db
+      run: npm ci --ignore-scripts
+
+    - name: Java 21 (firebase-tools 15 kräver minst 21 för emulatorn)
+      if: inputs.emulator == 'true'
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Cache för Firebase-emulatorn
+      if: inputs.emulator == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/firebase/emulators
+        key: firebase-emulators-${{ hashFiles('tools/db/package-lock.json') }}

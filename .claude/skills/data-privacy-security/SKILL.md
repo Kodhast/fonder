@@ -8,7 +8,8 @@ description: 'Integritet och säkerhet i Fonder — innehav, belopp, transaktion
 Fonder lagrar **ekonomisk persondata**: vilka fonder användaren äger, antal andelar, belopp,
 transaktioner, importerade avräkningsnotor och exportfiler, riskprofil och val. Det är inte
 GDPR art. 9-data som i Dagboken, men det är privat och ska behandlas som hemligt som standard.
-Datan ligger i Room (`fonder.db`) och DataStore lokalt, och i användarens Drive (backup).
+Datan ligger i Room (`fonder.db`) och DataStore lokalt, och i användarens Drive (backup). Den flyttar till
+Firestore (ADR-002, #341): databasen `fonder` i EU, avsnitt 7.
 
 ## Regler
 
@@ -76,6 +77,17 @@ ett nytt sådant beroende får sina regler i samma PR. R8 verifieras veckovis oc
   direkt från UI. Avbruten inloggning är inte ett fel.
 - Appen begär i dag bara `INTERNET`. Nya behörigheter bara vid tydligt behov och först när de behövs.
 
+### 7. Firestore (ADR-002)
+- Databasen `fonder` ligger i `europe-west1` i det delade projektet `dagboken-711d2`; reglerna i `firestore.rules`
+  släpper bara in ägaren under `users/{uid}` och deployas bara från Fonders repo (`rules.yml`), aldrig till en annan
+  apps databas.
+- Tjänstekontonas nycklar ([docs/FIRESTORE-SETUP.md](../../../docs/FIRESTORE-SETUP.md)): läsnyckeln
+  `FIREBASE_SERVICE_ACCOUNT` (repohemlighet och Claude-miljön), skrivnyckeln `FIREBASE_SERVICE_ACCOUNT_RW` bara i
+  Claude-miljön, deploynyckeln `FIREBASE_RULES_SERVICE_ACCOUNT` bara som repohemlighet. Aldrig i chatten eller repot.
+- `tools/db` skriver aldrig ut nycklar; en export är persondata – git-ignorerad (`tools/db/*.json`), raderad efteråt.
+  Veckobackupen krypteras med `BACKUP_PASSPHRASE` innan den lämnar runnern.
+- Testerna kör bara mot emulatorn med projektet `demo-fonder` och påhittad data.
+
 ## Checklista
 
 - [ ] Inga loggar med belopp, andelar, transaktioner, importinnehåll eller kontouppgifter.
@@ -83,6 +95,7 @@ ett nytt sådant beroende får sina regler i samma PR. R8 verifieras veckovis oc
 - [ ] Drive: bara `DRIVE_APPDATA`, allt filtrerat på `fonder-backup-` och testat.
 - [ ] Ny persisterad fil: med i båda Auto Backup-listorna och i backup-kontraktet – eller medvetet utanför.
 - [ ] Inga hemligheter incheckade, utskrivna eller efterfrågade.
+- [ ] Firestore: ändrad `firestore.rules` har test i `tools/db/test`; ingen export incheckad.
 - [ ] Nytt bibliotek har keep-regler så R8 inte går sönder.
 - [ ] Ny exporterad komponent eller ny Intent-hantering granskad med Googles skill `android:android-intent-security`
   (projektets delar: `android-projekt` → "Intent-säkerhet").

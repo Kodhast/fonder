@@ -6,17 +6,19 @@
 
 Innehåll:
 1. [ADR-001: Room och Drive-backup](#adr-001-room-och-drive-backup)
-2. [Moduler och paket](#moduler-och-paket)
-3. [Dataflöde](#dataflöde)
-4. [Datamodell](#datamodell)
-5. [Verifierade API:er](#verifierade-apier)
-6. [Byggkonfiguration](#byggkonfiguration)
+2. [ADR-002: Användardatan i Firestore](#adr-002-användardatan-i-firestore)
+3. [Moduler och paket](#moduler-och-paket)
+4. [Dataflöde](#dataflöde)
+5. [Datamodell](#datamodell)
+6. [Verifierade API:er](#verifierade-apier)
+7. [Byggkonfiguration](#byggkonfiguration)
 
 ---
 
 ## ADR-001: Room och Drive-backup
 
-**Status:** gällande. Nedskriven i efterhand 2026-10-20 (#170); beslutet är äldre än filen.
+**Status:** ersätts av [ADR-002](#adr-002-användardatan-i-firestore). Gäller i appen tills steg C och D i #341
+släpps tillsammans. Nedskriven i efterhand 2026-10-20 (#170); beslutet är äldre än filen.
 
 ### Kontext
 
@@ -42,7 +44,81 @@ delar data och databasen ska nås från en Claude-session.
 - Fonder behöver inget som motsvarar ReseApotekets Firestore, säkerhetsregler eller `tools/db`;
   databasen nås inte från en session, och testdata är alltid påhittad.
 - Varje persisterat fält måste in i backup-kedjan och i en migrering i samma ändring.
-- Byter Fonder någon gång till en delad molndatabas skrivs det som en ny ADR här.
+- Byter Fonder någon gång till en delad molndatabas skrivs det som en ny ADR här (ADR-002).
+
+---
+
+## ADR-002: Användardatan i Firestore
+
+**Status:** beslutad 2026-12-07 (Mats, #341). Genomförs i steg A–F, en PR per steg; appen läser Room tills C och D
+släpps i samma release. Steg A (den här texten, `firestore.rules`, `tools/db`, `rules.yml`, `backup.yml`) ändrar inget
+i appen.
+
+### Kontext
+
+Användardatan i Room går inte att nå från en Claude-session, så en felaktig post (senast en dubblettfond efter
+importen) kan bara rättas i appen eller med en återställd fil. ReseApoteket och Dagboken lagrar i Cloud Firestore
+offline-först och når databasen med `tools/db`; Dagboken gjorde samma flytt från Room + Drive i 4.0 och tog sedan bort
+sin stora migreringsskärm igen. Mats Google-konto har nått gränsen för antal projekt, och fler appar väntas behöva en
+databas. Kodhäst har ett gemensamt databasbibliotek, [Kodhast/db](https://github.com/Kodhast/db) (steg 0).
+
+### Beslut
+
+1. **Firestore offline-först är primär lagring för användardatan.** En egen namngiven databas `fonder`
+   (`europe-west1`) i det delade projektet `dagboken-711d2` (visningsnamn Kodhäst); en databas per app, och varje
+   app deployar rules bara till sin egen (`firebase deploy --only firestore:fonder`). Allt ligger under
+   `users/{uid}`. Datalagret kommer ur db-biblioteket (`se.kodhast.db`, `FirestoreCollection`, `DocCodec`,
+   `CallBrake`); codecs i `:core`.
+2. **Gränsen går där `BackupPayload` drar den.** Det som är med i backupen flyttar, cachen stannar i Room:
+
+   | Firestore (`users/{uid}/…`) | Dokument-id | Room/DataStore, enhetslokalt |
+   |---|---|---|
+   | `funds` | `Fund.fundId` | `fund_prices`, `fx_rates`, `fund_metadata`, `fund_exposures`, `fund_exposure_fetches` |
+   | `transactions` | `Transaction.id` | DataStore: senaste kurssynk, `decisionNoticeLog`, ordförrådet, benchmark-cachen |
+   | `switchWatches` (kandidaterna inbäddade) | `SwitchWatch.id` | |
+   | `suggestionRecords` (kandidaterna inbäddade) | `SuggestionRecord.id` | |
+   | `suggestionDismissals` | sort och fondpar (steg B) | |
+   | `settings/app` (riskprofil, kontotyp, tema, referensfond, bevakningstid, målportfölj, notiser, Sök hos, Handlar hos) | `app` | |
+
+   Användardokumentet `users/{uid}` bär `schemaVersion` (db-bibliotekets `SchemaPolicy`, version 1) och efter
+   flytten markören `roomMigration` `{completedAt, counts, appVersion}`.
+3. **Fälten** heter som i domänmodellerna och `BackupPayload`. Heltal (`epochDay`, id-referenser, `planIndex`) lagras
+   som `int`, belopp och kurser som tal, enumvärden som sina namn, `targetAllocation` med risknivån som text
+   (`"1"`–`"7"`). `firestore.rules` är facit för typer och gränser; steg B:s codecs och `DocumentRules`-tabell följer
+   den, och ett test håller dem lika.
+4. **Id:n bevaras.** Room-id:n blir dokument-id som text, så att `sellTransactionId`, `buyTransactionId`,
+   `sourceRecordId` och målportföljens `fundId` pekar rätt. Nya id:n skapas i appen med `SafeIds.newLongId` (slumpat,
+   under 2^53 så att JavaScript läser dem exakt); rules godtar bara `1..2^53-1` i de numeriska samlingarna.
+5. **Skrivningar utan nät.** Firestores transaktioner kräver nät och används inte. Det som i dag är `@Transaction`
+   eller en villkorad uppdatering (bytets stängning) blir en `WriteBatch` plus en `Mutex` i appen. Antagande: en enhet
+   skriver åt gången; två telefoner samtidigt ger sista-skrivningen-vinner.
+6. **Inloggning krävs.** Utloggad visas inloggningen före flikarna; workers hoppar över när ingen är inloggad.
+7. **Flytten är engångs och enkel:** obligatorisk export till fil, samma `BackupPayload` till Firestore i batchar,
+   läsning tillbaka och antal per samling, markören sist. Room-tabellerna lämnas orörda och tas bort i en senare
+   release (steg F). Importen från fil går samma väg.
+8. **Drive-backupen pensioneras** (steg E). Kvar: export och import till fil i appen och den krypterade veckobackupen
+   i Actions (`backup.yml`: `kodhast-db export` + `gpg --symmetric`, sparad som artifact i 90 dagar).
+9. **Skydd mot en app som buggar ur:** db-bibliotekets `CallBrake` (2 000 anrop per minut eller 50 000 per dygn,
+   egen högre gräns för flytt och import); rules kräver en gräns på listfrågor (högst 10 000); Cloud Monitoring-larm
+   och budgetstopp i konsolen (Mats del, [docs/FIRESTORE-SETUP.md](docs/FIRESTORE-SETUP.md)).
+
+### Säkerhetsreglerna
+
+`firestore.rules` i repots rot, deployad till databasen `fonder` med `rules.yml` (på begäran). Bara ägaren läser och
+skriver under `users/{uid}`, utloggade och andra användare når ingenting, och samlingar som inte står i reglerna är
+stängda. Varje samling har sina fält med typ och gräns; saknat fält, `null` och okända fält godtas (äldre och nyare
+appar), högst 40 fält. Rules kan inte gå igenom listor, så listor av objekt kontrolleras på typ och längd. Testerna i
+`tools/db/test/emulator/` kör mot Firebase-emulatorn med samma `firebase.json` som deployen.
+
+### Konsekvenser
+
+- Innehav och transaktioner blir molndata i EU; ett tjänstekonto ger `tools/db` och veckobackupen åtkomst (skill
+  `data-privacy-security`, [docs/FIRESTORE-SETUP.md](docs/FIRESTORE-SETUP.md)).
+- Varje persisterat användarfält får en codec, en rad i rules med test och en plats i rundturen
+  `BackupPayload` ↔ Firestore (regel 1). `db.config.json` och rules har samma samlingar (testet `config.test.mjs`).
+- Sessionen når datan med `npm run db -- <kommando>` i `tools/db` (läser bara utom `import`).
+- **Öppet till steg C:** db-biblioteket 0.1.0 sätter ingen gräns på sina listfrågor, och rules nekar en lista utan
+  gräns. Biblioteket måste sätta gränsen (och varna när ett svar når den) i Kotlin och TS innan appen läser Firestore.
 
 ---
 

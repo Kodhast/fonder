@@ -1,0 +1,59 @@
+# Firestore-reglerna (ADR-002): testerna mot Firebase-emulatorn och, på begäran, deploy till databasen fonder i
+# dagboken-711d2. Anropas från android.yml i PR:er som rör reglerna eller tools/db (filtret `rules`, ~1–2 minuter) och
+# körs för hand (Actions → Firestore-regler) för deploy. Uppsättningen: docs/FIRESTORE-SETUP.md.
+name: Firestore-regler
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploya firestore.rules till databasen fonder efter testerna (bara från master)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    name: rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-db-tools
+        with:
+          emulator: 'true'
+
+      - name: Samlingarna i rules, db.config.json och firebase.json
+        working-directory: tools/db
+        run: npm test
+
+      - name: Rules och verktygen mot emulatorn (demo-fonder, databasen fonder)
+        working-directory: tools/db
+        run: npm run test:emulator
+
+  deploy:
+    name: deploy
+    needs: rules
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-db-tools
+
+      - name: Deploya rules till databasen fonder
+        working-directory: tools/db
+        env:
+          FIREBASE_RULES_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_RULES_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          key_file="$RUNNER_TEMP/rules-key.json"
+          trap 'rm -f "$key_file"' EXIT
+          # kodhast-db tolkar nyckeln (rå JSON eller base64), kontrollerar projektet och skriver aldrig ut den.
+          npx kodhast-db write-credentials --env FIREBASE_RULES_SERVICE_ACCOUNT --out "$key_file"
+          GOOGLE_APPLICATION_CREDENTIALS="$key_file" npx firebase deploy --config ../../firebase.json \
+            --only firestore:fonder --project dagboken-711d2 --non-interactive

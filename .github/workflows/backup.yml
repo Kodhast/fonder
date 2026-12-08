@@ -1,0 +1,71 @@
+# Krypterad veckobackup av databasen fonder (ADR-002): kodhast-db export med Fonders db.config.json, gpg --symmetric
+# med BACKUP_PASSPHRASE, sparad som artifact i 90 dagar. Klartexten lämnar aldrig runnern. ~1 minut i veckan.
+# Återläsning och hemligheterna: docs/FIRESTORE-SETUP.md.
+name: Veckobackup av Firestore
+
+on:
+  schedule:
+    - cron: '37 3 * * 0' # söndagar 03:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Hemligheterna finns
+        id: secrets
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -n "$KEY" ] && [ -n "$PASSPHRASE" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          # Före uppsättningen (docs/FIRESTORE-SETUP.md) finns ingen data i Firestore; den schemalagda körningen
+          # hoppar då över i stället för att bli röd varje vecka. En körning för hand kräver hemligheterna.
+          if [ "$EVENT" = "schedule" ]; then
+            echo "::notice::Ingen backup: FIREBASE_SERVICE_ACCOUNT eller BACKUP_PASSPHRASE saknas ännu"
+            exit 0
+          fi
+          echo "::error::FIREBASE_SERVICE_ACCOUNT och BACKUP_PASSPHRASE krävs – se docs/FIRESTORE-SETUP.md"
+          exit 1
+
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ready == 'true'
+      - uses: ./.github/actions/setup-db-tools
+        if: steps.secrets.outputs.ready == 'true'
+
+      - name: Exportera och kryptera
+        if: steps.secrets.outputs.ready == 'true'
+        working-directory: tools/db
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          plain="$RUNNER_TEMP/fonder-firestore.json"
+          trap 'rm -f "$plain"' EXIT
+          # Repot är publikt och loggen likaså: varken uid eller antal per samling skrivs ut, bara att det gick.
+          npx kodhast-db export --out "$plain" > /dev/null
+          echo "Exporten är klar."
+          mkdir -p "$RUNNER_TEMP/backup"
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 \
+            --output "$RUNNER_TEMP/backup/fonder-firestore.json.gpg" "$plain" 3<<<"$BACKUP_PASSPHRASE"
+
+      - name: Spara som artifact
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: firestore-backup
+          path: ${{ runner.temp }}/backup/fonder-firestore.json.gpg
+          retention-days: 90
+          if-no-files-found: error

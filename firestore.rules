@@ -1,0 +1,278 @@
+rules_version = '2';
+
+// Fonders säkerhetsregler (ADR-002 i ARKITEKTUR.md, issue #341). Gäller den namngivna databasen `fonder` i projektet
+// dagboken-711d2 (Kodhäst) och deployas bara därifrån med `firebase deploy --only firestore:fonder` (rules.yml).
+//
+// - Bara ägaren läser och skriver under users/{uid}; allt annat är stängt, också samlingar som inte står nedan.
+// - Varje samling har sina fält med typ och gräns. Saknat fält och null godtas (en äldre app skriver det inte), okända
+//   fält godtas (en nyare app får lägga till), men högst 40 fält på toppnivå. Enumvärdena är de lagrade namnen; ett
+//   nytt värde kräver höjd schemaVersion och samma lista här.
+// - Listfrågor måste ha en gräns (högst 10 000), så att en bugg inte kan läsa obegränsat; appen läser hela samlingar
+//   och varnar när ett svar når gränsen (issue #341 punkt 9b).
+// - Rules kan inte gå igenom listor: listor av objekt (kandidaterna, målportföljens vikter) kontrolleras på typ och
+//   längd, elementen av appen och importen (DocumentRules i db-biblioteket).
+//
+// Samlingarna står också i tools/db/db.config.json; testet i tools/db/test håller dem lika.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Gemensamt ----
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Listfrågor bara med en gräns (punkt 9b). Utan gräns är limit null och frågan nekas.
+    function limitedList() {
+      return request.query.limit != null && request.query.limit <= 10000;
+    }
+
+    function data() {
+      return request.resource.data;
+    }
+
+    function field(key) {
+      return request.resource.data.get(key, null);
+    }
+
+    function maxFields() {
+      return request.resource.data.size() <= 40;
+    }
+
+    // Fritext som fondnamn kommer från källorna och importen utan längdgräns i appen; taket skyddar bara mot skräp.
+    function maxShort() {
+      return 500;
+    }
+
+    function nullOrShort(v) {
+      return v == null || (v is string && v.size() <= maxShort());
+    }
+
+    // Krävd text: måste finnas, får vara tom (appen kräver inget mer, och flytten får aldrig nekas).
+    function short(v) {
+      return v is string && v.size() <= maxShort();
+    }
+
+    function nullOrInt(v) {
+      return v == null || v is int;
+    }
+
+    function nullOrMin(v, min) {
+      return v == null || (v is int && v >= min);
+    }
+
+    function nullOrRange(v, lo, hi) {
+      return v == null || (v is int && v >= lo && v <= hi);
+    }
+
+    function nullOrNumber(v) {
+      return v == null || v is number;
+    }
+
+    function nullOrNumberIn(v, lo, hi) {
+      return v == null || (v is number && v >= lo && v <= hi);
+    }
+
+    function nullOrBool(v) {
+      return v == null || v is bool;
+    }
+
+    function nullOrTimestamp(v) {
+      return v == null || v is timestamp;
+    }
+
+    function nullOrIn(v, values) {
+      return v == null || (v is string && v in values);
+    }
+
+    function nullOrList(v, max) {
+      return v == null || (v is list && v.size() <= max);
+    }
+
+    // Biblioteket stämplar dokument med updatedAt (och ibland createdAt) när modellen har fälten.
+    function stamps() {
+      return nullOrTimestamp(field('updatedAt')) && nullOrTimestamp(field('createdAt'));
+    }
+
+    // Numeriska dokument-id (Room-id:n och SafeIds.newLongId): 1..2^53-1 som text utan inledande nolla.
+    function isLongId(id) {
+      return id.matches('^[1-9][0-9]{0,15}$') && int(id) <= 9007199254740991;
+    }
+
+    // ---- Användardokumentet users/{uid}: dataformatet och markören för flytten från Room ----
+
+    function isRoomMigration(m) {
+      return m is map
+        && m.keys().hasOnly(['completedAt', 'counts', 'appVersion'])
+        && m.get('completedAt', null) is timestamp
+        && isCounts(m.get('counts', null))
+        && nullOrShort(m.get('appVersion', null));
+    }
+
+    function isCounts(c) {
+      return c is map
+        && c.keys().hasOnly(['funds', 'transactions', 'switchWatches', 'suggestionRecords', 'suggestionDismissals', 'settings'])
+        && nullOrMin(c.get('funds', null), 0)
+        && nullOrMin(c.get('transactions', null), 0)
+        && nullOrMin(c.get('switchWatches', null), 0)
+        && nullOrMin(c.get('suggestionRecords', null), 0)
+        && nullOrMin(c.get('suggestionDismissals', null), 0)
+        && nullOrMin(c.get('settings', null), 0);
+    }
+
+    function validUser() {
+      return maxFields() && stamps()
+        && data().get('schemaVersion', null) is int && data().schemaVersion >= 1
+        && (field('roomMigration') == null || isRoomMigration(field('roomMigration')));
+    }
+
+    // ---- Samlingarna, fält för fält (BackupPayload och domänmodellerna i :core) ----
+
+    // funds/{fundId}: dokument-id = Fund.fundId (ISIN eller källans id).
+    function validFund() {
+      return maxFields() && stamps()
+        && short(field('name'))
+        && nullOrShort(field('currency'))
+        && nullOrShort(field('isin'))
+        && nullOrShort(field('fondlistaFundId'))
+        && nullOrIn(field('instrumentType'), ['FUND', 'ETF'])
+        && nullOrNumberIn(field('manualFeePercent'), 0, 100);
+    }
+
+    // transactions/{id}: dokument-id = Transaction.id.
+    function validTransaction() {
+      return maxFields() && stamps()
+        && short(field('fundId'))
+        && field('type') in ['KOP', 'SALJ']
+        && field('epochDay') is int
+        && field('shares') is number
+        && field('pricePerShare') is number
+        && nullOrNumber(field('fee'))
+        && nullOrBool(field('dateEstimated'));
+    }
+
+    // switchWatches/{id}: dokument-id = SwitchWatch.id, kandidaterna inbäddade (högst 5 i appen).
+    function validSwitchWatch() {
+      return maxFields() && stamps()
+        && short(field('sellIsin'))
+        && short(field('sellFundName'))
+        && field('soldAtEpochDay') is int
+        && nullOrNumber(field('proceedsKr'))
+        && nullOrRange(field('targetLevel'), 1, 7)
+        && nullOrInt(field('sourceRecordId'))
+        && nullOrInt(field('closedAtEpochDay'))
+        && nullOrShort(field('boughtIsin'))
+        && nullOrIn(field('closeReason'), ['KOPT', 'AVBRUTEN', 'UTGANGEN'])
+        && nullOrList(field('candidates'), 20)
+        && nullOrInt(field('sellTransactionId'))
+        && nullOrInt(field('buyTransactionId'))
+        && nullOrBool(field('indexOnly'));
+    }
+
+    // suggestionRecords/{id}: dokument-id = SuggestionRecord.id, kandidaterna inbäddade.
+    function validSuggestionRecord() {
+      return maxFields() && stamps()
+        && field('suggestedAtEpochDay') is int
+        && field('planIndex') is int
+        && short(field('sellIsin'))
+        && short(field('buyIsin'))
+        && field('sellNavAtSuggestion') is number
+        && field('buyNavAtSuggestion') is number
+        && nullOrNumber(field('switchValueKr'))
+        && nullOrBool(field('followed'))
+        && nullOrInt(field('batchEpochMillis'))
+        && nullOrIn(field('kind'), ['RISK_PLAN', 'FEE'])
+        && nullOrInt(field('navEpochDay'))
+        && nullOrList(field('candidates'), 20);
+    }
+
+    // suggestionDismissals/{id}: dokument-id byggt av sort och fondpar (steg B).
+    function validSuggestionDismissal() {
+      return maxFields() && stamps()
+        && short(field('sellIsin'))
+        && short(field('buyIsin'))
+        && nullOrIn(field('kind'), ['RISK_PLAN', 'FEE'])
+        && field('dismissedAtEpochDay') is int;
+    }
+
+    // settings/app: användarens val (det som i dag ligger i DataStore och BackupPayload).
+    function isAnswers(a) {
+      return a is map
+        && nullOrIn(a.get('horizon', null), ['UNDER_3_AR', 'TRE_TILL_7_AR', 'SJU_TILL_15_AR', 'OVER_15_AR'])
+        && nullOrIn(a.get('reaction', null), ['SALJER_ALLT', 'SALJER_DEL', 'GOR_INGET', 'KOPER_MER'])
+        && nullOrIn(a.get('goal', null), ['BEVARA', 'BALANSERAD', 'MAXIMAL_TILLVAXT']);
+    }
+
+    // targetAllocation: risknivå "1".."7" → andel.
+    function isAllocation(m) {
+      return m is map && m.keys().hasOnly(['1', '2', '3', '4', '5', '6', '7']);
+    }
+
+    function isRiskProfile(r) {
+      return r is map
+        && (r.get('targetAllocation', null) == null || isAllocation(r.get('targetAllocation', null)))
+        && (r.get('answers', null) == null || isAnswers(r.get('answers', null)))
+        && nullOrRange(r.get('targetRiskLevel', null), 1, 7);
+    }
+
+    function isTargetPortfolio(t) {
+      return t is map && nullOrList(t.get('weights', null), 1000);
+    }
+
+    function validSettings(docId) {
+      return docId == 'app' && maxFields() && stamps()
+        && (field('riskProfile') == null || isRiskProfile(field('riskProfile')))
+        && nullOrIn(field('accountType'), ['ISK_KF', 'DEPA_AF'])
+        && nullOrIn(field('themeMode'), ['LIGHT', 'DARK', 'AUTO'])
+        && nullOrShort(field('chosenBenchmarkIsin'))
+        && nullOrRange(field('switchWatchTtlDays'), 1, 3650)
+        && (field('targetPortfolio') == null || isTargetPortfolio(field('targetPortfolio')))
+        && nullOrBool(field('notificationsEnabled'))
+        && nullOrShort(field('fundSearchChoice'))
+        && nullOrShort(field('tradingPlatform'));
+    }
+
+    // ---- Sökvägarna ----
+
+    match /users/{uid} {
+      allow get, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && validUser();
+
+      match /funds/{id} {
+        allow get, delete: if isOwner(uid);
+        allow list: if isOwner(uid) && limitedList();
+        allow create, update: if isOwner(uid) && validFund();
+      }
+
+      match /transactions/{id} {
+        allow get, delete: if isOwner(uid);
+        allow list: if isOwner(uid) && limitedList();
+        allow create, update: if isOwner(uid) && isLongId(id) && validTransaction();
+      }
+
+      match /switchWatches/{id} {
+        allow get, delete: if isOwner(uid);
+        allow list: if isOwner(uid) && limitedList();
+        allow create, update: if isOwner(uid) && isLongId(id) && validSwitchWatch();
+      }
+
+      match /suggestionRecords/{id} {
+        allow get, delete: if isOwner(uid);
+        allow list: if isOwner(uid) && limitedList();
+        allow create, update: if isOwner(uid) && isLongId(id) && validSuggestionRecord();
+      }
+
+      match /suggestionDismissals/{id} {
+        allow get, delete: if isOwner(uid);
+        allow list: if isOwner(uid) && limitedList();
+        allow create, update: if isOwner(uid) && validSuggestionDismissal();
+      }
+
+      match /settings/{id} {
+        allow get, delete: if isOwner(uid);
+        allow list: if isOwner(uid) && limitedList();
+        allow create, update: if isOwner(uid) && validSettings(id);
+      }
+    }
+  }
+}
