@@ -164,6 +164,23 @@ class ImportOrdersViewModelTest {
     }
 
     @Test
+    fun `bevakade fonder som inte gar att lasa visas som ett lasfel i stallet for att importen star still`() = runTest(dispatcher) {
+        // Som Firestore när spärren stängt lyssnaren innan den visat fonderna: förr väntade `first()` för evigt.
+        fakeTransactionRepo.readError = se.kodhast.db.data.DataError.TooManyCalls
+        val vm = viewModel(PdfTextExtractor { NORDEA_TEXT })
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onFilesRead(listOf("nota.pdf" to ByteArray(0)))
+            val state = awaitItemSkipping { it.loading || it.error == null }
+
+            assertEquals(DataError.Database, state.error?.cause)
+            assertTrue(state.rows.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `fallback till namnmatchning mot Handelsbankens katalog om ISIN inte kanns igen`() = runTest(dispatcher) {
         val text = """
             Handelsbanken Fonder AB

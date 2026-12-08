@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import se.kodhast.db.data.DataError
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.SuggestionDismissal
@@ -49,6 +50,18 @@ class FirestoreTransactionRepositoryTest {
     private suspend fun storeWatch(watch: SwitchWatch): Long {
         store.switchWatches.upsert(watch)
         return watch.id
+    }
+
+    @Test
+    fun funds_ger_fonderna_sorterade_som_observeFunds_och_kastar_i_stallet_for_att_vanta() = runTest {
+        store.funds.upsert(fundA)
+        store.funds.upsert(Fund(fundId = "SE0000000009", name = "aktiefond B"))
+
+        assertEquals(repository.observeFunds().first(), repository.funds())
+        assertEquals(listOf("Fond A", "aktiefond B").sortedWith(String.CASE_INSENSITIVE_ORDER), repository.funds().map { it.name })
+
+        data.userScope.uid.value = null
+        assertEquals(DataError.NotSignedIn, runCatching { repository.funds() }.exceptionOrNull())
     }
 
     @Test

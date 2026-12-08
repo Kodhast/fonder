@@ -9,7 +9,7 @@ De generella skillsen kommer från pluginen `android@claude-android` och heter `
 Pluginen är generell; det som bara gäller Fonder står här, en sektion per pluginskill.
 **CLAUDE.md:s fem regler och repots egna skills går före båda.** Arkitekturen, paketträdet och
 datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i [README.md](../../../README.md); tekniska krav i
-[KRAVLISTA.md](../../../KRAVLISTA.md) (TP-serien). Användardatan flyttar till Firestore (ADR-002, #341); appen läser ännu Room. Säkerhetsreglerna står i
+[KRAVLISTA.md](../../../KRAVLISTA.md) (TP-serien). Användardatan ligger i Firestore (ADR-002, #341); cachen i Room. Säkerhetsreglerna står i
 `firestore.rules` och granskas med `android:firebase-security-rules-auditor` när de ändras (testerna i `tools/db/test`).
 
 ## Baslinje (android:android-dev)
@@ -177,33 +177,33 @@ SDK-nivåer uppdaterar TP-1 i samma PR.
 
 ## Inloggning (android:firebase-auth)
 
-Inloggningen är **valfri** och bär ingen data (TP-6): den är bara förutsättningen för
-Drive-backupen (TP-7 steg 2, SET-7). Ingen spärr före appen, ingen användarrot, inget
-`schemaVersion` per användare.
+Inloggningen **krävs** sedan #341 steg D (TP-6, ADR-002 beslut 6): användardatan ligger under `users/{uid}` i
+Firestore, och utloggad visas inloggningen före flikarna.
 
-- Kontraktet i `data/auth/`: `AuthUser(id, displayName, email)`, `SignInException.Reason`
-  (`CANCELLED`, `NO_CREDENTIAL`, `FAILED`) och `AuthRepository` med `currentUser`,
-  `signInWithGoogle(activityContext)` och `signOut()`; `FirebaseAuthRepository` bunden i
-  `di/RepositoryModule`.
-- Flödet: `SettingsScreen` → `SettingsViewModel.signIn(activityContext)` (dubbeltrycksspärr) →
-  `AuthRepository`. `CANCELLED` blir inget felmeddelande; ett fel som inte är en
-  `SignInException` faller tillbaka på `FAILED`. Täckningen ligger i `SettingsViewModelTest`
-  med en fejkad `AuthRepository`; `FirebaseAuthRepository` testas inte.
-- Drive-scopet `drive.appdata` begärs **skilt från inloggningen** via
-  `Identity.getAuthorizationClient`, först när backupen används; kontot tas som hint ur
-  `currentUser`. Utloggad svarar `DriveBackupRepository` `DriveResult.NoAccount`, som ger ett
-  eget meddelande. Ingen worker kräver inloggning (Drive-workern är borttagen, SET-7).
-- Sessionen ingår inte i backup-kontraktet (NFR-1), och Auto Backup-reglerna
-  (`backup_rules.xml`, `data_extraction_rules.xml`) är include-listor med bara `fonder.db` och
-  `datastore` – lägg aldrig till hela filkatalogen.
-- `google-services.json`: två `client_type: 1` (debug + release SHA-1) och en `client_type: 3`.
-  Fonder är andra appen i Firebase-projektet `dagboken-711d2`; `appDataFolder` delas därför med
-  Dagboken, och varje listning filtrerar på prefixet `fonder-backup-`.
-- **Nuvarande läge, avviker från pluginen:** `currentUser` heter inte `authState`, `AuthUser`
-  har `id`/`displayName` och inget foto, `signOut()` returnerar `Unit`, och utloggningen går
-  direkt från kontokortets knapp via `SettingsViewModel.signOut()` – utan eget use case och utan
-  `ConfirmDialog` (inget går förlorat, sessionen bär ingen data). Ändras i så fall i en egen PR
-  senare.
+- Kontraktet i `data/auth/`: `AuthUser(id, displayName, email, photoUrl)`, `SignInException.Reason`
+  (`CANCELLED`, `NO_CREDENTIAL`, `FAILED`) och `AuthRepository` med `currentUser`, `currentUserId` (känd direkt vid
+  start), `signInWithGoogle(activityContext)` och `signOut()`; `FirebaseAuthRepository` bunden i `di/RepositoryModule`.
+  `UserSession` (`data/firestore`) gör det till db-bibliotekets `UserScope` (uid och `schemaVersion`).
+- **Grinden:** `MainActivity` → `StartGate` (`ui/start`) = android-ui:s `AuthGateHost` med `SignInScreen` (utloggad),
+  `UpdateRequiredScreen` (kontots `schemaVersion` nyare än appen) och sedan flytten från Room (`MigrationContent`,
+  NFR-9) tills `RoomMigration.state` är `NotNeeded`; först då ritas `AppNavigation`. `StartViewModel` räknar grinden ur
+  `UserScope` utan att vänta in versionen (offline först). Inloggningen går via `AccountViewModel.signIn(activityContext)`
+  (dubbeltrycksspärr, `signingIn` för "Loggar in …"); `CANCELLED` blir inget felmeddelande. Utloggning i avatarmenyn
+  (`AccountViewModel.signOut()`) leder tillbaka till inloggningen.
+- **Flytten** (`data/migration`, `RoomMigration`): kopian i Hämtade filer, råa dokument med `FirestoreRawWriter` och
+  BULK-spärren, läsning tillbaka från servern, markören `users/{uid}.roomMigration` och en lokal markör i DataStore.
+  Workers väntar tills den är klar. Room-tabellerna står kvar till steg F.
+- **Spärren** (`CallBrake`, `FirestoreModule`): utlöst visar `FonderNavHost` en `NoticeBanner` ovanför flikraden
+  med "Försök igen" (`StartEvent.ResetBrake`).
+- Drive-scopet `drive.appdata` begärs fortfarande skilt från inloggningen via `Identity.getAuthorizationClient` tills
+  Drive-backupen tas bort (steg E).
+- Sessionen ingår inte i backup-kontraktet (NFR-1), och Auto Backup-reglerna (`backup_rules.xml`,
+  `data_extraction_rules.xml`) är include-listor med bara `fonder.db` och `datastore` – lägg aldrig till hela
+  filkatalogen.
+- `google-services.json`: två `client_type: 1` (debug + release SHA-1) och en `client_type: 3`. Fonder delar
+  Firebase-projektet `dagboken-711d2` (Kodhäst) men har en egen namngiven databas `fonder`.
+- **Nuvarande läge, avviker från pluginen:** `currentUser` heter inte `authState`, `signOut()` returnerar `Unit`, och
+  utloggningen går direkt från avatarmenyn utan `ConfirmDialog` (datan ligger kvar i kontot).
 
 ## Intent-säkerhet (android:android-intent-security)
 

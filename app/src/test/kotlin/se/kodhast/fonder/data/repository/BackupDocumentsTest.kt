@@ -10,8 +10,6 @@ import se.kodhast.fonder.data.firestore.AppSettings
 import se.kodhast.fonder.data.firestore.AppSettingsCodec
 import se.kodhast.fonder.data.firestore.FonderDb
 import se.kodhast.fonder.data.firestore.FonderRules
-import se.kodhast.fonder.data.firestore.FundCodec
-import se.kodhast.fonder.data.firestore.SuggestionDismissalCodec
 import se.kodhast.fonder.data.firestore.UserCollections
 import se.kodhast.fonder.data.firestore.UserData
 import se.kodhast.fonder.domain.model.ThemeMode
@@ -82,16 +80,4 @@ class BackupDocumentsTest {
         assertEquals(fields, fileOnly + collections + settings)
         assertEquals(emptySet<String>(), fileOnly intersect (collections + settings))
     }
-
-    /**
-     * Payloaden som Firestore bär den: listorna i dokument-id-ordning och kandidaterna utan Room-radid – samma skillnader
-     * som en återställning från fil redan ger.
-     */
-    private fun BackupPayload.asStoredInFirestore() = copy(
-        funds = funds.sortedBy(FundCodec::idOf),
-        transactions = transactions.sortedBy { it.id.toString() },
-        switchWatches = switchWatches.sortedBy { it.id.toString() }.map { watch -> watch.copy(candidates = watch.candidates.map { it.copy(id = 0) }) },
-        suggestionRecords = suggestionRecords.sortedBy { it.id.toString() }.map { record -> record.copy(candidates = record.candidates.map { it.copy(id = 0) }) },
-        suggestionDismissals = suggestionDismissals.sortedBy(SuggestionDismissalCodec::idOf)
-    )
 }

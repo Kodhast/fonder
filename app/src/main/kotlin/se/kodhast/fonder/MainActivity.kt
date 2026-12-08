@@ -14,6 +14,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.ui.MainViewModel
 import se.kodhast.fonder.ui.navigation.AppNavigation
+import se.kodhast.fonder.ui.start.StartGate
 import se.kodhast.fonder.ui.theme.FonderTheme
 import se.kodhast.fonder.worker.DecisionNotifier
 
@@ -45,7 +46,10 @@ class MainActivity : ComponentActivity() {
             }
 
             FonderTheme(darkTheme = darkTheme, appVersion = BuildConfig.VERSION_NAME) {
-                AppNavigation(openBeslut = openBeslut, onOpenBeslutHandle = vm::onOpenBeslutHandled)
+                // Inloggningen och flytten från Room står före flikarna (ADR-002, #341 steg D).
+                StartGate {
+                    AppNavigation(openBeslut = openBeslut, onOpenBeslutHandle = vm::onOpenBeslutHandled)
+                }
             }
         }
     }

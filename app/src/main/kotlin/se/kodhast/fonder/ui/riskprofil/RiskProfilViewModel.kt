@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.R
@@ -178,7 +177,7 @@ class RiskProfilViewModel @Inject constructor(
     // Förifyller enkäten och fördelningen med en redan sparad profil så en återbesökt riskprofil
     // visar vad man svarade/valde förra gången, inte en tom enkät — svaren och fördelningen hålls
     // medvetet isär i persistensen (SET-3). Ingen sparad profil är en tom enkät, inget fel.
-    private val loader = EditorLoader(editor, viewModelScope, read = { suspendRunCatching { preferences.riskProfile.first()?.toForm() ?: RiskProfileForm() } })
+    private val loader = EditorLoader(editor, viewModelScope, read = { suspendRunCatching { preferences.currentRiskProfile()?.toForm() ?: RiskProfileForm() } })
 
     init {
         viewModelScope.launch {
@@ -235,7 +234,7 @@ class RiskProfilViewModel @Inject constructor(
         } else {
             null
         }
-        val previousAllocation = preferences.riskProfile.first()?.effectiveAllocation
+        val previousAllocation = preferences.currentRiskProfile()?.effectiveAllocation
         preferences.setRiskProfile(RiskProfile(targetAllocation = allocation, answers = answers))
 
         // Bytesplanen (HEM-8) mäts mot **målfördelningen** — ändras den är den inspelade

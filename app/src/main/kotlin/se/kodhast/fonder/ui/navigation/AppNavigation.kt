@@ -44,6 +44,9 @@ import se.kodhast.fonder.ui.riskprofil.RiskProfilScreen
 import se.kodhast.fonder.ui.settings.AboutScreen
 import se.kodhast.fonder.ui.settings.AccountViewModel
 import se.kodhast.fonder.ui.settings.SettingsScreen
+import se.kodhast.fonder.ui.start.StartEvent
+import se.kodhast.fonder.ui.start.StartViewModel
+import se.kodhast.fonder.ui.theme.Copper
 import se.kodhast.fonder.ui.transaktioner.TransactionFormScreen
 import se.kodhast.fonder.ui.transaktioner.TransaktionerScreen
 import se.kodhast.ui.common.SyncUiState
@@ -57,11 +60,14 @@ import se.kodhast.ui.components.AppUpdateNotice
 import se.kodhast.ui.components.ErrorSnackbar
 import se.kodhast.ui.components.FloatingToolbarClearance
 import se.kodhast.ui.components.LocalAppUpdate
+import se.kodhast.ui.components.NoticeBanner
 import se.kodhast.ui.components.R as UiR
 import se.kodhast.ui.components.ToolbarAction
 import se.kodhast.ui.components.ToolbarItem
 import se.kodhast.ui.components.rememberAppUpdate
 import se.kodhast.ui.navigation.AppNavHost
+import se.kodhast.ui.theme.Spacing
+import se.kodhast.ui.theme.Tone
 
 /**
  * Appens navigering: android-ui:s navigationsram ([AppNavHost]) med Fonders flikar, plusmenyn och
@@ -75,7 +81,8 @@ fun AppNavigation(
     onOpenBeslutHandle: () -> Unit = {},
     workerStatusViewModel: WorkerStatusViewModel = hiltViewModel(),
     decisionBadgeViewModel: DecisionBadgeViewModel = hiltViewModel(),
-    accountViewModel: AccountViewModel = hiltViewModel()
+    accountViewModel: AccountViewModel = hiltViewModel(),
+    startViewModel: StartViewModel = hiltViewModel()
 ) {
     val isRunning by workerStatusViewModel.isRunning.collectAsStateWithLifecycle()
     val beslutBadgeCount by decisionBadgeViewModel.count.collectAsStateWithLifecycle()
@@ -83,6 +90,7 @@ fun AppNavigation(
     val online by accountViewModel.online.collectAsStateWithLifecycle()
     val accountError by accountViewModel.error.collectAsStateWithLifecycle()
     val signedOut by accountViewModel.signedOut.collectAsStateWithLifecycle()
+    val brakeTripped by startViewModel.brakeTripped.collectAsStateWithLifecycle()
 
     // Engångsbegäran från Översiktens påminnelse: Inställningar skrollar fram säkerhetskopieringen
     // och kvitterar. Sparad så den överlever rotation mellan trycket och skrollningen.
@@ -105,6 +113,8 @@ fun AppNavigation(
         onAccountErrorShow = accountViewModel::onErrorShown,
         signedOut = signedOut,
         onSignedOutShow = accountViewModel::onSignedOutShown,
+        brakeTripped = brakeTripped,
+        onResetBrake = { startViewModel.onEvent(StartEvent.ResetBrake) },
         // Samma lambda tills kontot eller anslutningen ändras, så att flikarnas sidhuvud inte ritas om i onödan.
         account = remember(user, online, backStack) {
             {
@@ -169,7 +179,7 @@ internal fun AuthUser.toAccountInfo() = AccountInfo(displayName, email, photoUrl
  * Navigationsramen med Fonders flikrad (NAV-1, NAV-7): fyra flikar, kopparmärket med antalet beslut på
  * Beslut ([beslutBadgeCount], 0 ritar inget, NAV-9) och plusknappens FAB-meny (NAV-8). [isWorkerRunning]
  * får sidhuvudets prickar att hoppa (NAV-6). [account] står längst till höger i flikarnas sidhuvud (avatarmenyn,
- * NAV-7); [accountError] visas en gång som snackbar och [signedOut] (kvitteras med [onSignedOutShow]) ger snackbaren "Du är utloggad.". [entryProvider] ger skärmarna – i appen [fonderEntries], i
+ * NAV-7); [brakeTripped] ger spärrens banderoll ovanför flikraden med "Försök igen" ([onResetBrake]); [accountError] visas en gång som snackbar och [signedOut] (kvitteras med [onSignedOutShow]) ger snackbaren "Du är utloggad.". [entryProvider] ger skärmarna – i appen [fonderEntries], i
  * testerna enkla ersättare. Varje skärm står på en av android-ui:s ramar och ritar sin egen topprad (#266 F6).
  */
 @Composable
@@ -183,6 +193,8 @@ fun FonderNavHost(
     onAccountErrorShow: () -> Unit = {},
     signedOut: Boolean = false,
     onSignedOutShow: () -> Unit = {},
+    brakeTripped: Boolean = false,
+    onResetBrake: () -> Unit = {},
     account: @Composable () -> Unit = {}
 ) {
     val tabs = Screen.entries.map { tab ->
@@ -225,10 +237,22 @@ fun FonderNavHost(
                 account = account
             )
         }
-        AppSnackbarHost(
-            messages,
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = FloatingToolbarClearance)
-        )
+        val aboveToolbar = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = FloatingToolbarClearance)
+        // Spärren mot för många anrop (#341 punkt 9a): står kvar ovanför flikraden tills den öppnats igen. Det som redan
+        // visas står kvar på skärmarna; lyssnarna prövas igen inom en minut efter "Försök igen".
+        if (brakeTripped) {
+            NoticeBanner(
+                text = stringResource(R.string.brake_banner_text),
+                icon = UiR.drawable.ic_warning,
+                onClick = onResetBrake,
+                modifier = aboveToolbar.padding(horizontal = Spacing.l),
+                tone = Tone.Copper,
+                onClickLabel = stringResource(R.string.brake_banner_action),
+                detail = stringResource(R.string.brake_banner_detail),
+                action = stringResource(R.string.brake_banner_action)
+            )
+        }
+        AppSnackbarHost(messages, aboveToolbar)
     }
 }
 

@@ -176,6 +176,7 @@ class ImportHoldingsViewModelTest {
         val trackedFund = Fund(fundId = "SE0000582033", name = "Min egen Handelsbanken-fond", currency = "SEK", isin = "SE0000582033")
         val transactionRepoMedBevakadFond = object : TransactionRepository by fakeTransactionRepo {
             override fun observeFunds(): Flow<List<Fund>> = MutableStateFlow(listOf(trackedFund))
+            override suspend fun funds(): List<Fund> = listOf(trackedFund)
         }
         val vm = viewModel(transactionRepo = transactionRepoMedBevakadFond)
         vm.uiState.test {

@@ -21,8 +21,8 @@ import se.kodhast.ui.account.NetworkStatus
 import se.kodhast.ui.common.UiError
 
 /**
- * Kontot i avatarmenyn (TP-6, NAV-7): vem som är inloggad, inloggning med Google och utloggning. Inloggningen flyttar
- * ingen data i sig – den är förutsättningen för Drive-backupen (SET-7). Ett fel står i [error] tills det visats
+ * Kontot (TP-6, NAV-7): vem som är inloggad, inloggning med Google – på inloggningsskärmen före flikarna (ADR-002) –
+ * och utloggning i avatarmenyn. Användardatan ligger under kontot i Firestore. Ett fel står i [error] tills det visats
  * ([onErrorShown]); ett avbrutet kontoval är inget fel och hamnar aldrig där. [online] är pluppen på avataren:
  * android-ui visar den bara inloggad (grön ansluten, grå ring utan nät).
  */
@@ -45,14 +45,24 @@ class AccountViewModel @Inject constructor(private val auth: AuthRepository, net
 
     private var signInJob: Job? = null
 
+    private val signingInFlag = MutableStateFlow(false)
+
+    /** Sant medan Googles kontoväljare är uppe – inloggningsskärmen visar "Loggar in …" och spärrar ett nytt tryck. */
+    val signingIn: StateFlow<Boolean> = signingInFlag
+
     /** Loggar in med Google; [activityContext] måste vara aktivitetens. Ett andra tryck medan rutan är uppe gör inget. */
     fun signIn(activityContext: Context) {
         if (signInJob?.isActive == true) return
         failure.update { null }
         signInJob = viewModelScope.launch {
-            auth.signInWithGoogle(activityContext).onFailure { error ->
-                val cancelled = (error as? SignInException)?.reason == SignInException.Reason.CANCELLED
-                if (!cancelled) failure.update { AppErrors.map(error as? SignInException ?: DataError.SignInFailed) }
+            signingInFlag.update { true }
+            try {
+                auth.signInWithGoogle(activityContext).onFailure { error ->
+                    val cancelled = (error as? SignInException)?.reason == SignInException.Reason.CANCELLED
+                    if (!cancelled) failure.update { AppErrors.map(error as? SignInException ?: DataError.SignInFailed) }
+                }
+            } finally {
+                signingInFlag.update { false }
             }
         }
     }

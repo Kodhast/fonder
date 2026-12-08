@@ -67,7 +67,7 @@ class RecordTransaction internal constructor(
         fundMetadataRepository,
         scheduler,
         targetLevelPreselection,
-        { preferencesRepository.switchWatchTtlDays.first() }
+        preferencesRepository::currentSwitchWatchTtlDays
     )
 
     /** En transaktion att skriva, med användarens svar på bytesväljaren ("Inget byte" om väljaren inte visats). */
@@ -102,8 +102,8 @@ class RecordTransaction internal constructor(
      */
     suspend fun recordAll(entries: List<Entry>, today: LocalDate = LocalDate.now()): List<Recorded> {
         if (entries.isEmpty()) return emptyList()
-        // Fonderna läses en gång per import, inte per rad.
-        val funds = transactionRepository.observeFunds().first()
+        // Fonderna läses en gång per import, inte per rad – som en läsning som kastar, inte väntar, om listan inte går att få.
+        val funds = transactionRepository.funds()
         val recorded = mutableListOf<Recorded>()
         for (entry in entries) {
             val id = transactionRepository.addTransaction(entry.transaction)
@@ -148,7 +148,7 @@ class RecordTransaction internal constructor(
      *   (kandidaterna nycklas på ISIN).
      */
     suspend fun startWatchForSale(sale: Transaction, today: LocalDate = LocalDate.now()): Long? {
-        val watchId = startWatch(sale, transactionRepository.observeFunds().first(), today)
+        val watchId = startWatch(sale, transactionRepository.funds(), today)
         scheduler.triggerSwitchPlanScan(force = false)
         return watchId
     }

@@ -20,7 +20,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import se.kodhast.db.data.DataError
 import se.kodhast.fonder.data.firestore.AppSettings
+import se.kodhast.fonder.data.firestore.AppSettingsFields
 import se.kodhast.fonder.data.firestore.FonderDb
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
@@ -71,6 +73,38 @@ class PreferencesRepositoryTest {
     }
 
     private fun storedSettings(): Map<String, Any?>? = data.collections.store.documents.value[settingsPath]?.get(AppSettings.ID)
+
+    @Test
+    fun `bevakningstiden som en lasning infor en skrivning - valet, forvalet och ett otillatet varde`() = runTest {
+        assertEquals(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS, repository.currentSwitchWatchTtlDays())
+
+        repository.setSwitchWatchTtlDays(60)
+        assertEquals(60L, repository.currentSwitchWatchTtlDays())
+
+        storeSettings(mapOf(AppSettingsFields.SWITCH_WATCH_TTL_DAYS to 5L))
+        assertEquals(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS, repository.currentSwitchWatchTtlDays())
+    }
+
+    @Test
+    fun `bevakningstiden kastar i stallet for att vanta nar lyssnaren stangts eller ingen ar inloggad`() = runTest {
+        data.tripBrake()
+        assertEquals(DataError.TooManyCalls, runCatching { repository.currentSwitchWatchTtlDays() }.exceptionOrNull())
+
+        data.brake.reset()
+        data.userScope.uid.value = null
+        assertEquals(DataError.NotSignedIn, runCatching { repository.currentSwitchWatchTtlDays() }.exceptionOrNull())
+    }
+
+    @Test
+    fun `flyttens markor ar enhetens och borjar tom`() = runTest {
+        assertNull(repository.roomMigrationUid())
+
+        repository.setRoomMigrationUid("uid-a")
+
+        assertEquals("uid-a", repository.roomMigrationUid())
+        // Användarens val i Firestore rörs inte: markören hör till telefonen, inte kontot eller säkerhetskopian.
+        assertNull(storedSettings())
+    }
 
     @Test
     fun `riskProfile ar null innan nagon profil sparats`() = runTest {

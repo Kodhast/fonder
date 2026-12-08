@@ -5,6 +5,7 @@ import dagger.Provides
 import dagger.hilt.components.SingletonComponent
 import dagger.hilt.testing.TestInstallIn
 import javax.inject.Singleton
+import se.kodhast.db.data.CallBrake
 import se.kodhast.db.data.CollectionSource
 import se.kodhast.db.data.UserScope
 import se.kodhast.db.testing.FakeCollections
@@ -28,4 +29,9 @@ object FakeFirestoreModule {
     @Provides
     @Singleton
     fun collections(scope: UserScope): CollectionSource = FakeCollections(scope = scope, schema = FonderDb.SCHEMA)
+
+    /** Spärren som banderollen (StartViewModel) följer; fejken räknar inga anrop, så den löser aldrig ut. */
+    @Provides
+    @Singleton
+    fun callBrake(): CallBrake = CallBrake()
 }

@@ -42,7 +42,7 @@ vico                    = "3.3.1"
 androidUi               = "5.9.0"
 # Databasbiblioteket github.com/Kodhast/db (GitHub Packages, ADR-002): db-core i :core (codecs, DocumentRules,
 # SchemaPolicy), db-firestore i :app (FirestoreCollection, steg C i #341) och db-testing i testerna (FakeCollections).
-kodhastDb               = "0.1.0"
+kodhastDb               = "0.2.0"
 shimmer                 = "1.5.0"
 material3Adaptive       = "1.3.0"
 junit                   = "4.13.2"

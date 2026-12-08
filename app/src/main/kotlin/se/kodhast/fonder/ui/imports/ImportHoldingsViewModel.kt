@@ -15,11 +15,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.imports.HoldingsImportParser
 import se.kodhast.fonder.data.imports.ImportFileReader
 import se.kodhast.fonder.data.repository.FundPriceRepository
@@ -203,7 +203,11 @@ class ImportHoldingsViewModel @Inject constructor(
             // Tom katalog vid hämtningsfel: raderna matchas då bara mot redan bevakade fonder
             // och användarens egna val, i stället för att importen avbryts (ÖV-6).
             val catalog = fundPriceRepository.fetchFundCatalog() ?: FundCatalog(companies = emptyList(), funds = emptyList())
-            val trackedFunds = transactionRepository.observeFunds().first()
+            // En läsning som kastar (spärren, utloggad) i stället för att vänta för evigt: felet visas som ett läsfel (NFR-6).
+            val trackedFunds = suspendRunCatching { transactionRepository.funds() }.getOrElse { error ->
+                _uiState.update { it.copy(loading = false, error = AppErrors.map(error)) }
+                return@launch
+            }
             val rowStates = parsedRows.map { row -> buildRowState(row, catalog, trackedFunds) }
             _uiState.update { it.copy(loading = false, rows = rowStates.toImmutableList(), catalogFunds = catalog.funds.toImmutableList()) }
         }

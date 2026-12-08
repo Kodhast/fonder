@@ -8,6 +8,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import se.kodhast.db.data.DataError
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
@@ -595,6 +596,20 @@ class RecordTransactionTest {
         )
 
         assertEquals(1, transactions.fundsReads)
+    }
+
+    @Test
+    fun `fonderna som inte gar att lasa ger ett fel i stallet for ett hang`() = runTest {
+        // Som Firestore när lyssnaren stängts (spärren, rules) innan den visat fonderna: förr väntade `first()` för evigt.
+        transactions.readError = DataError.TooManyCalls
+
+        val failure = runCatching { useCase.recordAll(listOf(entry(sale(), SwitchDecision.Standalone)), today) }.exceptionOrNull()
+        val startFailure = runCatching { useCase.startWatchForSale(sale().copy(id = 42), today) }.exceptionOrNull()
+
+        assertEquals(DataError.TooManyCalls, failure)
+        assertEquals(DataError.TooManyCalls, startFailure)
+        assertTrue(transactions.transactions.value.isEmpty())
+        assertTrue(watches.watches.value.isEmpty())
     }
 
     @Test

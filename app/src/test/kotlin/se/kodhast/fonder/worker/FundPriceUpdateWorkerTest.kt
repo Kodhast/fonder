@@ -117,7 +117,9 @@ class FundPriceUpdateWorkerTest {
         override suspend fun getFund(fundId: String): Fund? = null
         override suspend fun setFondlistaFundId(fundId: String, fondlistaFundId: String) {}
         override fun observeFunds(): Flow<List<Fund>> = funds
+        override suspend fun funds(): List<Fund> = funds.value
         override fun observeTransactions(): Flow<List<Transaction>> = transactions
+        override suspend fun transactions(): List<Transaction> = transactions.value
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = flowOf(transactions.value.filter { it.fundId == fundId })
         override suspend fun upsertFund(fund: Fund) {}
         override suspend fun addTransaction(tx: Transaction): Long = 0
