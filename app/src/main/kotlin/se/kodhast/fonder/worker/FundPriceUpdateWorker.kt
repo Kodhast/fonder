@@ -8,13 +8,20 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.time.LocalDate
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import se.kodhast.db.data.UserScope
 import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
+import se.kodhast.fonder.data.firestore.FonderStore
+import se.kodhast.fonder.data.migration.MigrationState
+import se.kodhast.fonder.data.migration.RoomMigration
 import se.kodhast.fonder.data.repository.FundExposureRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
@@ -81,13 +88,22 @@ class FundPriceUpdateWorker @AssistedInject constructor(
     private val scheduler: FundPriceRefreshScheduler,
     private val pendingDecisionsSource: PendingDecisionsSource,
     private val decisionNotifier: DecisionNotifier,
-    private val userScope: UserScope
+    private val userScope: UserScope,
+    private val store: FonderStore,
+    private val roomMigration: RoomMigration
 ) : CoroutineWorker(appContext, workerParams) {
 
-    override suspend fun doWork(): Result {
-        // Användardatan ligger under den inloggade användaren (ADR-002): utloggad finns ingen portfölj att uppdatera
-        // kurser eller räkna planer för, och flödena emitterar inget. Nästa körning efter inloggningen gör jobbet.
-        if (userScope.uid.value == null) return Result.success()
+    override suspend fun doWork(): Result = when (userDataGate(userScope, roomMigration.state, store)) {
+        UserDataGate.SKIP -> Result.success()
+
+        UserDataGate.RETRY -> Result.retry()
+
+        // Lyssnarna hålls igång hela körningen: workerns många `first()` får då listan som redan visats, också efter en
+        // kursuppdatering som tagit längre än lyssnarens minut utan läsare.
+        UserDataGate.RUN -> store.keepingListeners { work() }
+    }
+
+    private suspend fun work(): Result {
         val scanSwitchPlan = inputData.getBoolean(KEY_SCAN_SWITCH_PLAN, false)
         // Bara den begärda skanningen kör under det unika namn vars KEEP tappar en begäran
         // som kommer medan den kör eller väntar; backstopen blockerar inte en ny begäran.
@@ -131,7 +147,44 @@ class FundPriceUpdateWorker @AssistedInject constructor(
         return if (success) Result.success() else Result.retry()
     }
 
+    /** Om en körning får läsa användardatan ([userDataGate]). */
+    internal enum class UserDataGate {
+        /** Inloggad, flytten klar eller onödig, och varje samling har visat sin lista. */
+        RUN,
+
+        /** Inget att göra nu (utloggad, eller flytten från Room är inte gjord): `Result.success()`, nästa körning tar det. */
+        SKIP,
+
+        /** Datan gick inte att läsa i tid (offline utan cache, spärren, rules): `Result.retry()` med backoff. */
+        RETRY
+    }
+
     companion object {
+        /** Hur länge en körning väntar på flyttens kontroll och på att samlingarna visat sina listor. */
+        internal val USER_DATA_WAIT = 30.seconds
+
+        /**
+         * Grinden före varje körning (ADR-002 beslut 6–7, #341 steg D):
+         *
+         * - **Utloggad** finns ingen portfölj att uppdatera kurser eller räkna planer för – [UserDataGate.SKIP].
+         * - **Flytten från Room** måste vara klar eller onödig ([MigrationState.NotNeeded]). Före flytten är Firestore tomt
+         *   eller halvskrivet, och en plan räknad på det hade spelat in förslag och notiser för en portfölj som inte finns.
+         *   Kontrollen ([MigrationState.Checking]) väntas in i högst [wait] – den är lokal när flytten redan gjorts.
+         * - **Varje samling** ska ha visat sin lista ([FonderStore.awaitLoaded]) inom [wait]; annars [UserDataGate.RETRY]. Så
+         *   hänger aldrig workerns `first()` på en lyssnare som stängts innan den visat något.
+         */
+        internal suspend fun userDataGate(
+            userScope: UserScope,
+            migration: StateFlow<MigrationState>,
+            store: FonderStore,
+            wait: Duration = USER_DATA_WAIT
+        ): UserDataGate {
+            if (userScope.uid.value == null) return UserDataGate.SKIP
+            val settled = withTimeoutOrNull(wait) { migration.first { it != MigrationState.Checking } } ?: return UserDataGate.RETRY
+            if (settled != MigrationState.NotNeeded) return UserDataGate.SKIP
+            return if (store.awaitLoaded(wait)) UserDataGate.RUN else UserDataGate.RETRY
+        }
+
         /** Input-data-nyckel för att forcera en uppdatering, bypassar staleness-gaten (manuell knapp, SET-2). */
         const val KEY_FORCE = "force"
 

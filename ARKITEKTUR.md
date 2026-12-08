@@ -147,7 +147,7 @@ användardatan genom **`FonderStore`** (`data/firestore`):
 - **Fel:** stängs en lyssnare (spärren, rules) står senast visade lista kvar på skärmarna – inget flöde kastar – och en
   läsning inför en skrivning får felet. Har lyssnaren inte visat något gäller förvalet för temat (`observeOr`), så att starten
   inte väntar; övriga val (riskprofil, målportfölj) får då inget värde, så att inget formulär visas tomt och sparas över. Lyssnaren prövas igen efter en minut. Orsaken visas på ett ställe (spärrens
-  banderoll, steg D).
+  banderoll, steg D); läsningar inför ett formulär (riskprofilen) kastar i stället, så att läsfelet syns där.
 - **`settings/app`** skrivs fält för fält med merge, så att fält från en nyare app står kvar. Riskprofilen och
   återställningen ersätter sina fält i sin helhet (`update`), eftersom Firestore slår ihop nästlade maps och en risknivå
   som tagits bort ur målfördelningen annars stod kvar.
@@ -156,11 +156,36 @@ användardatan genom **`FonderStore`** (`data/firestore`):
   igen rätt resultat.
 - **Kandidaterna** i ett byte har inget eget id i Firestore och pekas ut med ISIN (`removeCandidate`, `setNavAtStart`).
 - **Kvar i Room:** kurser, växelkurser, metadata och innehavsdata (`DeviceStorage` töms med användardatan, SET-1, och
-  tömmer då även de gamla användartabellerna i Room). De gamla användartabellerna och DataStore-valen läses bara av flytten i steg D (`RoomUserData`, `LegacyUserSettings`).
+  tömmer då även de gamla användartabellerna i Room). De gamla användartabellerna och DataStore-valen läses bara av flytten (steg D, `RoomUserData`, `LegacyUserSettings`).
 
 Testerna kör repositoryerna mot db-bibliotekets `FakeCollections` på JVM (`TestFonderData`); backup-rundturen
 (`BackupRoundTripTest`) kör med Robolectric mot fejken, Rooms cache och riktig DataStore. Instrumenttesterna får fejken
 genom `FakeFirestoreModule`.
+
+### Inloggningen och flytten från Room (steg D)
+
+- **Grinden** (`ui/start`): `MainActivity` → `StartGate` = android-ui:s `AuthGateHost`. Utloggad visas `SignInScreen`,
+  en känd `schemaVersion` nyare än appen ger `UpdateRequiredScreen`, och annars visas flytten (`MigrationContent`)
+  tills `RoomMigration.state` är `NotNeeded` – först då ritas `AppNavigation`. `StartViewModel` räknar grinden ur
+  `UserScope` utan att vänta in versionen (offline först); den som är inloggad vid start ser aldrig inloggningen.
+- **Flytten** (`data/migration`, `DefaultRoomMigration`, @Singleton i appens scope så att en rotation inte avbryter den)
+  följer inloggningen. Kontrollen: lokal markör (`room_migration_uid` i DataStore, enhetens status, inte i
+  säkerhetskopian) → `NotNeeded`; tom Room (`LegacyUserData` = `RoomUserData` + `LegacyUserSettings`) → markören sätts,
+  ingen serverläsning; annars läses `users/{uid}` från servern – har det redan `roomMigration` (flyttat från en annan
+  telefon) sparas en kopia tyst och kontot skrivs aldrig över, annars `Needed`. Offline: `Failed(OFFLINE)`.
+- **Körningen:** (a) kopian i Hämtade filer (`CopyFileStore`, MediaStore), läst tillbaka byte för byte – ingen kopia,
+  ingen skrivning; (b) dokumenten (`UserData.documents()`) prövas mot `FonderRules` innan något skrivs, `settings/app`
+  tas bort och skrivs om i sin helhet (merge hade slagit ihop nästlade maps), och allt skrivs med `FirestoreRawWriter`
+  (merge, serverns kvitto) i batchar om 500; (c) läses tillbaka med `FirestoreRawDocuments.documents` och jämförs
+  avkodat till modellen, per samling; (d) `users/{uid}` säkerställs och markören `roomMigration` {completedAt, counts,
+  appVersion} skrivs sist; (e) lokal markör. Dokument-id = Room-id, så en avbruten flytt görs om utan dubbletter.
+- **Servern för flytten** (`MigrationServer` i `MigrationServerModule`) har en egen spärr med `CallBrake.Limits.BULK`;
+  "Försök igen" öppnar den. Instrumenttesterna byter modulen (`FakeMigrationServerModule`).
+- **Workers** (`FundPriceUpdateWorker`) kör först när flytten är `NotNeeded` och alla samlingar laddats
+  (`FonderStore.awaitLoaded`, 30 s, annars `retry`); `RecordTransaction` läser med `suspend`-läsningar som kastar i
+  stället för `.first()` på flöden som kan stå still.
+- **Spärrens banderoll:** utlöst `CallBrake` visar `FonderNavHost` en `NoticeBanner` ovanför flikraden; "Försök igen"
+  öppnar spärren och lyssnarna prövas igen inom en minut.
 
 ### Konsekvenser
 
@@ -169,7 +194,7 @@ genom `FakeFirestoreModule`.
 - Varje persisterat användarfält får en codec, en rad i rules med test och en plats i rundturen
   `BackupPayload` ↔ Firestore (regel 1). `db.config.json` och rules har samma samlingar (testet `config.test.mjs`).
 - Sessionen når datan med `npm run db -- <kommando>` i `tools/db` (läser bara utom `import`).
-- **Öppet till releasen (steg D):** appen bygger på db-biblioteket 0.1.0, som inte sätter någon gräns på sina
+- **Öppet till releasen (efter steg D):** appen bygger på db-biblioteket 0.1.0, som inte sätter någon gräns på sina
   listfrågor, och rules nekar en lista utan gräns. 0.2.0 (Kodhast/db#2) sätter gränsen; appen måste byta till den innan
   C och D släpps.
 
@@ -205,6 +230,8 @@ data/
 │                 LegacyUserSettings (valen som de låg i DataStore, läses av flytten i steg D)
 ├── firestore/    FonderStore + SharedCollection (en delad lyssnare per samling, låset för läs–ändra–skriv) ·
 │                 UserSession (UserScope ur inloggningen, `users/{uid}`) – ADR-002, #341 steg C
+├── migration/    RoomMigration + DefaultRoomMigration (engångsflytten från Room, kopian, MigrationServer,
+│                 CopyFileStore) – ADR-002 beslut 7, #341 steg D
 ├── network/      HandelsbankenFondlistaClient + HandelsbankenHtmlParser (kurskälla, #2/#3) ·
 │                 AvanzaClient + AvanzaJsonParser + AvanzaPriceSource (ISIN-baserad historik, #7-uppföljning) ·
 │                 AvanzaSearchParser (fonder och ETF:er ur Avanzas allmänna sök, TP-22/#327) ·
@@ -304,6 +331,8 @@ ui/
 ├── imports/      ImportHoldingsScreen + ViewModel (Excel-innehav, #8) · ImportOrdersScreen + ViewModel
 │                 (PDF-avräkningsnotor och Avanzas export, dubbletter förvalda som bortvalda, #8-uppföljning/#305)
 ├── settings/     SettingsScreen + ViewModel (tema, kursuppdatering, riskprofil-ingång SET-3/#68 …)
+├── start/        StartGate + StartViewModel (inloggningen, "Uppdatera appen", flytten från Room före flikarna) ·
+│                 MigrationContent – TP-6, NFR-9, #341 steg D
 ├── riskprofil/   RiskProfilScreen (EntityEditScreen) + ViewModel (enkät + målfördelning, SET-3, UI-15)
 ├── malportfolj/  MalportfoljScreen (EntityDetailScreen, mål mot nuläge, HEM-18, och Flytten, HEM-19) · AndraMalportfoljScreen
 │                 (EntityEditScreen, vikter per fond, SET-12) · NyaPengarScreen (EntityDetailScreen, kalkylatorn,

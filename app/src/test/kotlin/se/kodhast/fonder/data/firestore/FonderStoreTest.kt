@@ -1,5 +1,6 @@
 package se.kodhast.fonder.data.firestore
 
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -38,6 +40,45 @@ class FonderStoreTest {
 
     private val fundA = Fund(fundId = "SE0000000001", name = "Fond A")
     private val fundB = Fund(fundId = "SE0000000002", name = "Fond B")
+
+    @Test
+    fun awaitLoaded_ar_sant_forst_nar_varje_samling_visat_sin_lista() = runTest(dispatcher) {
+        val data = data()
+        assertTrue(data.store.awaitLoaded(30.seconds))
+
+        data.userScope.uid.value = null
+        assertFalse(data.store.awaitLoaded(30.seconds))
+    }
+
+    @Test
+    fun awaitLoaded_ar_falskt_nar_en_lyssnare_stangts_innan_den_visat_nagot() = runTest(dispatcher) {
+        val data = data()
+        data.tripBrake()
+
+        assertFalse(data.store.awaitLoaded(30.seconds))
+    }
+
+    @Test
+    fun keepingListeners_haller_lyssnarna_igang_hela_blocket() = runTest(dispatcher) {
+        val data = data()
+        data.store.funds.upsert(fundA)
+
+        data.store.keepingListeners {
+            runCurrent()
+            val reads = data.collections.store.reads.get()
+            // Längre än lyssnarens minut utan läsare: blocket ska ändå få den lista som redan visats, utan en ny start.
+            advanceTimeBy(5 * 60_000)
+            assertEquals(listOf(fundA), data.store.funds.all().map { it.value })
+            assertEquals(reads, data.collections.store.reads.get())
+        }
+
+        // Efter blocket stannar lyssnaren som vanligt, och nästa läsning startar den igen.
+        val reads = data.collections.store.reads.get()
+        advanceTimeBy(5 * 60_000)
+        runCurrent()
+        data.store.funds.all()
+        assertTrue(data.collections.store.reads.get() > reads)
+    }
 
     @Test
     fun utloggad_visas_ingen_lista_och_en_skrivning_nekas() = runTest(dispatcher) {

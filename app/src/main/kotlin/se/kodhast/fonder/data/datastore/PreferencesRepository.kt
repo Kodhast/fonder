@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -92,6 +93,7 @@ class PreferencesRepository @Inject constructor(
     private val lastBackupFingerprintKey = stringPreferencesKey("last_backup_fingerprint")
     private val lastBackupTransactionCountKey = intPreferencesKey("last_backup_transaction_count")
     private val driveBackupNeedsAuthKey = booleanPreferencesKey("drive_backup_needs_auth")
+    private val roomMigrationUidKey = stringPreferencesKey("room_migration_uid")
 
     /**
      * Användarens val i `settings/app` – förvalen ([AppSettings]) när ingen är inloggad eller dokumentet inte finns än.
@@ -134,6 +136,22 @@ class PreferencesRepository @Inject constructor(
 
     suspend fun setLastPriceSyncEpochMillis(epochMillis: Long) {
         dataStore.edit { it[lastPriceSyncKey] = epochMillis }
+    }
+
+    /**
+     * Användaren som den här telefonens Room-data flyttades till (#341 steg D, ADR-002 beslut 7), eller `null` om flytten
+     * inte gjorts här. Satt för **något** konto görs ingen flytt till, eftersom Room bara flyttas en gång per telefon; ett
+     * annat konto börjar tomt.
+     *
+     * Enhetens status, inte ett val, och därför medvetet **inte** i säkerhetskopian (`BackupPayload`, samma princip som
+     * [lastPriceSyncEpochMillis]): markören gäller just den här telefonens Room-tabeller. Följde den med en fil till en
+     * annan telefon hade den telefonens egen Room-data aldrig flyttats. Android Auto Backup tar däremot med den – men
+     * då tillsammans med Room-filen den gäller (`backup_rules.xml`).
+     */
+    suspend fun roomMigrationUid(): String? = preferences.first()[roomMigrationUidKey]
+
+    suspend fun setRoomMigrationUid(uid: String) {
+        dataStore.edit { it[roomMigrationUidKey] = uid }
     }
 
     /**
@@ -309,6 +327,19 @@ class PreferencesRepository @Inject constructor(
      * (BYT-3), "dag N av X" och hur länge avslutade byten syns (BYT-4).
      */
     val switchWatchTtlDays: Flow<Long> = switchWatchTtlDaysSetting.map(SwitchWatchCalc::sanitizeTtlDays).distinctUntilChanged()
+
+    /**
+     * Riskprofilen som en läsning ur den delade lyssnarens senaste `settings/app`, som [currentSwitchWatchTtlDays]: kastar
+     * (utloggad, nekad läsning, spärren) i stället för att vänta, så att Riskprofilen visar läsfelet med Försök igen (NFR-6).
+     */
+    suspend fun currentRiskProfile(): RiskProfile? = store.settings.get(AppSettings.ID)?.riskProfile
+
+    /**
+     * [switchWatchTtlDays] som en läsning inför en skrivning: ur den delade lyssnarens senaste `settings/app`
+     * ([SharedCollection.get]). Kastar ([DataError.NotSignedIn], felet som stängde lyssnaren) i stället för att vänta
+     * för evigt på ett flöde som aldrig ger något – en bakgrundskörning eller en import får ett fel, inte ett häng.
+     */
+    suspend fun currentSwitchWatchTtlDays(): Long = SwitchWatchCalc.sanitizeTtlDays(store.settings.get(AppSettings.ID)?.switchWatchTtlDays)
 
     suspend fun setSwitchWatchTtlDays(days: Long) {
         require(days in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS) { "Otillåten bevakningstid: $days" }

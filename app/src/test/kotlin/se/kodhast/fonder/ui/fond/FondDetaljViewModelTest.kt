@@ -113,6 +113,7 @@ class FondDetaljViewModelTest {
     // Skrivvägarna FondDetalj inte använder (ändra, rätta datum, radera, töm) går till den delade fake:n.
     private val fakeTransactionRepo = object : TransactionRepository by FakeTransactionRepository() {
         override fun observeFunds(): Flow<List<Fund>> = funds
+        override suspend fun funds(): List<Fund> = funds.value
         override fun observeTransactions(): Flow<List<Transaction>> = allTransactions
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactionsForFund
         override suspend fun upsertFund(fund: Fund) {

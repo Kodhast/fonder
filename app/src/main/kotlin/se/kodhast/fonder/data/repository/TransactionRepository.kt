@@ -15,6 +15,14 @@ import se.kodhast.fonder.domain.model.Transaction
 /** Kontrakt för fonder och deras transaktioner (single source of truth = Firestore, ADR-002). */
 interface TransactionRepository {
     fun observeFunds(): Flow<List<Fund>>
+
+    /**
+     * Fonderna just nu, sorterade som [observeFunds] – en läsning inför en skrivning (importen, bytets start). Kastar
+     * (utloggad, lyssnaren stängd av spärren eller rules) i stället för att vänta för evigt som `observeFunds().first()`
+     * gör när lyssnaren stängts innan den visat något.
+     */
+    suspend fun funds(): List<Fund>
+
     fun observeTransactions(): Flow<List<Transaction>>
     fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>>
 
@@ -111,7 +119,11 @@ class FirestoreTransactionRepository @Inject constructor(
     private val deviceStorage: DeviceStorage
 ) : TransactionRepository {
 
-    override fun observeFunds(): Flow<List<Fund>> = store.funds.values.map { list -> list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }) }
+    override fun observeFunds(): Flow<List<Fund>> = store.funds.values.map(::byName)
+
+    override suspend fun funds(): List<Fund> = byName(store.funds.all().map { it.value })
+
+    private fun byName(funds: List<Fund>): List<Fund> = funds.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
     override fun observeTransactions(): Flow<List<Transaction>> = store.transactions.values.map { list -> list.sortedWith(NEWEST_FIRST) }
 

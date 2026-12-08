@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import app.cash.turbine.Event
 import app.cash.turbine.test
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -21,6 +23,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -340,7 +343,7 @@ class RiskProfilViewModelTest {
     @Test
     fun `en sparad profil som inte gar att lasa ger aldrig en tom enkat att spara`() = runTest(dispatcher) {
         // Firestore: lyssnaren stängs (här av spärren) innan profilen visats. Formuläret får inte visas tomt och sparbart
-        // – en sparning skulle skriva över profilen. Orsaken visas i spärrens banderoll (steg D).
+        // – en sparning skulle skriva över profilen. Läsfelet visas med Försök igen (NFR-6, #341 steg D).
         val data = TestFonderData()
         data.storeSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(4 to 1.0))))
         data.tripBrake()
@@ -349,7 +352,7 @@ class RiskProfilViewModelTest {
             var state = awaitItem()
             advanceUntilIdle()
             cancelAndConsumeRemainingEvents().filterIsInstance<Event.Item<RiskProfilUiState>>().lastOrNull()?.let { state = it.value }
-            assertTrue(state.editor.loading)
+            assertNotNull(state.editor.loadError)
             assertFalse(state.editor.canSave)
         }
     }
@@ -376,7 +379,7 @@ class RiskProfilViewModelTest {
     }
 
     @Test
-    fun `profilen visas nar lyssnaren kan lasa igen`() = runTest(dispatcher) {
+    fun `ett lasfel visas och Forsok igen visar profilen nar lyssnaren kan lasa igen`() = runTest(dispatcher) {
         // Lyssnaren prövas igen efter en stund (FonderStore); på testets dispatcher så att tiden kan flyttas fram.
         val data = TestFonderData(appScope = CoroutineScope(dispatcher + SupervisorJob()))
         data.storeSettings(AppSettings(riskProfile = RiskProfile(targetAllocation = mapOf(4 to 1.0))))
@@ -384,7 +387,11 @@ class RiskProfilViewModelTest {
         val vm = viewModel(data.preferences(dataStore))
         vm.uiState.test {
             var state = awaitItem()
+            // NFR-6: läsfelet syns som läsfel, inte som laddning som aldrig tar slut.
+            while (state.editor.loadError == null) state = awaitItem()
             data.brake.reset()
+            advanceTimeBy(2.minutes)
+            vm.onEvent(RiskProfilEvent.Retry)
             while (state.editor.loading || !state.hasManualEdit) state = awaitItem()
             assertEquals(mapOf(4 to 1.0), state.effectiveAllocation)
             assertFalse(state.editor.isDirty)

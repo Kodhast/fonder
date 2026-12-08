@@ -1,5 +1,7 @@
 package se.kodhast.fonder.data.repository
 
+import se.kodhast.fonder.data.firestore.FundCodec
+import se.kodhast.fonder.data.firestore.SuggestionDismissalCodec
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DownturnReaction
 import se.kodhast.fonder.domain.model.Fund
@@ -162,4 +164,17 @@ internal fun fullBackupPayload() = BackupPayload(
             TargetWeight(fundId = "SE0009999999", weight = 0.15)
         )
     )
+)
+
+/**
+ * Payloaden som Firestore bär den: listorna i dokument-id-ordning och kandidaterna utan Room-radid – samma skillnader
+ * som en återställning från fil redan ger. Delad av
+ * Firestore-rundturen ([BackupDocumentsTest]) och flytten från Room (`RoomMigrationRoundTripTest`).
+ */
+internal fun BackupPayload.asStoredInFirestore() = copy(
+    funds = funds.sortedBy(FundCodec::idOf),
+    transactions = transactions.sortedBy { it.id.toString() },
+    switchWatches = switchWatches.sortedBy { it.id.toString() }.map { watch -> watch.copy(candidates = watch.candidates.map { it.copy(id = 0) }) },
+    suggestionRecords = suggestionRecords.sortedBy { it.id.toString() }.map { record -> record.copy(candidates = record.candidates.map { it.copy(id = 0) }) },
+    suggestionDismissals = suggestionDismissals.sortedBy(SuggestionDismissalCodec::idOf)
 )

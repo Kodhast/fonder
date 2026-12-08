@@ -34,6 +34,16 @@ class FakeTransactionRepository(
         return funds
     }
 
+    /** Som [observeFunds] – räknas i [fundsReads]. Kastar [fundsError] när den är satt (lyssnaren stängd, utloggad). */
+    override suspend fun funds(): List<Fund> {
+        fundsReads++
+        fundsError?.let { throw it }
+        return funds.value
+    }
+
+    /** Felet [funds] kastar, som Firestore-implementationen när lyssnaren inte kan visa fonderna. */
+    var fundsError: Throwable? = null
+
     override fun observeTransactions(): Flow<List<Transaction>> = transactions
 
     override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactions.map { all -> all.filter { it.fundId == fundId } }

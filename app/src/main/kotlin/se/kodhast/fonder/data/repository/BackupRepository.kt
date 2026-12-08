@@ -12,8 +12,9 @@ import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.firestore.AppSettings
 import se.kodhast.fonder.data.firestore.FonderRules
 import se.kodhast.fonder.data.firestore.FonderStore
-import se.kodhast.fonder.data.firestore.SharedCollection
 import se.kodhast.fonder.data.firestore.UserData
+import se.kodhast.fonder.data.firestore.documents
+import se.kodhast.fonder.data.firestore.violations
 import se.kodhast.fonder.data.room.daos.FundDao
 import se.kodhast.fonder.data.room.daos.SuggestionDismissalDao
 import se.kodhast.fonder.data.room.daos.SuggestionRecordDao
@@ -159,16 +160,12 @@ class FirestoreBackupRepository @Inject constructor(
     }
 
     /** Om varje dokument i [data] har ett id som är unikt i sin samling och som rules ([FonderRules]) släpper in. */
-    private fun writable(data: UserData): Boolean = writable(store.funds, data.funds) && writable(store.transactions, data.transactions) &&
-        writable(store.suggestionRecords, data.suggestionRecords) && writable(store.switchWatches, data.switchWatches) &&
-        writable(store.suggestionDismissals, data.suggestionDismissals)
+    private fun writable(data: UserData): Boolean = runCatching { data.documents(withSettings = false) }.getOrNull()?.violations()?.isEmpty() == true
+}
 
-    private fun <T> writable(collection: SharedCollection<T>, items: List<T>): Boolean {
-        val codec = collection.codec
-        val ids = items.map { item -> runCatching { codec.idOf(item) }.getOrNull() ?: return false }
-        return ids.toSet().size == ids.size &&
-            items.zip(ids).all { (item, id) -> FonderRules.validate(collection.definition.name, id, codec.encode(codec.keyed(item))).isEmpty() }
-    }
+/** Användardatan som den låg på telefonen före ADR-002, som en säkerhetskopia – källan för flytten ([RoomUserData]). */
+interface LegacyUserData {
+    suspend fun snapshot(): BackupPayload
 }
 
 /**
@@ -184,8 +181,8 @@ class RoomUserData @Inject constructor(
     private val switchWatchDao: SwitchWatchDao,
     private val suggestionDismissalDao: SuggestionDismissalDao,
     private val legacySettings: LegacyUserSettings
-) {
-    suspend fun snapshot(): BackupPayload = UserData(
+) : LegacyUserData {
+    override suspend fun snapshot(): BackupPayload = UserData(
         funds = fundDao.getAll().map(FundEntity::toDomain),
         transactions = transactionDao.getAll().map(TransactionEntity::toDomain),
         switchWatches = switchWatchDao.getAll().map(SwitchWatchWithCandidates::toDomain),

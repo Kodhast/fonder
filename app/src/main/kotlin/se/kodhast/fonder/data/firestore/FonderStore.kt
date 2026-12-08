@@ -3,10 +3,14 @@ package se.kodhast.fonder.data.firestore
 import android.util.Log
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,11 +21,14 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import se.kodhast.db.data.CollectionSource
 import se.kodhast.db.data.DataError
@@ -280,4 +287,42 @@ class FonderStore @Inject constructor(
 
     /** Samlingarna som är listor av användardata (inte `settings/app`), i samma ordning som säkerhetskopian. */
     val userLists: List<SharedCollection<*>> get() = listOf(funds, transactions, switchWatches, suggestionRecords, suggestionDismissals)
+
+    /** Alla samlingar: [userLists] och `settings`. */
+    private val collections: List<SharedCollection<*>> get() = userLists + settings
+
+    /**
+     * Om varje samling visat sin lista för den inloggade användaren inom [timeout] ([SharedCollection.all]). Falskt när
+     * någon inte gjort det i tid, när en lyssnare stängts (spärren, rules) eller när ingen är inloggad – för ett
+     * bakgrundsjobb, som då försöker senare i stället för att vänta för evigt på ett flöde (#341 steg D).
+     */
+    suspend fun awaitLoaded(timeout: Duration): Boolean = try {
+        withTimeout(timeout) { collections.forEach { it.all() } }
+        true
+    } catch (e: TimeoutCancellationException) {
+        false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Användardatan gick inte att läsa: ${e::class.simpleName}")
+        false
+    }
+
+    /**
+     * Kör [block] med alla lyssnare startade, så att de inte stannar ([SharedCollection]s minut utan läsare) mellan
+     * blockets läsningar: ett bakgrundsjobb som läser med `first()` efter en lång kursuppdatering ska få den lista som
+     * redan visats, inte vänta på en ny start av lyssnaren. Stängs en lyssnare under tiden står dess senaste lista kvar.
+     */
+    suspend fun <R> keepingListeners(block: suspend () -> R): R = coroutineScope {
+        val listening = launch { merge(*collections.map { it.keyed }.toTypedArray()).collect { } }
+        try {
+            block()
+        } finally {
+            listening.cancel()
+        }
+    }
+
+    private companion object {
+        const val TAG = "FonderStore"
+    }
 }
