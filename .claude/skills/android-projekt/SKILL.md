@@ -218,8 +218,8 @@ Pluginens skills är det generella (Kodhast/db, `kodhast-db`); här står bara F
   `npm run db -- stats` (eller `npx kodhast-db stats`). Låsfilen hämtar Kodhast/db via ssh, så installera med
   `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=ssh://git@github.com/ npm ci`.
   Nycklarna och återläsningen av veckobackupen: [docs/FIRESTORE-SETUP.md](../../../docs/FIRESTORE-SETUP.md).
-- **Nuvarande läge, avviker från pluginen:** Fonder använder db 0.1.0 utan `ListLimit`, medan `firestore.rules` kräver
-  `limit` på listfrågor (ARKITEKTUR.md → ADR-002, öppet). 0.2.0 (Kodhast/db#2) krävs före releasen.
+- **Nuvarande läge, avviker från pluginen:** db 0.2.0 sätter gränsen på listfrågorna, men `FirestoreModule` ger ingen
+  egen `ListLimit`, så `reached` visas ingenstans än (ingen varning i appen).
 - **Känsligt:** allt i databasen är ekonomisk persondata (skill `data-privacy-security`). Belopp, andelar, kurser vid köp
   och innehavens namn visas bara när frågan gäller dem; svara hellre med antal per samling.
 

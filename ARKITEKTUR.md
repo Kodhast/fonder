@@ -197,9 +197,7 @@ genom `FakeFirestoreModule`.
 - Varje persisterat användarfält får en codec, en rad i rules med test och en plats i rundturen
   `BackupPayload` ↔ Firestore (regel 1). `db.config.json` och rules har samma samlingar (testet `config.test.mjs`).
 - Sessionen når datan med `npm run db -- <kommando>` i `tools/db` (läser bara utom `import`).
-- **Öppet till releasen (efter steg D):** appen bygger på db-biblioteket 0.1.0, som inte sätter någon gräns på sina
-  listfrågor, och rules nekar en lista utan gräns. 0.2.0 (Kodhast/db#2) sätter gränsen; appen måste byta till den innan
-  C och D släpps.
+- Listfrågorna har db-bibliotekets gräns (0.2.0, `ListLimit`, 10 000), som rules kräver.
 
 ---
 
@@ -553,6 +551,6 @@ versionen i tabellen.
 | Kontroller | Konsist (`UiConsistencyTest`), PMD CPD (`cpdCheck`), Spotless/ktlint lokalt | skill `shared-ui-components`, `ci-budget` |
 | Moduler | `:core` (Kotlin/JVM, plugins `kotlin.jvm` + `kotlin.serialization`), `:app` | `settings.gradle.kts`: `include(":core", ":app")`; #171 |
 | android-ui | `se.kodhast.ui` 5.7.0 (`ui-components`, `ui-theme`, `ui-common`, `ui-navigation`; i test `ui-testing`; alla under versionsvariabeln `androidUi`) | Mats komponentbibliotek ([Kodhast/android-ui](https://github.com/Kodhast/android-ui)), delat med ReseApoteket och Dagboken. GitHub Packages kräver inloggning även för läsning: `GPR_USER`/`GPR_TOKEN` (classic token, `read:packages`) i sessionen; i CI sätter `setup-android` dem från `secrets.GPR_TOKEN`, annars `github.token` med `packages: read`. Temat (`AppTheme`, `Spacing`) sedan #172, listtillstånd och fel (`ListUiState`, `UiError`, `ErrorMapper`) sedan #173 |
-| db-biblioteket | `se.kodhast.db` 0.1.0 (`db-core` som `api` i `:core`; i test `db-testing`; versionsvariabeln `kodhastDb`) | Kodhästs databasbibliotek ([Kodhast/db](https://github.com/Kodhast/db), ADR-002). Samma GitHub Packages-inloggning och `exclusiveContent` som android-ui. `db-firestore` (med Firestore-SDK:t `firebase-firestore` ur Firebase-BOM:en) i `:app` sedan steg C; i `androidTest` `db-testing` (`FakeFirestoreModule`) |
+| db-biblioteket | `se.kodhast.db` 0.2.0 (`db-core` som `api` i `:core`; i test `db-testing`; versionsvariabeln `kodhastDb`) | Kodhästs databasbibliotek ([Kodhast/db](https://github.com/Kodhast/db), ADR-002). Samma GitHub Packages-inloggning och `exclusiveContent` som android-ui. `db-firestore` (med Firestore-SDK:t `firebase-firestore` ur Firebase-BOM:en) i `:app` sedan steg C; i `androidTest` `db-testing` (`FakeFirestoreModule`) |
 
 Övrig Gradle-uppsättning (plugins, KSP-inställningar, cache) står i skill `android-projekt` → Gradle.
