@@ -544,7 +544,7 @@ class BackupRoundTripTest {
         transactions.clearAll()
         backup.restore(json).getOrThrow()
         val status = BackupStatusRepository(backup, preferences)
-        status.recordBackup(json, se.kodhast.fonder.domain.model.BackupTarget.FILE)
+        status.recordBackup(json)
 
         assertNull(status.reminder.first())
 

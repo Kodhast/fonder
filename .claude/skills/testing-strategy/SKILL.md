@@ -52,7 +52,6 @@ Testernas paketstruktur **speglar** `main`: en ViewModel i `ui/settings/` testas
 | Room-schema | `MigrationXYTest` – skill `room-migrations` |
 | Persisterad data | Fältvakten i `BackupSerializerTest` + `BackupRoundTripTest` – skill `data-safety-backup` |
 | Firestore-fält eller -samling | Codec och `FonderRules` med fixturen (`documents.json`, `violations.json`) – samma filer som rules-testet läser, så att Kotlin och rules prövas mot samma fall; kontrakt mot fake med db-testings `FakeCollections`, aldrig mockad Firestore – skill `data-safety-backup` → Firestore |
-| Drive-backup | Ren logik i `DriveBackupFiles` (`DriveBackupFilesTest`) och `outcomeFor` (`DriveBackupOutcomeTest`); aldrig mot riktig Drive |
 | Extern källa (Avanza, Handelsbanken, Riksbanken) | Parsertest mot **sparad** HTML/JSON. Aldrig ett test mot nätet. |
 | Skärm | Compose-test mot den tillståndsdrivna `*Content`-funktionen med handskrivet `UiState`: rendering, aktiverad/inaktiverad, klick → callback |
 | Delad komponent | Compose-test – nya i `app/src/test/…/ui/components/` med Robolectric (billigare än emulatorn), befintliga ligger i `androidTest/…/ui/components/`; skärmdump ljust + mörkt med `captureLightAndDark` |

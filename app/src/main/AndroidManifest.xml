@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Androids inbyggda Auto Backup (Google-kontots molnlagring) ligger kvar som komplement
-         till appens egen backup (TP-7: lokal fil och Drive, NFR-1): den täcker en förlorad eller
+         till appens egen backup (TP-7: export till fil, NFR-1): den täcker en förlorad eller
          nollställd enhet utan att användaren gjort något, men appen kan varken utlösa eller
          verifiera den, så den är inget ersättningsskydd. fonder.db är litet, långt under
          25 MB-kvoten.

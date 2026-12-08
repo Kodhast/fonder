@@ -1,13 +1,13 @@
 package se.kodhast.fonder.ui.settings
 
-import android.app.PendingIntent
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
-import io.mockk.mockk
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -39,8 +39,6 @@ import se.kodhast.fonder.data.repository.BackupFormatException
 import se.kodhast.fonder.data.repository.BackupPayload
 import se.kodhast.fonder.data.repository.BackupSerializer
 import se.kodhast.fonder.data.repository.BackupStatusRepository
-import se.kodhast.fonder.data.repository.DriveBackupRepository
-import se.kodhast.fonder.data.repository.DriveResult
 import se.kodhast.fonder.data.repository.FakeBackupRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataDao
@@ -52,7 +50,6 @@ import se.kodhast.fonder.data.repository.RestoreSummary
 import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
@@ -64,7 +61,6 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
-import se.kodhast.fonder.domain.usecase.DriveBackupFile
 import se.kodhast.fonder.domain.usecase.FeeComparisonCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
@@ -121,24 +117,7 @@ class SettingsViewModelTest {
     /** Metadatacachen bankbytet tömmer (SET-13) — räknar tömningarna. */
     private val fakeFundMetadataDao = FakeFundMetadataDao()
 
-    /** Drive-transporten som testet styr (SET-7). Fake, inte mock — samma princip som övriga datalager. */
-    private var driveUploadResult: DriveResult<String> = DriveResult.Success("file-id")
-    private var driveDownloadResult: DriveResult<String> = DriveResult.Success("{}")
-    private var uploadedJson: String? = null
-
-    private val fakeDriveRepo = object : DriveBackupRepository {
-        override suspend fun upload(json: String): DriveResult<String> {
-            uploadedJson = json
-            return driveUploadResult
-        }
-        override suspend fun downloadLatest(): DriveResult<String> = driveDownloadResult
-        override suspend fun list(): DriveResult<List<DriveBackupFile>> = DriveResult.Success(emptyList())
-    }
-
-    /** Uppsamlade auktoriseringsintent — UI:t startar dem, testet räknar dem. */
-    private val authorizationRequests = mutableListOf<PendingIntent>()
-
-    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, fakeDriveRepo, BackupStatusRepository(fakeBackupRepo, preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
+    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, BackupStatusRepository(fakeBackupRepo, preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
 
     @Test
     fun `clearDatabase anropar repository och satter databaseCleared i uiState`() = runTest(dispatcher) {
@@ -698,189 +677,7 @@ class SettingsViewModelTest {
         }
     }
 
-    // --- Molnbackup till Drive (SET-7) ---
-
-    private fun collectAuth(): (PendingIntent) -> Unit = { authorizationRequests += it }
-
-    @Test
-    fun `backupToDrive laddar upp den exporterade strangen`() = runTest(dispatcher) {
-        fakeBackupRepo.exportResult = Result.success("""{"formatVersion":1}""")
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            var state = awaitItem()
-            while (state.backupMessage == null) state = awaitItem()
-
-            assertEquals("""{"formatVersion":1}""", uploadedJson)
-            assertEquals(BackupMessage.DriveSaved, state.backupMessage)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en misslyckad export laddar aldrig upp nagot`() = runTest(dispatcher) {
-        // Går kontraktet inte att serialisera är felet i formatet, inte i transporten — och då
-        // ska ingenting skrivas till Drive.
-        fakeBackupRepo.exportResult = Result.failure(IllegalStateException("trasigt"))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            var state = awaitItem()
-            while (state.backupMessage == null) state = awaitItem()
-
-            assertNull(uploadedJson)
-            assertEquals(DataError.BackupExportFailed, state.backupMessage.failureCause())
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `utloggad ger ett eget meddelande, inte ett allmant fel`() = runTest(dispatcher) {
-        driveUploadResult = DriveResult.NoAccount
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            var state = awaitItem()
-            while (state.backupMessage == null) state = awaitItem()
-
-            assertEquals(DataError.DriveSignedOut, state.backupMessage.failureCause())
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `saknad auktorisering startar Googles ruta och visar inget felmeddelande`() = runTest(dispatcher) {
-        // Användaren möts av Googles egen dialog — en röd rad bakom den vore förvirrande.
-        driveUploadResult = DriveResult.NeedsAuthorization(mockk(relaxed = true))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            advanceUntilIdle()
-
-            assertEquals(1, authorizationRequests.size)
-            assertNull(vm.uiState.value.backupMessage)
-            assertTrue(vm.uiState.value.driveBackupNeedsAuth)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `onDriveAuthorizationResolved rensar flaggan`() = runTest(dispatcher) {
-        driveUploadResult = DriveResult.NeedsAuthorization(mockk(relaxed = true))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            var state = awaitItem()
-            while (!state.driveBackupNeedsAuth) state = awaitItem()
-
-            vm.onEvent(SettingsEvent.DriveAuthorizationResolved)
-            state = awaitItem()
-            while (state.driveBackupNeedsAuth) state = awaitItem()
-
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `restoreFromDrive lamnar den hamtade strangen till backup-kontraktet`() = runTest(dispatcher) {
-        driveDownloadResult = DriveResult.Success("""{"formatVersion":1,"funds":[]}""")
-        fakeBackupRepo.restoreResult = Result.success(RestoreSummary(2, 3, 4))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.RestoreFromDrive(collectAuth()))
-            var state = awaitItem()
-            while (state.backupMessage == null) state = awaitItem()
-
-            assertEquals("""{"formatVersion":1,"funds":[]}""", fakeBackupRepo.restoredJson)
-            assertEquals(BackupMessage.Restored(RestoreSummary(2, 3, 4)), state.backupMessage)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en tom Drive-mapp ger ett eget meddelande och ror inte databasen`() = runTest(dispatcher) {
-        driveDownloadResult = DriveResult.NoBackupFound
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.RestoreFromDrive(collectAuth()))
-            var state = awaitItem()
-            while (state.backupMessage == null) state = awaitItem()
-
-            assertNull(fakeBackupRepo.restoredJson)
-            assertEquals(BackupMessage.DriveEmpty, state.backupMessage)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en trasig kopia i Drive ger samma fel som en trasig fil`() = runTest(dispatcher) {
-        driveDownloadResult = DriveResult.Success("inte json")
-        fakeBackupRepo.restoreResult = Result.failure(BackupFormatException(BackupFormatException.Reason.UNREADABLE))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.RestoreFromDrive(collectAuth()))
-            var state = awaitItem()
-            while (state.backupMessage == null) state = awaitItem()
-
-            assertEquals(DataError.BackupUnreadable, state.backupMessage.failureCause())
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `dubbeltryck startar inte tva samtidiga Drive-korningar`() = runTest(dispatcher) {
-        // Samma spärr som export/restore (issue #75): ingen synlig återkoppling förrän den är
-        // klar, och två parallella skulle skriva två kopior.
-        var uploads = 0
-        val countingDrive = object : DriveBackupRepository {
-            override suspend fun upload(json: String): DriveResult<String> {
-                uploads++
-                return DriveResult.Success("id")
-            }
-            override suspend fun downloadLatest(): DriveResult<String> = DriveResult.NoBackupFound
-            override suspend fun list(): DriveResult<List<DriveBackupFile>> = DriveResult.Success(emptyList())
-        }
-        val preferences = testPreferences(dataStore)
-        val vm = SettingsViewModel(
-            preferences,
-            fakeTransactionRepo,
-            fakeScheduler,
-            fakeBackupRepo,
-            fakeFundPriceRepo,
-            fakeFundMetadataRepo,
-            countingDrive,
-            BackupStatusRepository(fakeBackupRepo, preferences),
-            TradingPlatformSwitch(preferences, fakeFundMetadataDao)
-        )
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
-            advanceUntilIdle()
-
-            assertEquals(1, uploads)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    // --- Senaste säkerhetskopia (SET-7, HEM-12) ---
+    // --- Senaste säkerhetskopia (SET-6, HEM-12) ---
 
     /** Väntar tills en säkerhetskopia är antecknad och knapparna släppts. */
     private suspend fun app.cash.turbine.ReceiveTurbine<SettingsUiState>.awaitLastBackup(): SettingsUiState {
@@ -898,17 +695,16 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `en lyckad Drive-kopia antecknas med datum, mal och fingeravtryck`() = runTest(dispatcher) {
+    fun `en lyckad filexport antecknas med datum, antal och fingeravtryck`() = runTest(dispatcher) {
         fakeBackupRepo.payload.value = payloadWithTransactions(3)
         fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(3)))
         val vm = viewModel()
 
         vm.uiState.test {
             awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
+            vm.onEvent(SettingsEvent.Export { })
             val record = awaitLastBackup().lastBackup!!
 
-            assertEquals(BackupTarget.DRIVE, record.target)
             assertEquals(3, record.transactionCount)
             assertEquals(BackupFingerprint.of(fakeBackupRepo.payload.value), record.fingerprint)
             cancelAndIgnoreRemainingEvents()
@@ -916,20 +712,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `en lyckad filexport antecknas som fil`() = runTest(dispatcher) {
-        fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(1)))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.Export { })
-            assertEquals(BackupTarget.FILE, awaitLastBackup().lastBackup?.target)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `kopian antecknas ur den uppladdade strangen, inte ur en senare lasning`() = runTest(dispatcher) {
+    fun `kopian antecknas ur den exporterade strangen, inte ur en senare lasning`() = runTest(dispatcher) {
         // Granskningsfynd: en ändring mellan exporten och anteckningen fanns inte i kopian.
         fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(2)))
         fakeBackupRepo.payload.value = payloadWithTransactions(3)
@@ -937,7 +720,7 @@ class SettingsViewModelTest {
 
         vm.uiState.test {
             awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
+            vm.onEvent(SettingsEvent.Export { })
             val record = awaitLastBackup().lastBackup!!
 
             assertEquals(BackupFingerprint.of(payloadWithTransactions(2)), record.fingerprint)
@@ -948,16 +731,16 @@ class SettingsViewModelTest {
 
     @Test
     fun `en misslyckad kopia lamnar senaste sakerhetskopia orord`() = runTest(dispatcher) {
-        driveUploadResult = DriveResult.Error("Drive 503")
+        fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(1)))
         val vm = viewModel()
 
         vm.uiState.test {
             awaitItem()
-            vm.onEvent(SettingsEvent.BackupToDrive(collectAuth()))
+            vm.onEvent(SettingsEvent.Export { throw java.io.IOException("disk full") })
             var state = awaitItem()
             while (state.backupMessage == null) state = awaitItem()
 
-            assertEquals(DataError.DriveFailed, state.backupMessage.failureCause())
+            assertEquals(DataError.BackupExportFailed, state.backupMessage.failureCause())
             assertNull(state.lastBackup)
             cancelAndIgnoreRemainingEvents()
         }
@@ -973,21 +756,7 @@ class SettingsViewModelTest {
             vm.onEvent(SettingsEvent.Restore { BackupSerializer.encode(payloadWithTransactions(2)) })
             val record = awaitLastBackup().lastBackup!!
 
-            assertEquals(BackupTarget.FILE, record.target)
             assertEquals(BackupFingerprint.of(fakeBackupRepo.payload.value), record.fingerprint)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en lyckad aterstallning fran Drive antecknas som Drive`() = runTest(dispatcher) {
-        driveDownloadResult = DriveResult.Success(BackupSerializer.encode(payloadWithTransactions(1)))
-        val vm = viewModel()
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.RestoreFromDrive(collectAuth()))
-            assertEquals(BackupTarget.DRIVE, awaitLastBackup().lastBackup?.target)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -1009,19 +778,40 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `den gamla molnbackupens tidsstampel visas som en Drive-kopia`() = runTest(dispatcher) {
-        // Före HEM-12 sparades bara den dygnsvisa körningens tidsstämpel. Den ska inte tappas
-        // vid uppgraderingen — men den har inget fingeravtryck, så Hem påminner ändå.
-        dataStore.edit { it[longPreferencesKey("last_drive_backup_epoch_millis")] = 1_700_000_000_000L }
+    fun `en kopia till Drive raknas inte langre, varken den gamla tidsstampeln eller malet Drive`() = runTest(dispatcher) {
+        // #341 steg E: appen kan inte läsa Drive-kopian längre, så den skyddar inget i appens ögon.
+        dataStore.edit {
+            it[longPreferencesKey("last_drive_backup_epoch_millis")] = 1_600_000_000_000L
+            it[longPreferencesKey("last_backup_epoch_millis")] = 1_700_000_000_000L
+            it[stringPreferencesKey("last_backup_target")] = "DRIVE"
+            it[stringPreferencesKey("last_backup_fingerprint")] = "x"
+        }
+        // Läst ur samma flöde som skärmen: uiState börjar med null och skulle visa null även om
+        // posten inte hunnit läsas.
+        assertNull(testPreferences(dataStore).lastBackup.first())
+    }
+
+    @Test
+    fun `en kopia till fil fran fore steg E visas, och nasta kopia tar bort Drive-nycklarna`() = runTest(dispatcher) {
+        dataStore.edit {
+            it[longPreferencesKey("last_backup_epoch_millis")] = 1_700_000_000_000L
+            it[stringPreferencesKey("last_backup_target")] = "FILE"
+            it[booleanPreferencesKey("drive_backup_needs_auth")] = true
+            it[longPreferencesKey("last_drive_backup_epoch_millis")] = 1_600_000_000_000L
+        }
+        fakeBackupRepo.exportResult = Result.success(BackupSerializer.encode(payloadWithTransactions(1)))
         val vm = viewModel()
 
         vm.uiState.test {
-            val record = awaitLastBackup().lastBackup!!
-            assertEquals(1_700_000_000_000L, record.epochMillis)
-            assertEquals(BackupTarget.DRIVE, record.target)
-            assertNull(record.fingerprint)
+            assertEquals(1_700_000_000_000L, awaitLastBackup().lastBackup?.epochMillis)
+            vm.onEvent(SettingsEvent.Export { })
+            advanceUntilIdle()
             cancelAndIgnoreRemainingEvents()
         }
+        val prefs = dataStore.data.first()
+        assertNull(prefs[booleanPreferencesKey("drive_backup_needs_auth")])
+        assertNull(prefs[longPreferencesKey("last_drive_backup_epoch_millis")])
+        assertNull(prefs[stringPreferencesKey("last_backup_target")])
     }
 
     private fun payloadWithTransactions(count: Int) = BackupPayload(

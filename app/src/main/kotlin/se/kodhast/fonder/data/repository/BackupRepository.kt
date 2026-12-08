@@ -33,9 +33,8 @@ import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
  * Kontrakt för backup/restore av all användardata (regel 1 — datasäkerhet, NFR-1).
  *
  * Kontraktet är en **sträng**, inte en fil eller en `Uri`: transporten hör inte hemma här.
- * [FirestoreBackupRepository] låter UI:t skriva strängen till en användarvald fil via SAF (SET-6),
- * och Drive `appDataFolder` (TP-7 steg 2) kan senare skriva samma sträng till molnet utan att
- * formatet eller den här kedjan ändras.
+ * [FirestoreBackupRepository] låter UI:t skriva strängen till en användarvald fil via SAF (SET-6);
+ * vart strängen sedan tar vägen ändrar varken formatet eller den här kedjan.
  *
  * Innehållet definieras av [BackupPayload]; [BackupSerializer] äger formatet.
  */

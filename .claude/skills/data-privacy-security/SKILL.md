@@ -1,6 +1,6 @@
 ---
 name: data-privacy-security
-description: 'Integritet och säkerhet i Fonder — innehav, belopp, transaktioner och avräkningsnotor är ekonomisk persondata som aldrig loggas eller skickas till nätverkskällorna; inga nycklar i repot. Ladda alltid vid loggning, backup, Drive, import, nätverkskällor, inloggning, hemligheter, signering eller release/minify. Trigger-ord: integritet, säkerhet, GDPR, persondata, PII, logga, hemlighet, keystore, jks, google-services, token, Drive, appDataFolder, Avanza, Handelsbanken, Riksbanken, R8, ProGuard, allowBackup.'
+description: 'Integritet och säkerhet i Fonder — innehav, belopp, transaktioner och avräkningsnotor är ekonomisk persondata som aldrig loggas eller skickas till nätverkskällorna; inga nycklar i repot. Ladda alltid vid loggning, backup, Firestore, import, nätverkskällor, inloggning, hemligheter, signering eller release/minify. Trigger-ord: integritet, säkerhet, GDPR, persondata, PII, logga, hemlighet, keystore, jks, google-services, token, Firestore, Avanza, Handelsbanken, Riksbanken, R8, ProGuard, allowBackup.'
 ---
 
 # Datasäkerhet & integritet
@@ -8,8 +8,8 @@ description: 'Integritet och säkerhet i Fonder — innehav, belopp, transaktion
 Fonder lagrar **ekonomisk persondata**: vilka fonder användaren äger, antal andelar, belopp,
 transaktioner, importerade avräkningsnotor och exportfiler, riskprofil och val. Det är inte
 GDPR art. 9-data som i Dagboken, men det är privat och ska behandlas som hemligt som standard.
-Datan ligger i Room (`fonder.db`) och DataStore lokalt, och i användarens Drive (backup). Den flyttar till
-Firestore (ADR-002, #341): databasen `fonder` i EU, avsnitt 7.
+Användardatan ligger i Firestore (ADR-002, #341): databasen `fonder` i EU, avsnitt 7; Room (`fonder.db`) och
+DataStore lokalt håller cachen och enhetens metadata. Drive-backupen är borttagen (#341 steg E).
 
 ## Regler
 
@@ -35,16 +35,12 @@ Samma gäller utvecklingsverktygen: MCP-servern `avanza` (`.mcp.json`) och `tool
 får bara fondkatalogens data, enstaka ISIN och påhittade fixturer – aldrig användarens innehav,
 belopp eller transaktioner, och MCP-serverns BankID-läge används inte (skill `fondmatematik`).
 
-### 3. Backup och Drive
+### 3. Backup
 - Lokal backup (`BackupRepository`) skrivs bara på uttrycklig användarhandling till en fil
-  användaren väljer (`fonder-backup-<datum>.json`, dokumentväljaren).
-- Molnbackupen (`DriveBackupRepository`) använder minsta scope **`DRIVE_APPDATA`** – aldrig bredare
-  Drive-scope.
-- **`appDataFolder` delas med Dagboken**: Fonder ligger i Dagbokens Google Cloud-projekt
-  (`dagboken-711d2`, se `docs/GOOGLE-SETUP.md`), och mappen är per projekt, inte per app. Filerna
-  skiljs **bara** med prefixet `fonder-backup-` (`DriveBackupFiles.PREFIX`/`isOurs`). Varje läsning,
-  listning och radering (gallringen i `DriveBackupFiles.staleFileIds`) ska filtrera på prefixet och
-  vara enhetstestad – Fonder får aldrig röra Dagbokens filer.
+  användaren väljer (`fonder-backup-<datum>.json`, dokumentväljaren), eller av flytten från Room
+  till Hämtade filer (NFR-9).
+- Appen begär inga Google-scope utöver inloggningen: Drive-backupen och `drive.appdata` togs bort i
+  #341 steg E. Molnkopian är Firestore och den krypterade veckobackupen (avsnitt 7).
 - Androids Auto Backup är **på** (`allowBackup="true"`) men begränsad med include-listor i
   `res/xml/backup_rules.xml` och `data_extraction_rules.xml` till `fonder.db` och `datastore` – så
   Firebase Auth-sessionen följer aldrig med. Ny fil som ska med läggs till i **båda** listorna;
@@ -92,7 +88,7 @@ ett nytt sådant beroende får sina regler i samma PR. R8 verifieras veckovis oc
 
 - [ ] Inga loggar med belopp, andelar, transaktioner, importinnehåll eller kontouppgifter.
 - [ ] Nätverksanrop innehåller bara fondidentifierare, datum och valuta.
-- [ ] Drive: bara `DRIVE_APPDATA`, allt filtrerat på `fonder-backup-` och testat.
+- [ ] Inga nya Google-scope utöver inloggningen (Drive-backupen är borttagen).
 - [ ] Ny persisterad fil: med i båda Auto Backup-listorna och i backup-kontraktet – eller medvetet utanför.
 - [ ] Inga hemligheter incheckade, utskrivna eller efterfrågade.
 - [ ] Firestore: ändrad `firestore.rules` har test i `tools/db/test`; ingen export incheckad.

@@ -46,7 +46,6 @@ import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundMetadata
@@ -1031,7 +1030,7 @@ class HemViewModelTest {
         vm.uiState.test {
             var state = awaitItemSkipping { it.backupReminder == null }
 
-            backupStatus.recordBackup(BackupSerializer.encode(fakeBackupRepo.payload.value), BackupTarget.DRIVE, nowEpochMillis = 1_700_000_000_000L)
+            backupStatus.recordBackup(BackupSerializer.encode(fakeBackupRepo.payload.value), nowEpochMillis = 1_700_000_000_000L)
             while (state.backupReminder != null) state = awaitItem()
 
             fakeBackupRepo.payload.value = backupPayload(transactionCount = 5)
@@ -1044,7 +1043,7 @@ class HemViewModelTest {
     @Test
     fun `en andring som tas tillbaka ger ingen paminnelse`() = runTest(dispatcher) {
         fakeBackupRepo.payload.value = backupPayload(transactionCount = 2)
-        backupStatus.recordBackup(BackupSerializer.encode(fakeBackupRepo.payload.value), BackupTarget.FILE, nowEpochMillis = 1_700_000_000_000L)
+        backupStatus.recordBackup(BackupSerializer.encode(fakeBackupRepo.payload.value), nowEpochMillis = 1_700_000_000_000L)
         val vm = viewModel()
 
         vm.uiState.test {

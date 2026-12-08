@@ -1,6 +1,6 @@
 ---
 name: data-safety-backup
-description: "Regel 1 i Fonder — backup och restore får aldrig tappa användardata. Ladda alltid när persisterad data planeras, läggs till, ändras eller tas bort: nytt fält på en fond, transaktion eller inställning, Room-entitet eller -kolumn, DataStore-värde, backup/restore/import. Trigger-ord: nytt fält, spara, transaktion, fond, innehav, inställning, backup, restore, säkerhetskopia, BackupPayload, BackupRoundTripTest, fältvakt, formatVersion, DataStore, Drive, BackupFingerprint, molnbackup, dataförlust."
+description: "Regel 1 i Fonder — backup och restore får aldrig tappa användardata. Ladda alltid när persisterad data planeras, läggs till, ändras eller tas bort: nytt fält på en fond, transaktion eller inställning, Room-entitet eller -kolumn, DataStore-värde, backup/restore/import. Trigger-ord: nytt fält, spara, transaktion, fond, innehav, inställning, backup, restore, säkerhetskopia, BackupPayload, BackupRoundTripTest, fältvakt, formatVersion, DataStore, Firestore, BackupFingerprint, veckobackup, dataförlust."
 ---
 
 # Datasäkerhet: backup & restore
@@ -10,13 +10,14 @@ med identiskt innehåll. Ett fält som läggs till utan att komma med i backup-k
 regression även om appen kompilerar och alla gamla tester är gröna — datan faller tyst ur
 varje framtida säkerhetskopia och märks först när någon behöver den.
 
-Relaterade krav: **NFR-1**, **NFR-3**, **TP-7**, **SET-6**, **SET-7**, **HEM-12**.
+Relaterade krav: **NFR-1**, **NFR-3**, **NFR-8**, **TP-7**, **SET-6**, **HEM-12**. (SET-7, Drive-backupen, är
+borttagen sedan #341 steg E: molnkopian är Firestore under kontot plus den krypterade veckobackupen i `backup.yml`.)
 
 ## Kedjan (var datan passerar)
 
 ```
 Firestore (ADR-002)  →  BackupPayload  →  BackupSerializer.encode  →  JSON-sträng  ─┬→  SAF-fil (SET-6)
-       ▲                                                                            └→  Drive appDataFolder (SET-7)
+       ▲                                                                            └→  flyttens kopia i Hämtade filer (NFR-9)
        └────  FirestoreBackupRepository.restore  ←  BackupSerializer.decode  ←  samma sträng
 ```
 
@@ -35,10 +36,9 @@ Filer under `data/repository/`:
   påminnelse (HEM-12) ändringar i den.
 
 **Kontraktet är en `String`, inte en `Uri` eller en fil.** Transporten hör inte hemma i
-repositoryt: SAF skriver strängen (SET-6) och Drive `appDataFolder` skriver samma sträng
-(TP-7 steg 2, SET-7) – formatet är detsamma. Bygg aldrig in en `Uri`, en `ContentResolver`,
-ett `File` eller ett Drive-anrop i `BackupRepository` — den I/O:n ligger i skärmen respektive i
-`DriveBackupRepository`.
+repositoryt: SAF skriver strängen (SET-6) och flytten från Room sparar samma format som kopia (NFR-9).
+Bygg aldrig in en `Uri`, en `ContentResolver` eller ett `File` i `BackupRepository` — den I/O:n
+ligger i skärmen respektive i `CopyFileStore`.
 
 ## Vad som ingår — och vad som medvetet inte gör det
 
@@ -70,10 +70,10 @@ Samma gräns gäller cache och driftstatus i DataStore: `lastPriceSyncEpochMilli
 `fundFilterVocabulary`, `switchPlanEmptiedAtEpochMillis` (körnings-id för senaste tomma
 bytesplansskanning – skanningen räknar fram den igen), loggen över visade beslutsnotiser
 (`decisionNoticeLog`, nycklarna `decision_notice_*`, issue #311 – rensas av SET-1 men inte av en
-återställning), den automatiskt valda jämförelseblandningen (`benchmark`), Drive-flaggan
-"behöver auktorisering" och **senaste säkerhetskopia** (`lastBackup`: datum, mål, fingeravtryck,
-antal transaktioner – nycklarna `last_backup_*`, med reserven `last_drive_backup_epoch_millis`
-från före HEM-12) är **enhetsmetadata**, inte användardata, och ska aldrig in i `BackupPayload`:
+återställning), den automatiskt valda jämförelseblandningen (`benchmark`) och **senaste säkerhetskopia**
+(`lastBackup`: datum, fingeravtryck, antal transaktioner – nycklarna `last_backup_*`; en post med
+målet `DRIVE` och de gamla Drive-nycklarna räknas inte sedan #341 steg E och tas bort vid nästa kopia)
+är **enhetsmetadata**, inte användardata, och ska aldrig in i `BackupPayload`:
 en återställd kopia från en annan telefon får inte ta med sig den telefonens "senast
 säkerhetskopierad".
 Riskprofilen, kontotypen och den egenvalda referensfonden **är** det.
@@ -164,36 +164,21 @@ det fältet**. Ett fält som bara finns i `BackupPayload` men aldrig assertas ä
 - **En migrering som gallrar data** (t.ex. retention på inspelade förslag) tar bort något som
   ingår i kontraktet. Det kräver ett uttryckligt krav i KRAVLISTA, inte bara en kodrad.
 
-## Manuell kopia och påminnelsen (SET-7, HEM-12)
+## Manuell kopia och påminnelsen (SET-6, HEM-12)
 
-Ingen säkerhetskopia tas automatiskt. Den dygnsvisa `DriveBackupWorker` är borttagen; dess unika
+Appen tar ingen kopia till fil automatiskt. Den dygnsvisa `DriveBackupWorker` är borttagen; dess unika
 arbetsnamn `fonder_drive_backup` och `fonder_drive_backup_now` avregistreras vid varje appstart
 (`FundPriceRefreshScheduler.cancelRetiredWork`) och får aldrig återanvändas.
 
 | Del | Var | Vad |
 |---|---|---|
 | `BackupFingerprint` | `data/repository/BackupFingerprint.kt` | SHA-256 över `BackupSerializer.encode` av en normaliserad payload: `exportedAtEpochMillis = 0`, `Fund.fondlistaFundId` bortplockad, bara kvitterade förslag (`followed != null`) och utan sina köpkandidater, av bevakningarnas kandidater bara de användaren lagt till (`MANUELL`, utan id/position/nollpunkt), utgångna bevakningar (`UTGANGEN`) räknade som öppna, valet Sök hos (`fundSearchChoice`) bortplockat, listor sorterade. Det som bakgrunden själv skriver ska inte ge en påminnelse. **Undantag för ett användarval:** `fundSearchChoice` (#327) ingår i kopian så att det följer med en återställning, men är ett sökläge och inget innehav – ett byte av sökkälla ska inte ge påminnelsen (HEM-12); det står därför inte heller i `contractSettingChanges`. Valet Handlar hos (`tradingPlatform`, #308) **räknas** däremot – det styr vilka råd appen ger – och står i `contractSettingChanges` (rått värde). Nytt fält i kontraktet följer med automatiskt – är det något bakgrunden skriver, eller ett sådant sökläge, normalisera bort det här, i `contractSettingChanges` och i `BackupFingerprintTest`. |
-| `BackupStatusRepository` | `data/repository/BackupStatusRepository.kt` | `recordBackup(json, target)` efter varje lyckad kopia **och** återställning – fingeravtryck och antal ur **exakt** den sträng som skrevs eller lästes, aldrig ur en ny läsning; `reminder` = `observeChanges` → debounce → `snapshot` → `BackupReminderCalc`. Ingen skrivväg behöver flagga ändringar. |
+| `BackupStatusRepository` | `data/repository/BackupStatusRepository.kt` | `recordBackup(json)` efter varje lyckad kopia till fil **och** återställning – fingeravtryck och antal ur **exakt** den sträng som skrevs eller lästes, aldrig ur en ny läsning; `reminder` = `observeChanges` → debounce → `snapshot` → `BackupReminderCalc`. Ingen skrivväg behöver flagga ändringar. |
 | `BackupReminderCalc` | `domain/usecase/BackupReminderCalc.kt` | Ren regel: ingen data → ingen påminnelse; ingen kopia → påminnelse; annat fingeravtryck → påminnelse med antal nya transaktioner. |
 
-## Drive-backupen (TP-7 steg 2, SET-7) — byggd
+## Drive-backupen (TP-7 steg 2, SET-7) — borttagen
 
-En ren **transport** bakom samma sträng, inte en andra `BackupRepository`. Anroparen komponerar:
-`backupRepository.export()` → `driveBackup.upload(json)` och `driveBackup.downloadLatest()` →
-`backupRepository.restore(json)`. Ett nytt fält i kontraktet kräver därför **ingen** ändring här.
-
-| Del | Var | Vad |
-|---|---|---|
-| `DriveBackupRepository` / `GoogleDriveBackupRepository` | `data/repository/DriveBackupRepository.kt` | `upload`, `downloadLatest`, `list` mot `appDataFolder`; utfallet som `DriveResult` (`Success`, `Error`, `NoAccount`, `NoBackupFound`, `NeedsAuthorization`). Scopet `drive.appdata` begärs separat från inloggningen (TP-6), först när backupen används. |
-| `DriveBackupFiles` | `domain/usecase/DriveBackupFiles.kt` | Ren Kotlin: prefixet `fonder-backup-`, filnamn `fonder-backup-ÅÅÅÅMMDD-HHMM.json`, frågan `name contains 'fonder-backup-' and trashed = false`, och gallringen `staleFileIds` som behåller de **5** senaste (`KEEP_COUNT`). |
-
-Regler som inte får brytas:
-
-- `appDataFolder` är per Google Cloud-**projekt** och **delas med Dagboken**. Varje listning
-  använder `DriveBackupFiles.QUERY`, och gallringen filtrerar om på `isOurs` – en ofiltrerad
-  gallring skulle radera Dagbokens säkerhetskopior. Ändras prefix, fråga eller `KEEP_COUNT`:
-  uppdatera `DriveBackupFilesTest` och SET-7 i samma PR.
-- Inloggningen (TP-6) bär ingen användardata och ingår inte i kontraktet.
-- Drive-anropen testas aldrig mot riktig Drive: logiken ligger i `DriveBackupFiles`
-  (`DriveBackupFilesTest`), och Inställningars utfall testas mot en fake i `SettingsViewModelTest`.
-- Konsolstegen (OAuth-klient, Drive API, SHA-1) står i [docs/GOOGLE-SETUP.md](../../../docs/GOOGLE-SETUP.md).
+Togs bort i #341 steg E: `DriveBackupRepository`, `DriveBackupFiles`, Drive-klienten och scopet
+`drive.appdata` finns inte längre (`play-services-auth` står kvar för inloggningen). Lägg inte tillbaka en andra transport i appen – molnkopian är
+Firestore under kontot (NFR-8) och den krypterade veckobackupen i Actions. Inloggningen (TP-6) bär ingen
+användardata och ingår inte i kontraktet.

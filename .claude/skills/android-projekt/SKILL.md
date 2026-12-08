@@ -1,6 +1,6 @@
 ---
 name: android-projekt
-description: "Fonders anpassningar av pluginens android:-skills. Ladda alltid när kod, en skärm, en flik eller en komponent i Fonder planeras eller ändras, tillsammans med andra skills – den går före pluginens råd. Täcker klasser och mönster (Room, DataStore, WorkManager, nätverkskällor), Gradle, Drive-inloggningen, a11y för belopp och diagram, mockupen, issue till PR (byggare/arkitekt, APK-länken) och releasens repodelar. Trigger-ord: Översikt, Innehav, Beslut, Händelser, flik, knapp, ny skärm, navigering, Compose, ViewModel, Room, kursuppdatering, mockup, issue, genomför, förfina, kör #N, PR, release."
+description: "Fonders anpassningar av pluginens android:-skills. Ladda alltid när kod, en skärm, en flik eller en komponent i Fonder planeras eller ändras, tillsammans med andra skills – den går före pluginens råd. Täcker klasser och mönster (Room, DataStore, WorkManager, nätverkskällor), Gradle, inloggningsgrinden, a11y för belopp och diagram, mockupen, issue till PR (byggare/arkitekt, APK-länken) och releasens repodelar. Trigger-ord: Översikt, Innehav, Beslut, Händelser, flik, knapp, ny skärm, navigering, Compose, ViewModel, Room, kursuppdatering, mockup, issue, genomför, förfina, kör #N, PR, release."
 ---
 
 # Android i Fonder
@@ -30,12 +30,11 @@ datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i
 - Fel mappas en gång i datalagret: `DataError` (Room, källorna, importerna) med `DataError.of` och
   `AppErrors` (android-ui:s `ErrorMapper`) i `data/common/`, texten i `ui/common/DataErrorMessage.kt`
   (NFR-6, skill `shared-ui-components`). Inloggningen och backupen behåller sina `Result<T>` med
-  `SignInException.Reason`, `BackupFormatException.Reason` och `DriveResult`, men `DataError.of` översätter dem
+  `SignInException.Reason` och `BackupFormatException.Reason`, men `DataError.of` översätter dem
   och Inställningar visar `UiError.message`.
-- Backup: manuell, aldrig automatisk (HEM-12) – `BackupRepository` (fil via SAF, `BackupPayload`
-  + `BackupSerializer`) och `DriveBackupRepository` (Drive `appDataFolder`), komponerade av
-  anroparen; `BackupStatusRepository` driver påminnelsen på Översikt. Ingen backup-worker
-  (TP-7, SET-6/7, skill `data-safety-backup`).
+- Backup: kopian till fil är manuell (HEM-12) – `BackupRepository` (fil via SAF, `BackupPayload`
+  + `BackupSerializer`); `BackupStatusRepository` driver påminnelsen på Översikt. Ingen backup-worker;
+  Drive-backupen är borttagen sedan #341 steg E (TP-7, SET-6, skill `data-safety-backup`).
 - Bakgrund: WorkManager bara för kursuppdateringen (TP-5) – `FundPriceUpdateWorker`
   (`@HiltWorker`) och `FundPriceRefreshScheduler` (unik periodisk backstop); manifestet stänger av
   standardinitieraren. Inga larm. En notis om väntande beslut (#311): `DecisionNotifier` (kanalen "Beslut"),
@@ -73,7 +72,7 @@ datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i
 - `AuthRepository.currentUser: Flow<AuthUser?>` – `callbackFlow` på
   `FirebaseAuth.AuthStateListener` i `FirebaseAuthRepository`, seedad med `trySend` innan
   lyssnaren registreras (annars fryser `SettingsViewModel`s `combine` på sitt startvärde).
-- `PreferencesRepository`: DataStore-flöden (`themeMode`, `lastBackup`, `driveBackupNeedsAuth`,
+- `PreferencesRepository`: DataStore-flöden (`themeMode`, `lastBackup`,
   `riskProfile`, `benchmark` …) ur ett gemensamt `dataStore.data.catch { … }`.
 - Room-DAO:ernas `observe…(): Flow<List<…>>` är dataflödena; repositories exponerar dem.
 - ViewModels: `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), …)`.
@@ -87,9 +86,6 @@ datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i
   `ui-forbidden.txt` kontrollerar det; inget `SharedFlow` heller. Formulärmönstret
   (`EditorState`, `EditorLoader` i android-ui:s `ui-common`) används inte än. `SwitchWatchUiState.closed` är ett bestående tillstånd, ingen
   händelse: skärmen lämnas med `popIfTop`, som inte gör något om skärmen redan lämnats.
-- **Nuvarande läge, avviker från pluginen:** Drive-auktoriseringens `PendingIntent` lämnas via en
-  callback i händelsen (`SettingsEvent.BackupToDrive(onNeedsAuthorization)`), inte via state – medvetet, så att den
-  inte spelas upp igen vid rotation. Om den ska bli state med kvittens avgörs i en egen PR senare.
 
 ## Compose (android:compose-expert)
 
@@ -195,8 +191,7 @@ Firestore, och utloggad visas inloggningen före flikarna.
   Workers väntar tills den är klar. Room-tabellerna står kvar till steg F.
 - **Spärren** (`CallBrake`, `FirestoreModule`): utlöst visar `FonderNavHost` en `NoticeBanner` ovanför flikraden
   med "Försök igen" (`StartEvent.ResetBrake`).
-- Drive-scopet `drive.appdata` begärs fortfarande skilt från inloggningen via `Identity.getAuthorizationClient` tills
-  Drive-backupen tas bort (steg E).
+- Inga Google-scope utöver inloggningen: Drive-backupen och `drive.appdata` togs bort i steg E.
 - Sessionen ingår inte i backup-kontraktet (NFR-1), och Auto Backup-reglerna (`backup_rules.xml`,
   `data_extraction_rules.xml`) är include-listor med bara `fonder.db` och `datastore` – lägg aldrig till hela
   filkatalogen.
@@ -209,8 +204,7 @@ Firestore, och utloggad visas inloggningen före flikarna.
 
 Bara `MainActivity` (launcher) är exporterad; `InitializationProvider` är `exported="false"`.
 Filer väljs och skrivs via SAF (`OpenDocument`, `CreateDocument`) i Inställningar och
-importskärmarna, och Drive-auktoriseringen startas som Googles egen `PendingIntent` via
-`StartIntentSenderForResult`. Notisen om väntande beslut (#311, `DecisionNotifier`) öppnar
+importskärmarna. Notisen om väntande beslut (#311, `DecisionNotifier`) öppnar
 `MainActivity` med en explicit `FLAG_IMMUTABLE`-`PendingIntent`; aktiviteten läser bara den egna
 booleska extran (`DecisionNotifier.opensBeslut`) i `onCreate` och `onNewIntent`, och notisen bär inga
 fondnamn eller belopp. Appen har ingen `FileProvider` och tar inte emot delningar; tillkommer något
@@ -260,7 +254,7 @@ Stegen står i pluginen; det här är Fonders delar.
 - **Kända dubbletter** (skill `shared-ui-components`): rör du `TotalCard`,
   importens laddningsdialoger eller en egen listrad – slå ihop den först, som egen commit.
 - **Domänskills:** data → skills `data-safety-backup`, `room-migrations` och
-  `android-data-layer`; diagram → skill `diagram`; loggning, nätverk och Drive → skill
+  `android-data-layer`; diagram → skill `diagram`; loggning, nätverk och Firestore → skill
   `data-privacy-security`.
 - **Nätverkskällor:** `data/network/` (Avanza, Handelsbankens fondlista, Riksbanken) är
   odokumenterade källor (TP-10, TP-14); håll parsningen isolerad där och läck den inte in i
@@ -273,7 +267,6 @@ Stegen står i pluginen; det här är Fonders delar.
   `version`, `MIGRATION_N_N+1` i `MIGRATIONS` och `MigrationXYTest` (skill `room-migrations`);
   fältet i `BackupPayload` med default, i `export()`/`restore()`, fältvakten i
   `BackupSerializerTest` och en assertion i `BackupRoundTripTest` (skill `data-safety-backup`).
-  Drive-backupen är en transport och rörs inte av ett nytt fält.
 - **Loggning:** aldrig hela HTTP-svar, innehav, belopp, transaktioner eller tokens;
   `contentDescription` och 48 dp tryckyta för nya interaktiva element.
 - **Testnivåer:** enhet i `app/src/test` (JUnit, MockK, Turbine, Robolectric, Roborazzi,
@@ -350,8 +343,7 @@ Release här; GUI → avsnittet Mockup här och `ui-style`.
     (TP-10, TP-14) – flagga skörheten.
   - **Import:** `data/imports/` (`HoldingsImportParser`, `AvrakningsnotaPdfParser`) och
     matchningen (`FundCompanyMatcher`, `FundNameMatcher`, `ImportFundMatcher`).
-  - **Inloggning och molnbackup:** `AuthRepository` (TP-6), `DriveBackupRepository` (TP-7 steg 2,
-    SET-7) och påminnelsen `BackupStatusRepository` (HEM-12).
+  - **Inloggning och backup:** `AuthRepository` (TP-6) och påminnelsen `BackupStatusRepository` (HEM-12).
 - **Datakedjan i DoD:** entitet, `version`, migrering + `MigrationXYTest`; fältet i
   `BackupPayload` med default, i `export()`/`restore()`, fältvakten i `BackupSerializerTest`
   uppdaterad och `BackupRoundTripTest` asserterar på det – eller "ingen persisterad ändring", eller

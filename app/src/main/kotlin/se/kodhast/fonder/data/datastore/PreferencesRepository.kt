@@ -32,7 +32,6 @@ import se.kodhast.fonder.data.firestore.FonderStore
 import se.kodhast.fonder.data.firestore.SharedCollection
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundSearchChoice
@@ -86,13 +85,18 @@ class PreferencesRepository @Inject constructor(
     private val benchmarkIsinKey = stringPreferencesKey("benchmark_isin")
     private val benchmarkKey = stringPreferencesKey("benchmark_components")
 
-    /** Före HEM-12: bara tidsstämpeln för den dygnsvisa molnbackupen. Läses som reserv, skrivs aldrig mer. Se [lastBackup]. */
-    private val legacyLastDriveBackupKey = longPreferencesKey("last_drive_backup_epoch_millis")
     private val lastBackupEpochKey = longPreferencesKey("last_backup_epoch_millis")
+
+    /** Var kopian togs: "DRIVE" eller "FILE" fram till #341 steg E, sedan skrivs nyckeln inte. Se [lastBackup]. */
     private val lastBackupTargetKey = stringPreferencesKey("last_backup_target")
     private val lastBackupFingerprintKey = stringPreferencesKey("last_backup_fingerprint")
     private val lastBackupTransactionCountKey = intPreferencesKey("last_backup_transaction_count")
-    private val driveBackupNeedsAuthKey = booleanPreferencesKey("drive_backup_needs_auth")
+
+    /** Drive-backupens nycklar (SET-7, struken i #341 steg E): läses aldrig, tas bort vid nästa kopia. */
+    private val retiredDriveKeys = listOf(
+        longPreferencesKey("last_drive_backup_epoch_millis"),
+        booleanPreferencesKey("drive_backup_needs_auth")
+    )
     private val roomMigrationUidKey = stringPreferencesKey("room_migration_uid")
 
     /**
@@ -155,53 +159,40 @@ class PreferencesRepository @Inject constructor(
     }
 
     /**
-     * Senaste lyckade säkerhetskopia eller återställning på den här enheten (SET-7, HEM-12), null
-     * om ingen gjorts. Hem jämför fingeravtrycket med dagens innehåll och påminner vid skillnad.
+     * Senaste lyckade säkerhetskopia till fil eller återställning från fil på den här enheten
+     * (SET-6, HEM-12), null om ingen gjorts. Hem jämför fingeravtrycket med dagens innehåll och
+     * påminner vid skillnad.
      *
      * **Enhetsmetadata, inte användardata** — ingår medvetet inte i backup-kontraktet (NFR-1),
      * av samma skäl som [lastPriceSyncEpochMillis]: att återställa "senast säkerhetskopierad" från
      * en annan telefon vore missvisande.
      *
-     * Bakåtkompatibilitet: före HEM-12 sparades bara den dygnsvisa molnbackupens tidsstämpel. Den
-     * läses som en Drive-kopia utan fingeravtryck — datumet visas, och Hem påminner tills en ny
-     * kopia tagits (vilket är rätt: den automatiska kopian finns inte längre).
+     * En kopia till Google Drive (målet `DRIVE`, eller bara tidsstämpeln från före HEM-12) räknas
+     * inte sedan #341 steg E: appen kan inte längre läsa den, så den skyddar inget i appens ögon.
+     * Hem påminner då tills en kopia till fil tagits.
      */
     val lastBackup: Flow<BackupRecord?> = preferences.map { prefs ->
-        prefs[lastBackupEpochKey]?.let { epoch ->
-            BackupRecord(
-                epochMillis = epoch,
-                target = prefs[lastBackupTargetKey]?.let { runCatching { BackupTarget.valueOf(it) }.getOrNull() },
-                fingerprint = prefs[lastBackupFingerprintKey],
-                transactionCount = prefs[lastBackupTransactionCountKey]
-            )
-        } ?: prefs[legacyLastDriveBackupKey]?.let { epoch ->
-            BackupRecord(epochMillis = epoch, target = BackupTarget.DRIVE, fingerprint = null, transactionCount = null)
-        }
+        prefs[lastBackupEpochKey]
+            ?.takeUnless { prefs[lastBackupTargetKey] == RETIRED_DRIVE_TARGET }
+            ?.let { epoch ->
+                BackupRecord(
+                    epochMillis = epoch,
+                    fingerprint = prefs[lastBackupFingerprintKey],
+                    transactionCount = prefs[lastBackupTransactionCountKey]
+                )
+            }
     }
 
     /** Sparar [record] i **en** skrivning, så Hem aldrig ser ett nytt datum med ett gammalt fingeravtryck. */
     suspend fun setLastBackup(record: BackupRecord) {
         dataStore.edit { prefs ->
             prefs[lastBackupEpochKey] = record.epochMillis
-            record.target?.let { prefs[lastBackupTargetKey] = it.name } ?: prefs.remove(lastBackupTargetKey)
+            prefs.remove(lastBackupTargetKey)
             record.fingerprint?.let { prefs[lastBackupFingerprintKey] = it } ?: prefs.remove(lastBackupFingerprintKey)
             record.transactionCount?.let { prefs[lastBackupTransactionCountKey] = it }
                 ?: prefs.remove(lastBackupTransactionCountKey)
-            prefs.remove(legacyLastDriveBackupKey)
+            retiredDriveKeys.forEach { prefs.remove(it) }
         }
-    }
-
-    /**
-     * Sant när Drive-scopet (`drive.appdata`) inte är beviljat, så Inställningar kan erbjuda
-     * knappen som löser det. Sätts när en säkerhetskopiering eller återställning mot Drive
-     * stoppats av just det — bara användaren kan lösa saken, i Googles egen ruta.
-     * Cache-metadata, utanför backup-kontraktet (samma skäl som ovan).
-     */
-    val driveBackupNeedsAuth: Flow<Boolean> =
-        preferences.map { prefs -> prefs[driveBackupNeedsAuthKey] ?: false }
-
-    suspend fun setDriveBackupNeedsAuth(needsAuth: Boolean) {
-        dataStore.edit { it[driveBackupNeedsAuthKey] = needsAuth }
     }
 
     /**
@@ -532,6 +523,7 @@ class PreferencesRepository @Inject constructor(
 
     private companion object {
         const val TAG = "PreferencesRepository"
+        const val RETIRED_DRIVE_TARGET = "DRIVE"
     }
 }
 

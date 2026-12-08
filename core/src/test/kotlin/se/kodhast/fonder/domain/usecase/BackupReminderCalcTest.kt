@@ -5,13 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.BackupTarget
 
 /** HEM-12: när Hem påminner om att säkerhetskopiera, och vad raden säger. */
 class BackupReminderCalcTest {
 
     private val current = BackupContentState(fingerprint = "abc", transactionCount = 5, hasData = true)
-    private fun record(fingerprint: String?, count: Int?) = BackupRecord(epochMillis = 1_700_000_000_000L, target = BackupTarget.DRIVE, fingerprint = fingerprint, transactionCount = count)
+    private fun record(fingerprint: String?, count: Int?) = BackupRecord(epochMillis = 1_700_000_000_000L, fingerprint = fingerprint, transactionCount = count)
 
     @Test
     fun `utan data paminns inget, inte ens utan kopia`() {

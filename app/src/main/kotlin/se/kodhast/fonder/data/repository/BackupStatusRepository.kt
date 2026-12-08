@@ -12,14 +12,13 @@ import kotlinx.coroutines.flow.mapLatest
 import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.usecase.BackupContentState
 import se.kodhast.fonder.domain.usecase.BackupReminder
 import se.kodhast.fonder.domain.usecase.BackupReminderCalc
 
 /**
- * Har något ändrats sedan senaste säkerhetskopian (HEM-12, SET-7)? Säkerhetskopieringen är
- * manuell, så det är den här frågan som ersätter den dygnsvisa automatiken.
+ * Har något ändrats sedan senaste säkerhetskopian till fil (HEM-12, SET-6)? Kopian till fil är
+ * manuell, så det är den här frågan som påminner om den.
  *
  * Svaret räknas fram ur **innehållet**, inte ur skrivvägarna: varje lyckad kopia eller
  * återställning sparar ett [BackupFingerprint], och [reminder] jämför dagens innehåll med det.
@@ -54,8 +53,8 @@ class BackupStatusRepository @Inject constructor(
             .distinctUntilChanged()
 
     /**
-     * Antecknar att [json] — **exakt** den sträng som exporterades, laddades upp eller
-     * återställdes — nu finns i en säkerhetskopia på [target]. Fingeravtryck och antal räknas ur
+     * Antecknar att [json] — **exakt** den sträng som exporterades eller återställdes — nu
+     * finns i en säkerhetskopia till fil. Fingeravtryck och antal räknas ur
      * just den, inte ur en ny läsning av databasen: en ändring mellan exporten och anteckningen
      * hade annars markerats som säkerhetskopierad utan att finnas i kopian. Efter en
      * återställning är databasen lika med filen (det fingeravtrycket inte räknar, som id:n på
@@ -63,13 +62,12 @@ class BackupStatusRepository @Inject constructor(
      *
      * Går strängen inte att läsa som en säkerhetskopia antecknas ingenting.
      */
-    suspend fun recordBackup(json: String, target: BackupTarget, nowEpochMillis: Long = System.currentTimeMillis()) {
+    suspend fun recordBackup(json: String, nowEpochMillis: Long = System.currentTimeMillis()) {
         val payload = BackupSerializer.decode(json).getOrElse { return }
         val state = contentState(payload)
         preferences.setLastBackup(
             BackupRecord(
                 epochMillis = nowEpochMillis,
-                target = target,
                 fingerprint = state.fingerprint,
                 transactionCount = state.transactionCount
             )
