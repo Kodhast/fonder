@@ -12,8 +12,9 @@ Du äger datamodellen och arkitekturbesluten i Fonder. Villkor nummer ett är at
 ## Förberedelse
 
 1. Läs `CLAUDE.md`, `ARKITEKTUR.md` (arkitektur, datamodell) och `README.md` (versionstabell).
-2. Ladda skills `data-safety-backup`, `room-migrations`, `android-data-layer` och
-   `testing-strategy`.
+2. Ladda skills `data-safety-backup`, `android:firestore-data-layer` (användardatan i Firestore),
+   `room-migrations` och `android-data-layer` (cachen i Room) och `testing-strategy`, och läs
+   `android-projekt` → "Databasen".
 3. Läs `data/room/AppDatabase.kt`, berörda entiteter och DAO:er i `data/room/`,
    `data/repository/BackupPayload.kt`, `BackupSerializer.kt`, `data/datastore/` och de
    närmast föregående `MigrationXYTest` i `app/src/androidTest/.../data/room/`. Läs

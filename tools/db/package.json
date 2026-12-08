@@ -1,7 +1,7 @@
 {
   "name": "fonder-db",
   "private": true,
-  "description": "Fonders databasverktyg: kodhast-db mot den namngivna databasen fonder (db.config.json) och testerna av firestore.rules mot emulatorn. Skill db-access.",
+  "description": "Fonders databasverktyg: kodhast-db mot den namngivna databasen fonder (db.config.json) och testerna av firestore.rules mot emulatorn. Skill android:db-access.",
   "type": "module",
   "engines": {
     "node": ">=22.18"

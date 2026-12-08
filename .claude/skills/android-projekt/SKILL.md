@@ -200,6 +200,27 @@ Firestore, och utloggad visas inloggningen före flikarna.
 - **Nuvarande läge, avviker från pluginen:** `currentUser` heter inte `authState`, `signOut()` returnerar `Unit`, och
   utloggningen går direkt från avatarmenyn utan `ConfirmDialog` (datan ligger kvar i kontot).
 
+## Databasen (android:firestore-data-layer, android:db-access)
+
+Pluginens skills är det generella (Kodhast/db, `kodhast-db`); här står bara Fonders delar.
+
+- **Databasen** `fonder` (`europe-west1`) i det delade projektet `dagboken-711d2`, rot `users/{uid}`, `schemaVersion` 1
+  (`FonderDb` i `:core`). Samlingarna `funds`, `transactions`, `switchWatches`, `suggestionRecords`,
+  `suggestionDismissals` och dokumentet `settings/app`; listan står i `FonderDb.COLLECTIONS` och `tools/db/db.config.json`
+  (`FonderRulesTest` håller dem lika, `config.test.mjs` dessutom med rules). Cachen (kurser, valuta, metadata, exponeringar) ligger kvar i
+  Room och är aldrig Firestore-data.
+- **Id:n:** `transactions`, `switchWatches` och `suggestionRecords` har numeriska id:n som text
+  (`FonderDb.LONG_ID_COLLECTIONS`, `SafeIds.newLongId`), eftersom de pekar på varandra och på målportföljen.
+- **`FonderStore`** (`data/firestore`) håller en delad lyssnare per samling (`SharedCollection`) och ett `Mutex` runt
+  läs–ändra–skriv; `RecordTransaction` är enda skrivvägen för transaktioner och byten. Spärren har högre gränser än
+  bibliotekets förval (10 000/min, 100 000/dygn, motiveringen i `di/FirestoreModule`).
+- **Verktygen** i `tools/db` (`fonder-db`, `@kodhast/db` från taggen i `package.json`). Kör i katalogen:
+  `npm run db -- stats` (eller `npx kodhast-db stats`). Låsfilen hämtar Kodhast/db via ssh, så installera med
+  `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=ssh://git@github.com/ npm ci`.
+  Nycklarna och återläsningen av veckobackupen: [docs/FIRESTORE-SETUP.md](../../../docs/FIRESTORE-SETUP.md).
+- **Känsligt:** allt i databasen är ekonomisk persondata (skill `data-privacy-security`). Belopp, andelar, kurser vid köp
+  och innehavens namn visas bara när frågan gäller dem; svara hellre med antal per samling.
+
 ## Intent-säkerhet (android:android-intent-security)
 
 Bara `MainActivity` (launcher) är exporterad; `InitializationProvider` är `exported="false"`.
@@ -253,8 +274,8 @@ Stegen står i pluginen; det här är Fonders delar.
   `XContent` (avsnittet Compose ovan).
 - **Kända dubbletter** (skill `shared-ui-components`): rör du `TotalCard`,
   importens laddningsdialoger eller en egen listrad – slå ihop den först, som egen commit.
-- **Domänskills:** data → skills `data-safety-backup`, `room-migrations` och
-  `android-data-layer`; diagram → skill `diagram`; loggning, nätverk och Firestore → skill
+- **Domänskills:** data → skills `data-safety-backup`, `android:firestore-data-layer` (användardatan),
+  `room-migrations` och `android-data-layer` (cachen i Room); frågor om faktisk data → agenten `android:db-inspektor`; diagram → skill `diagram`; loggning, nätverk och Firestore → skill
   `data-privacy-security`.
 - **Nätverkskällor:** `data/network/` (Avanza, Handelsbankens fondlista, Riksbanken) är
   odokumenterade källor (TP-10, TP-14); håll parsningen isolerad där och läck den inte in i
