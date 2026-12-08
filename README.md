@@ -3,7 +3,7 @@
 App för att hålla koll på fonder: ladda kurser, registrera transaktioner, räkna ut värde
 och visa utveckling i diagram — med datan sparad i ditt Google-konto (Firestore, #341).
 
-> Version: 2.0.0 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
+> Version: 2.1.0 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
 
 **Kravspecifikation:** [KRAVLISTA.md](KRAVLISTA.md) · **Utvecklingsregler:** [CLAUDE.md](CLAUDE.md)
 
@@ -148,6 +148,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
+| 2.1.0 | **Avanzas avräkningsnota** (#350): Importera transaktioner tar också PDF:en Avanza skickar efter ett köp – datum, antal, kurs och courtage som avgift, fondmatchning och dubblettkontroll som för övriga filer (IMP-12, IMP-6, IMP-7). Säljnotan är inte verifierad mot en riktig fil. |
 | 2.0.0 | **Fonderna sparas i ditt Google-konto** (#341): inloggning krävs innan flikarna visas, och första starten flyttar telefonens data till kontot (Firestore) efter en sparad kopia, kontrollerad post för post (TP-6, NFR-9, TP-4, NFR-8). **Drive-backupen är borta** – kopian till fil finns kvar, och kontots data säkerhetskopieras krypterat varje vecka (SET-7 struken, TP-7, SET-6). Påminnelsen om säkerhetskopia på Översikt är borta (HEM-12 struken, #348). Har du bara en Drive-kopia och ingen data på telefonen: återställ den med 1.15.1 innan du uppdaterar. |
 | 1.15.1 | **Sälj ur importen på rätt fond** (#339): en fond tillagd via Fondsök utan ISIN fick inte importens sälj när katalogen inte svarade – säljet hamnade på en ny dubblett och innehavet låg kvar. Bevakade fonder utan ISIN prövas nu först (TP-13). |
 | 1.15.0 | **Importera transaktioner från Avanza** (#305): plusmenyns och Inställningars import heter nu Importera transaktioner och tar Avanzas transaktionsexport (Excel eller CSV) bredvid Handelsbankens avräkningsnotor – köp och sälj med courtage, övriga rader redovisade per typ (IMP-6, IMP-7, IMP-10). En rad som redan finns bland transaktionerna är förvald som bortvald och märkt (IMP-11). |
