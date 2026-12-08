@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.common.suspendRunCatching
+import se.kodhast.fonder.data.imports.AvanzaAvrakningsnotaParser
 import se.kodhast.fonder.data.imports.AvanzaTransactionsParser
 import se.kodhast.fonder.data.imports.AvrakningsnotaPdfParser
 import se.kodhast.fonder.data.imports.ImportFileReader
@@ -159,8 +160,8 @@ sealed interface ImportOrdersEvent {
 private val PDF_MAGIC = "%PDF".toByteArray(Charsets.US_ASCII)
 
 /**
- * Importerar exakta fondtransaktioner från Handelsbankens PDF-avräkningsnotor (order-
- * bekräftelser) och Avanzas transaktionsexport (IMP-10), en eller flera filer samtidigt (issue
+ * Importerar exakta fondtransaktioner från Handelsbankens och Avanzas PDF-avräkningsnotor (order-
+ * bekräftelser, IMP-12) och Avanzas transaktionsexport (IMP-10), en eller flera filer samtidigt (issue
  * #8-uppföljning). Filtypen avgörs av innehållet, se [parseFile]. Till skillnad från
  * [ImportHoldingsViewModel] (en aggregerad innehavssnapshot med uppskattat inköpsdatum) är
  * datum/kurs/antal här redan exakta — bara fondmatchningen kan behöva bekräftas/rättas.
@@ -300,7 +301,12 @@ class ImportOrdersViewModel @Inject constructor(
 
     private fun avanza(name: String, bytes: ByteArray): ParsedFile? = AvanzaTransactionsParser.parse(bytes, name)?.let { ParsedFile(it.transactions, it.skipped) }
 
-    private suspend fun pdf(name: String, bytes: ByteArray) = ParsedFile(AvrakningsnotaPdfParser.parse(pdfTextExtractor.extractText(bytes), name), skipped = null)
+    /** Handelsbankens nota har värdena i sidtexten, Avanzas i formulärfält (IMP-12). */
+    private suspend fun pdf(name: String, bytes: ByteArray): ParsedFile {
+        val content = pdfTextExtractor.extract(bytes)
+        AvanzaAvrakningsnotaParser.parse(content.formFields, name)?.let { return ParsedFile(it.transactions, it.skipped) }
+        return ParsedFile(AvrakningsnotaPdfParser.parse(content.text, name), skipped = null)
+    }
 
     private fun isPdf(bytes: ByteArray): Boolean = bytes.size >= PDF_MAGIC.size && bytes.copyOfRange(0, PDF_MAGIC.size).contentEquals(PDF_MAGIC)
 

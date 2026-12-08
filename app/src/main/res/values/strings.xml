@@ -615,7 +615,7 @@
 
     <!-- Importera transaktioner: avräkningsnotor (issue #8-uppföljning) och Avanzas export (#305) -->
     <string name="settings_import_orders_section">Importera transaktioner</string>
-    <string name="settings_import_orders_body">Importera exakta köp och sälj från Handelsbankens avräkningsnotor (PDF) eller Avanzas transaktionsexport (Excel), en eller flera filer samtidigt.</string>
+    <string name="settings_import_orders_body">Importera exakta köp och sälj från avräkningsnotor (PDF) från Handelsbanken eller Avanza, eller Avanzas transaktionsexport (Excel), en eller flera filer samtidigt.</string>
 
     <!-- Riskprofil (SET-3, issue #68, målfördelning i issue #71) -->
     <string name="riskprofile_intro">Tre frågor föreslår en målfördelning över risknivåer för portföljen. Förslaget är bara ett förslag — du justerar och sparar din egen fördelning.</string>
@@ -665,11 +665,11 @@
     <string name="import_orders_title">Importera transaktioner</string>
     <string name="import_orders_pick_files_title">Välj filerna</string>
     <string name="import_orders_rows_group">Transaktioner i filerna</string>
-    <string name="import_orders_pick_files_body">Välj avräkningsnotor (PDF) från Handelsbanken eller transaktionsexporten (Excel) från Avanza – en eller flera filer.</string>
+    <string name="import_orders_pick_files_body">Välj avräkningsnotor (PDF) från Handelsbanken eller Avanza, eller transaktionsexporten (Excel) från Avanza – en eller flera filer.</string>
     <string name="import_orders_pick_files_button">Välj filer</string>
     <string name="import_orders_loading_title">Läser filerna…</string>
     <string name="import_orders_loading_body">Tolkar transaktionerna och matchar fonder. Det kan ta en liten stund.</string>
-    <string name="import_orders_error_none_parsed">Kunde inte läsa någon transaktion ur de valda filerna. Kontrollera att det är Handelsbankens avräkningsnotor (PDF) eller Avanzas transaktionsexport (Excel).</string>
+    <string name="import_orders_error_none_parsed">Kunde inte läsa någon transaktion ur de valda filerna. Kontrollera att det är avräkningsnotor (PDF) från Handelsbanken eller Avanza, eller Avanzas transaktionsexport (Excel).</string>
     <string name="format_import_orders_unparsed">%1$d fil(er) kunde inte tolkas: %2$s</string>
     <string name="format_import_orders_skipped">Hoppades över i %1$s: %2$s</string>
     <string name="format_import_orders_skipped_type">%1$s (%2$d)</string>

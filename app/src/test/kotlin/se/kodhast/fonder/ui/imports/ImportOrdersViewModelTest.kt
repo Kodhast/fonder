@@ -27,6 +27,7 @@ import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.imports.FakeImportFileReader
 import se.kodhast.fonder.data.imports.ImportFileReader
+import se.kodhast.fonder.data.imports.PdfContent
 import se.kodhast.fonder.data.imports.PdfTextExtractor
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
@@ -771,6 +772,53 @@ class ImportOrdersViewModelTest {
             assertEquals(1.5, avanzaBuy.fee, 1e-9)
             assertEquals(10.0, avanzaBuy.shares, 1e-9)
             assertEquals(0.0, addedTransactions.single { it.fundId == "SE0003653302" }.fee, 1e-9)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    /** Avanzas avräkningsnota: sidtexten har bara rubrikerna, värdena står i formulärfälten (IMP-12). Påhittade värden. */
+    private val avanzaNota = object : PdfTextExtractor {
+        override suspend fun extractText(bytes: ByteArray): String = "Avanza Bank AB\nAvräkningsnota\nVärdepapper ISIN"
+        override suspend fun extract(bytes: ByteArray) = PdfContent(
+            extractText(bytes),
+            mapOf(
+                "instrument_headline" to "Enligt uppdrag har vi för Er räkning köpt följande värdepapper:",
+                "instrument_name" to "Exempelbolaget B",
+                "isin_number" to "SE0000000302",
+                "business_date" to "2026-11-05",
+                "sum_2_label" to "Courtage (SEK)",
+                "sum_2_value" to "1,50",
+                "instrument_1_label" to "Antal",
+                "instrument_3_label" to "Kurs",
+                "instrument_4_label" to "Valuta",
+                "instrument_1_1_value" to "10",
+                "instrument_3_1_value" to "250,50",
+                "instrument_4_1_value" to "SEK"
+            )
+        )
+    }
+
+    @Test
+    fun `avanzas avrakningsnota ger kopet med courtaget som avgift`() = runTest(dispatcher) {
+        fundsByIsin += exempelbolaget.isin!! to exempelbolaget
+        val vm = viewModel(avanzaNota)
+
+        vm.uiState.test {
+            awaitItem()
+            vm.onFilesRead(listOf("nota.pdf" to "%PDF-1.7".toByteArray()))
+            var state = awaitItemSkipping { it.loading || !it.switchReady }
+            val row = state.rows.single()
+            assertEquals(exempelbolaget, row.matchedFund)
+            assertEquals(LocalDate.of(2026, 11, 5), row.date)
+            assertEquals("10", row.sharesText)
+            assertEquals("250,50", row.priceText)
+            assertTrue(state.unparsedFileNames.isEmpty())
+
+            vm.onEvent(ImportOrdersEvent.Import)
+            state = awaitItem()
+            while (!state.imported) state = awaitItem()
+
+            assertEquals(1.5, addedTransactions.single { it.fundId == "SE0000000302" }.fee, 1e-9)
             cancelAndIgnoreRemainingEvents()
         }
     }

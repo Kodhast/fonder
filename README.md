@@ -27,6 +27,7 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] Import av exakta transaktioner från PDF-avräkningsnotor, flera samtidigt (#8-uppföljning)
 - [x] Import av köp och sälj från Avanzas transaktionsexport (Excel eller CSV), rader som redan
       finns förvalda som bortvalda (IMP-10, IMP-11, #305, 1.15.0)
+- [x] Import av Avanzas avräkningsnotor (PDF) med courtage (IMP-12)
 - [x] Töm databasen från Inställningar, med bekräftelse (SET-1)
 - [x] Realiserat resultat (genomsnittsmetoden, som K4) och avgifter vid försäljning, på säljraderna i Händelser (#10, sedan 0.62.0 ingen egen vy)
 - [x] Hem — startskärm med portföljens dag/vecka/månadsresultat (#14)
