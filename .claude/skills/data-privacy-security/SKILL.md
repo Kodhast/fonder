@@ -80,7 +80,7 @@ ett nytt sådant beroende får sina regler i samma PR. R8 verifieras veckovis oc
 - Tjänstekontonas nycklar ([docs/FIRESTORE-SETUP.md](../../../docs/FIRESTORE-SETUP.md)): läsnyckeln
   `FIREBASE_SERVICE_ACCOUNT` (repohemlighet och Claude-miljön), skrivnyckeln `FIREBASE_SERVICE_ACCOUNT_RW` bara i
   Claude-miljön, deploynyckeln `FIREBASE_RULES_SERVICE_ACCOUNT` bara som repohemlighet. Aldrig i chatten eller repot.
-- `tools/db` skriver aldrig ut nycklar; en export är persondata – git-ignorerad (`tools/db/*.json`), raderad efteråt.
+- `tools/db` (skill `android:db-access`, frågor om data via agenten `android:db-inspektor`) skriver aldrig ut nycklar; en export är persondata – git-ignorerad (`tools/db/*.json`), raderad efteråt.
   Veckobackupen krypteras med `BACKUP_PASSPHRASE` innan den lämnar runnern.
 - Testerna kör bara mot emulatorn med projektet `demo-fonder` och påhittad data.
 

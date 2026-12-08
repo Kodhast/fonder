@@ -18,6 +18,7 @@ Från pluginen (generella, läser Fonders delar ur repot):
 | `android:granskare` | Före varje PR: granskar diffen mot de fem reglerna och mockup-regeln, rapporterar i en tabell (sessionens modell · medium). Fonders kontrollpunkter: `android-projekt` → Granskning. |
 | `android:ci-doktor` | Vid rött CI: läser loggar och testrapporter, föreslår fix (Sonnet · medium). Fonders felklasser: `ci-budget` → Felklasser. |
 | `android:testskrivare` | Skriver/utökar tester och fixturer – när tre eller fler testnivåer berörs (Sonnet · medium). Fonders regler: `testing-strategy` → För testskrivaren. |
+| `android:db-inspektor` | Frågor om faktisk data i Firestore-databasen `fonder` via `tools/db`, bara läsning – innehållet stannar i agenten (Haiku · low). Fonders delar: `android-projekt` → Databasen. |
 
 Modell och effort står i varje agents frontmatter (`model`, `effort`) och gäller när
 agenten startas utan annat besked.
@@ -48,7 +49,7 @@ De generella Android/Kotlin-skillsen kommer från pluginen (se nedan). De projek
 | Skill | När |
 |---|---|
 | `android-projekt` | Fonders delar av pluginens `android:`-skills (se nedan) – ladda alltid tillsammans med dem; mockupens data, länk och skärmdumpar; avsnitten Arbetsflöde, Issues och Release till `android:implement-issue`, `android:refine-issue` och `android:release`. |
-| `android-data-layer` | Repository/Room/DAO/offline-först. |
+| `android-data-layer` | Repository/Room/DAO – cachen i Room och de gamla användartabellerna som flytten läser (till steg F). Användardatan i Firestore: `android:firestore-data-layer`. |
 | `data-safety-backup` | Regel 1 — persisterad data, backup-kontraktet, rundturen. |
 | `testing-strategy` | Regel 2 i Fonder — nivåer, fakes, kommandon och den flakiness som redan bitit. Det generella: `android:testing-strategy`. |
 | `requirements-kravlista` | Regel 3 — ID-serier, hur en kravrad skrivs här, historiken. |
@@ -60,13 +61,14 @@ De generella Android/Kotlin-skillsen kommer från pluginen (se nedan). De projek
 | `data-privacy-security` | Ekonomisk persondata, loggning, nätverkskällor, Firestore, hemligheter, minify. |
 | `fondmatematik` | Definitionerna bakom varje siffra (TWR, XIRR, årstakt, risk, genomsnittsmetoden, ISK/depå, SRI, avgifter, facit) och golden-värden ur `tools/fondmatte`. |
 
-Femton generella skills och tre agenter kommer från pluginen `android@claude-android` och heter `android:<namn>`
+De generella skillsen och agenterna kommer från pluginen `android@claude-android` och heter `android:<namn>`
 i sessionen: `android-dev` (baslinje, ladda alltid), `compose-expert`, `kotlin-coroutines`,
 `kotlin-flows`, `navigation-3`, `accessibility-compose`, `android-gradle-logic`, `firebase-auth`,
 `mockup` (mockup före ny GUI), `refine-issue` (förfina en idé eller bugg till ett planerat
 issue), `implement-issue` (genomföra ett issue hela vägen till PR, med merge-kontroll först),
 `release` (endast vid uttrycklig release; versionshöjningen i funktions-PR:en), `testing-strategy` och
-`ci-budget` (det generella i regel 2 och 5) samt Googles `android-intent-security` (manifest, `PendingIntent`,
+`ci-budget` (det generella i regel 2 och 5), `firestore-data-layer` (datalagret på Kodhast/db) och `db-access`
+(`tools/db` från sessionen) samt Googles `android-intent-security` (manifest, `PendingIntent`,
 Intents) och `firebase-security-rules-auditor` (`firestore.rules`, ADR-002).
 Pluginen är generell; Fonders delar och nuvarande avvikelser står i `android-projekt`, och där
 de krockar gäller projektets regler.
