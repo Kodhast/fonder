@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -358,10 +357,14 @@ class SettingsViewModel @Inject constructor(
      */
     private fun setAccountType(type: AccountType) {
         viewModelScope.launch {
-            val previous = preferences.accountType.first()
-            preferences.setAccountType(type)
-            if (type == AccountType.ISK_KF && previous != AccountType.ISK_KF) {
-                fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            // En läsning som kastar i stället för att vänta för evigt; går valen inte att läsa eller spara (spärren,
+            // rules) sparas inget, och orsaken visas på ett ställe (spärrens banderoll).
+            suspendRunCatching {
+                val previous = preferences.currentAccountType()
+                preferences.setAccountType(type)
+                if (type == AccountType.ISK_KF && previous != AccountType.ISK_KF) {
+                    fundPriceRefreshScheduler.triggerSwitchPlanScan()
+                }
             }
         }
     }
@@ -374,10 +377,12 @@ class SettingsViewModel @Inject constructor(
     private fun setSwitchWatchTtl(days: Long) {
         if (days !in SwitchWatchCalc.ALLOWED_WATCH_TTL_DAYS) return
         viewModelScope.launch {
-            val previous = preferences.switchWatchTtlDays.first()
-            if (previous == days) return@launch
-            preferences.setSwitchWatchTtlDays(days)
-            fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            // Som setAccountType: en läsning som kastar, och inget sparat om valen inte går att läsa eller skriva.
+            suspendRunCatching {
+                if (preferences.currentSwitchWatchTtlDays() == days) return@suspendRunCatching
+                preferences.setSwitchWatchTtlDays(days)
+                fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            }
         }
     }
 

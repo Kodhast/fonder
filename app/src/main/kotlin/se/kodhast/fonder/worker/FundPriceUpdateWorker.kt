@@ -10,7 +10,6 @@ import dagger.assisted.AssistedInject
 import java.time.LocalDate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -93,7 +92,7 @@ class FundPriceUpdateWorker @AssistedInject constructor(
     private val roomMigration: RoomMigration
 ) : CoroutineWorker(appContext, workerParams) {
 
-    override suspend fun doWork(): Result = when (userDataGate(userScope, roomMigration.state, store)) {
+    override suspend fun doWork(): Result = when (userDataGate(userScope, roomMigration, store)) {
         UserDataGate.SKIP -> Result.success()
 
         UserDataGate.RETRY -> Result.retry()
@@ -152,10 +151,10 @@ class FundPriceUpdateWorker @AssistedInject constructor(
         /** Inloggad, flytten klar eller onödig, och varje samling har visat sin lista. */
         RUN,
 
-        /** Inget att göra nu (utloggad, eller flytten från Room är inte gjord): `Result.success()`, nästa körning tar det. */
+        /** Inget att göra nu (utloggad, eller flytten från Room väntar på användaren): `Result.success()`, nästa körning tar det. */
         SKIP,
 
-        /** Datan gick inte att läsa i tid (offline utan cache, spärren, rules): `Result.retry()` med backoff. */
+        /** Datan gick inte att läsa i tid (offline utan cache, spärren, rules) eller flyttens kontroll stannade: `Result.retry()` med backoff. */
         RETRY
     }
 
@@ -170,19 +169,31 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          * - **Flytten från Room** måste vara klar eller onödig ([MigrationState.NotNeeded]). Före flytten är Firestore tomt
          *   eller halvskrivet, och en plan räknad på det hade spelat in förslag och notiser för en portfölj som inte finns.
          *   Kontrollen ([MigrationState.Checking]) väntas in i högst [wait] – den är lokal när flytten redan gjorts.
+         *   Stannade kontrollen (t.ex. offline en natt) görs den om här ([RoomMigration.recheck]), så att kursuppdateringen
+         *   inte står still tills någon trycker "Försök igen"; ett fel ger [UserDataGate.RETRY]. Väntar flytten på
+         *   användaren (behövs, pågår, klar men inte öppnad) – [UserDataGate.SKIP].
          * - **Varje samling** ska ha visat sin lista ([FonderStore.awaitLoaded]) inom [wait]; annars [UserDataGate.RETRY]. Så
          *   hänger aldrig workerns `first()` på en lyssnare som stängts innan den visat något.
          */
         internal suspend fun userDataGate(
             userScope: UserScope,
-            migration: StateFlow<MigrationState>,
+            migration: RoomMigration,
             store: FonderStore,
             wait: Duration = USER_DATA_WAIT
         ): UserDataGate {
             if (userScope.uid.value == null) return UserDataGate.SKIP
-            val settled = withTimeoutOrNull(wait) { migration.first { it != MigrationState.Checking } } ?: return UserDataGate.RETRY
-            if (settled != MigrationState.NotNeeded) return UserDataGate.SKIP
-            return if (store.awaitLoaded(wait)) UserDataGate.RUN else UserDataGate.RETRY
+            suspend fun settled() = withTimeoutOrNull(wait) { migration.state.first { it != MigrationState.Checking } }
+            var state = settled() ?: return UserDataGate.RETRY
+            if (state is MigrationState.Failed) {
+                migration.recheck()
+                state = settled() ?: return UserDataGate.RETRY
+            }
+            return when {
+                state is MigrationState.Failed -> UserDataGate.RETRY
+                state != MigrationState.NotNeeded -> UserDataGate.SKIP
+                store.awaitLoaded(wait) -> UserDataGate.RUN
+                else -> UserDataGate.RETRY
+            }
         }
 
         /** Input-data-nyckel för att forcera en uppdatering, bypassar staleness-gaten (manuell knapp, SET-2). */

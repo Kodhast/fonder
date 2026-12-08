@@ -15,13 +15,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.imports.AvanzaTransactionsParser
 import se.kodhast.fonder.data.imports.AvrakningsnotaPdfParser
 import se.kodhast.fonder.data.imports.ImportFileReader
@@ -263,8 +263,13 @@ class ImportOrdersViewModel @Inject constructor(
 
             // Tom katalog vid hämtningsfel — se motsvarande kommentar i ImportHoldingsViewModel.
             val catalog = fundPriceRepository.fetchFundCatalog() ?: FundCatalog(companies = emptyList(), funds = emptyList())
-            val trackedFunds = transactionRepository.observeFunds().first()
-            existingTransactions = transactionRepository.observeTransactions().first()
+            // Läsningar som kastar (spärren, utloggad) i stället för att vänta för evigt: felet visas som ett läsfel (NFR-6).
+            val (trackedFunds, existing) = suspendRunCatching { transactionRepository.funds() to transactionRepository.transactions() }
+                .getOrElse { error ->
+                    _uiState.update { it.copy(loading = false, error = AppErrors.map(error)) }
+                    return@launch
+                }
+            existingTransactions = existing
             // Sälj före köp (IMP-6): ett köp kan bara avsluta en bevakning som en säljrad före den startar.
             val rows = transactions
                 .sortedWith(compareBy({ it.type != TransactionType.SALJ }, { it.epochDay }))

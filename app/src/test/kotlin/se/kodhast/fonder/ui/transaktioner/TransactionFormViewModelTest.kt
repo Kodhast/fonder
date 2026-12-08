@@ -104,6 +104,7 @@ class TransactionFormViewModelTest {
         override fun observeFunds(): Flow<List<Fund>> = fundsFailure?.let { failure -> flow { throw failure } } ?: funds
         override suspend fun funds(): List<Fund> = fundsFailure?.let { throw it } ?: funds.value
         override fun observeTransactions(): Flow<List<Transaction>> = transactions
+        override suspend fun transactions(): List<Transaction> = transactions.value
 
         // Historiken RecordTransaction.update prövar en ändring mot (TRX-10) — [updateHistory] spelar en
         // historik som ändrats efter att formuläret prövade den.

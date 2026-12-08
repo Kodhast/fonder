@@ -115,6 +115,7 @@ class FondDetaljViewModelTest {
         override fun observeFunds(): Flow<List<Fund>> = funds
         override suspend fun funds(): List<Fund> = funds.value
         override fun observeTransactions(): Flow<List<Transaction>> = allTransactions
+        override suspend fun transactions(): List<Transaction> = allTransactions.value
         override fun observeTransactionsForFund(fundId: String): Flow<List<Transaction>> = transactionsForFund
         override suspend fun upsertFund(fund: Fund) {
             upsertedFund = fund

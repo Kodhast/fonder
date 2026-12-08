@@ -1,8 +1,13 @@
 package se.kodhast.fonder.data.migration
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
 import java.time.ZoneId
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -24,6 +29,7 @@ import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.firestore.AppSettings
 import se.kodhast.fonder.data.firestore.FonderDb
 import se.kodhast.fonder.data.firestore.FonderRules
+import se.kodhast.fonder.data.firestore.TransactionCodec
 import se.kodhast.fonder.data.firestore.UserCollections
 import se.kodhast.fonder.data.firestore.UserData
 import se.kodhast.fonder.data.migration.MigrationState.Reason
@@ -36,6 +42,7 @@ import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.testing.SilentAndroidLog
 import se.kodhast.fonder.testing.TestFonderData
+import se.kodhast.fonder.testing.testPreferences
 import se.kodhast.fonder.testing.testPreferencesRepository
 
 /**
@@ -72,10 +79,10 @@ class DefaultRoomMigrationTest {
         themeMode = if (chosenTheme) ThemeMode.DARK else ThemeMode.AUTO
     )
 
-    private fun TestScope.migration() = DefaultRoomMigration(
+    private fun TestScope.migration(prefs: PreferencesRepository = preferences) = DefaultRoomMigration(
         userScope = data.userScope,
         local = legacy,
-        preferences = preferences,
+        preferences = prefs,
         server = MigrationServer(server, server, server),
         copies = copies,
         scope = backgroundScope,
@@ -93,13 +100,45 @@ class DefaultRoomMigrationTest {
     // --- Kontrollen ---
 
     @Test
-    fun `ny installation - inget att flytta, ingen serverlasning, markoren satt`() = runTest(dispatcher) {
+    fun `ny installation - inget att flytta, kontot far markoren med antalen 0 och telefonen den lokala`() = runTest(dispatcher) {
         val migration = migration()
 
         assertEquals(MigrationState.NotNeeded, migration.settled())
-        assertEquals(0, server.documentReads)
+        runCurrent()
+        val written = marker() as Map<*, *>
+        assertEquals(roomMigrationMarker(MigrationCounts(), clock.now(), "9.9.9").getValue(DefaultRoomMigration.ROOM_MIGRATION_FIELD), written)
         assertEquals(uid, preferences.roomMigrationUid())
         assertTrue(copies.files.isEmpty())
+    }
+
+    @Test
+    fun `ny installation - en befintlig markor pa servern skrivs inte over`() = runTest(dispatcher) {
+        val earlier = roomMigrationMarker(MigrationCounts(funds = 3), Instant.parse("2026-12-01T08:00:00Z"), "2.0.0")
+        server.createIfMissing(uid, mapOf(SchemaPolicy.FIELD to 1L) + earlier).getOrThrow()
+
+        assertEquals(MigrationState.NotNeeded, migration().settled())
+        runCurrent()
+        assertTrue(server.batches.isEmpty())
+        assertEquals(earlier.getValue(DefaultRoomMigration.ROOM_MIGRATION_FIELD), marker())
+        assertEquals(uid, preferences.roomMigrationUid())
+    }
+
+    @Test
+    fun `ny installation offline - appen oppnas, ingen lokal markor, och nasta kontroll skriver markoren`() = runTest(dispatcher) {
+        server.online = false
+        val migration = migration()
+
+        assertEquals(MigrationState.NotNeeded, migration.settled())
+        runCurrent()
+        assertNull(marker())
+        assertNull(preferences.roomMigrationUid())
+
+        server.online = true
+        val next = migration()
+        assertEquals(MigrationState.NotNeeded, next.settled())
+        runCurrent()
+        assertTrue(marker() != null)
+        assertEquals(uid, preferences.roomMigrationUid())
     }
 
     @Test
@@ -107,7 +146,9 @@ class DefaultRoomMigrationTest {
         legacy.payload = BackupPayload(exportedAtEpochMillis = 5, themeMode = ThemeMode.AUTO)
 
         assertEquals(MigrationState.NotNeeded, migration().settled())
-        assertEquals(0, server.documentReads)
+        runCurrent()
+        assertTrue(server.batches.size == 1)
+        assertTrue(transactionsOnServer().isEmpty())
     }
 
     @Test
@@ -166,20 +207,39 @@ class DefaultRoomMigrationTest {
     }
 
     @Test
-    fun `settings app som redan finns i kontot ersatts i sin helhet, sa att lasningen tillbaka stammer`() = runTest(dispatcher) {
+    fun `flyttad fran en annan telefon men kopian gar inte att spara - COPY_FAILED utan lokal markor, och kontrollen kan goras om`() = runTest(dispatcher) {
         legacy.payload = roomData()
-        val settingsPath = FonderDb.PATHS.document(uid, FonderDb.SETTINGS.name, AppSettings.ID)
-        // Från en annan telefon utan markör: en nästlad map som merge annars hade slagit ihop på djupet.
-        server.writeBatch(listOf(RawDocument(settingsPath, mapOf("themeMode" to "LIGHT", "fromOtherPhone" to mapOf("7" to 1.0))))).getOrThrow()
+        server.createIfMissing(uid, mapOf(SchemaPolicy.FIELD to 1L) + roomMigrationMarker(MigrationCounts(funds = 1), clock.instant, "2.0.0")).getOrThrow()
+        copies.failSave = true
         val migration = migration()
-        assertTrue(migration.settled() is MigrationState.Needed)
 
+        assertEquals(MigrationState.Failed(Reason.COPY_FAILED, MigrationCounts(funds = 1, transactions = 2, settings = 1), 0, copySaved = false), migration.settled())
+        assertNull(preferences.roomMigrationUid())
+
+        copies.failSave = false
+        migration.recheck()
+
+        assertEquals(MigrationState.NotNeeded, migration.settled())
+        assertEquals(1, copies.files.size)
+        assertEquals(uid, preferences.roomMigrationUid())
+        assertTrue(server.batches.isEmpty())
+    }
+
+    @Test
+    fun `recheck gor bara om en kontroll som stannat, aldrig en flytt`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        copies.failSave = true
+        val migration = migration()
+        migration.settled()
         migration.start()
+        assertEquals(Reason.COPY_FAILED, (migration.settled() as MigrationState.Failed).reason)
 
-        assertTrue(migration.settled() is MigrationState.Done)
-        val stored = checkNotNull(server.read(settingsPath))
-        assertNull(stored["fromOtherPhone"])
-        assertEquals("DARK", stored["themeMode"])
+        copies.failSave = false
+        migration.recheck()
+        runCurrent()
+
+        assertEquals(Reason.COPY_FAILED, (migration.state.value as MigrationState.Failed).reason)
+        assertTrue(copies.files.isEmpty())
     }
 
     @Test
@@ -356,6 +416,114 @@ class DefaultRoomMigrationTest {
     }
 
     @Test
+    fun `en annan telefon flyttar medan flytten vantar - inget skrivs och telefonen lamnas`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        val migration = migration()
+        assertTrue(migration.settled() is MigrationState.Needed)
+        // Markören kommer efter kontrollen men före "Spara kopia och flytta".
+        server.createIfMissing(uid, mapOf(SchemaPolicy.FIELD to 1L) + roomMigrationMarker(MigrationCounts(funds = 3), clock.instant, "2.0.0")).getOrThrow()
+
+        migration.start()
+
+        assertEquals(MigrationState.NotNeeded, migration.settled())
+        assertTrue(server.batches.isEmpty())
+        assertTrue(transactionsOnServer().isEmpty())
+        assertEquals(1, copies.files.size)
+        assertEquals(uid, preferences.roomMigrationUid())
+    }
+
+    @Test
+    fun `kontot har annan data pa samma sokvag - ingenting skrivs, ACCOUNT_HAS_DATA, och Oppna Fonder lamnar telefonen`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        // En ny installation som använts (eller en annan telefon utan flytt): samma fond-id med ett annat namn.
+        val fundPath = FonderDb.PATHS.document(uid, FonderDb.FUNDS.name, fund.fundId)
+        server.writeBatch(listOf(RawDocument(fundPath, mapOf("name" to "Fond A (annan telefon)")))).getOrThrow()
+        val writesBefore = server.batches.size
+        val migration = migration()
+        migration.settled()
+
+        migration.start()
+
+        assertEquals(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, MigrationCounts(funds = 1, transactions = 2, settings = 1), 0, copySaved = true), migration.settled())
+        assertEquals(writesBefore, server.batches.size)
+        assertEquals("Fond A (annan telefon)", server.read(fundPath)?.get("name"))
+        assertTrue(transactionsOnServer().isEmpty())
+        assertNull(marker())
+        assertEquals(1, copies.files.size)
+
+        migration.finish()
+        runCurrent()
+
+        assertEquals(MigrationState.NotNeeded, migration.state.value)
+        assertEquals(uid, preferences.roomMigrationUid())
+        assertEquals(writesBefore, server.batches.size)
+    }
+
+    @Test
+    fun `ett dokument i kontot som inte gar att avkoda raknas som annan data`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        val txPath = FonderDb.PATHS.document(uid, FonderDb.TRANSACTIONS.name, "1")
+        server.writeBatch(listOf(RawDocument(txPath, mapOf("fundId" to 7L, "type" to listOf("KOP"), "shares" to "många")))).getOrThrow()
+        val migration = migration()
+        migration.settled()
+
+        migration.start()
+
+        assertEquals(Reason.ACCOUNT_HAS_DATA, (migration.settled() as MigrationState.Failed).reason)
+        assertNull(marker())
+    }
+
+    @Test
+    fun `samma dokument i kontot (en tidigare avbruten korning) hindrar inte flytten`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        val stored = Transaction(id = 1, fundId = fund.fundId, type = TransactionType.KOP, epochDay = 20_001, shares = 1.5, pricePerShare = 100.25)
+        val path = FonderDb.PATHS.document(uid, FonderDb.TRANSACTIONS.name, "1")
+        // Med ett fält som appen inte känner (en nyare app) och heltal som Long: jämförelsen gäller modellen, inte formatet.
+        server.writeBatch(listOf(RawDocument(path, TransactionCodec.encode(TransactionCodec.keyed(stored)) + ("fromNewerApp" to true)))).getOrThrow()
+        val migration = migration()
+        migration.settled()
+
+        migration.start()
+
+        assertTrue(migration.settled() is MigrationState.Done)
+        assertEquals(2, transactionsOnServer().size)
+    }
+
+    @Test
+    fun `ett ovantat fel efter kopian rapporterar att kopian ar sparad`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        val failingStore = FailingDataStore(PreferenceDataStoreFactory.create(produceFile = { tempFolder.newFile("failing.preferences_pb") }))
+        val migration = migration(testPreferences(failingStore, data))
+        migration.settled()
+        // Allt skrivs och markören sätts på servern, men den lokala markören går inte att spara.
+        failingStore.failEdits = true
+
+        migration.start()
+
+        assertEquals(MigrationState.Failed(Reason.FAILED, MigrationCounts(funds = 1, transactions = 2, settings = 1), 4, copySaved = true), migration.settled())
+    }
+
+    @Test
+    fun `ett ovantat fel fore kopian rapporterar att ingen kopia finns`() = runTest(dispatcher) {
+        val failingStore = FailingDataStore(PreferenceDataStoreFactory.create(produceFile = { tempFolder.newFile("failing.preferences_pb") }))
+        failingStore.failReads = true
+        val migration = migration(testPreferences(failingStore, data))
+
+        assertEquals(MigrationState.Failed(Reason.FAILED, null, 0, copySaved = false), migration.settled())
+    }
+
+    /** DataStore som kan vägra skriva eller läsa – ett fel som inget steg i flytten väntar sig. */
+    private class FailingDataStore(private val real: DataStore<Preferences>) : DataStore<Preferences> {
+        var failEdits = false
+        var failReads = false
+        override val data: Flow<Preferences> get() = if (failReads) flow { throw IllegalStateException("oläslig") } else real.data
+        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+            if (failEdits) throw IllegalStateException("skrivskyddad")
+            return real.updateData(transform)
+        }
+    }
+
+    @Test
     fun `det som lases tillbaka stammer inte - VERIFY_FAILED och ingen markor`() = runTest(dispatcher) {
         legacy.payload = roomData()
         server.tamper = { path, doc -> if (path.endsWith("/${FonderDb.TRANSACTIONS.name}/2")) doc + ("shares" to 99.0) else doc }
@@ -367,6 +535,19 @@ class DefaultRoomMigrationTest {
         assertEquals(MigrationState.Failed(Reason.VERIFY_FAILED, MigrationCounts(funds = 1, transactions = 2, settings = 1), 4, copySaved = true), migration.settled())
         assertNull(marker())
         assertNull(preferences.roomMigrationUid())
+    }
+
+    @Test
+    fun `ett dokument som inte gar att avkoda vid lasningen tillbaka - VERIFY_FAILED`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        server.tamper = { path, doc -> if (path.endsWith("/${FonderDb.TRANSACTIONS.name}/1")) doc + ("type" to listOf("KOP")) + ("shares" to "många") else doc }
+        val migration = migration()
+        migration.settled()
+
+        migration.start()
+
+        assertEquals(MigrationState.Failed(Reason.VERIFY_FAILED, MigrationCounts(funds = 1, transactions = 2, settings = 1), 4, copySaved = true), migration.settled())
+        assertNull(marker())
     }
 
     @Test
@@ -430,13 +611,15 @@ class DefaultRoomMigrationTest {
     fun `start gor inget utom fran Needed`() = runTest(dispatcher) {
         val migration = migration()
         assertEquals(MigrationState.NotNeeded, migration.settled())
+        runCurrent()
+        val markerOnly = server.batches.toList()
 
         migration.start()
         migration.retry()
         runCurrent()
 
         assertEquals(MigrationState.NotNeeded, migration.state.value)
-        assertTrue(server.batches.isEmpty())
+        assertEquals(markerOnly, server.batches)
         assertTrue(copies.files.isEmpty())
     }
 

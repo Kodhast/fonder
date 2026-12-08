@@ -601,7 +601,7 @@ class RecordTransactionTest {
     @Test
     fun `fonderna som inte gar att lasa ger ett fel i stallet for ett hang`() = runTest {
         // Som Firestore när lyssnaren stängts (spärren, rules) innan den visat fonderna: förr väntade `first()` för evigt.
-        transactions.fundsError = DataError.TooManyCalls
+        transactions.readError = DataError.TooManyCalls
 
         val failure = runCatching { useCase.recordAll(listOf(entry(sale(), SwitchDecision.Standalone)), today) }.exceptionOrNull()
         val startFailure = runCatching { useCase.startWatchForSale(sale().copy(id = 42), today) }.exceptionOrNull()

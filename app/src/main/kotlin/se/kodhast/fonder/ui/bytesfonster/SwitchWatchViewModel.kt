@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
@@ -508,7 +509,11 @@ class SwitchWatchViewModel @AssistedInject constructor(
                     return
                 }
             }
-            val owned = transactionRepository.observeFunds().first().mapNotNull { it.isin }.toSet()
+            val owned = suspendRunCatching { transactionRepository.funds() }.getOrElse {
+                // Innehaven gick inte att läsa (spärren, utloggad): inga förslag på ett tillfälligt fel, som vid uppslaget.
+                emptyReason.value = SwitchWatchEmptyReason.LOOKUP_FAILED
+                return
+            }.mapNotNull { it.isin }.toSet()
             val watched = watch.candidates.map { it.isin }
             val search = fundMetadataRepository.searchSwitchCandidates(level, owned + watch.sellIsin + watched, watch.indexOnly)
             // Banken sökningen faktiskt prövade köpbarheten mot – tomlägets "gick att köpa hos …".
@@ -683,8 +688,12 @@ class SwitchWatchViewModel @AssistedInject constructor(
     private suspend fun ensureSellSeries(watch: SwitchWatch) {
         if (sellSeriesLoaded) return
         sellSeriesLoaded = true
-        val fund = transactionRepository.observeFunds().first().firstOrNull { it.isin == watch.sellIsin }
-            ?: return
+        val funds = suspendRunCatching { transactionRepository.funds() }.getOrElse {
+            // Prövas igen vid nästa visning av bevakningen i stället för att vänta för evigt på en stängd lyssnare.
+            sellSeriesLoaded = false
+            return
+        }
+        val fund = funds.firstOrNull { it.isin == watch.sellIsin } ?: return
         val today = LocalDate.now()
         sellSeries.value = fundPriceRepository
             .priceHistory(

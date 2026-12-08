@@ -25,12 +25,12 @@ class MigrationScreenshotTest {
 
     private val counts = MigrationCounts(funds = 7, transactions = 128, switchWatches = 3, suggestionRecords = 24, suggestionDismissals = 2, settings = 1)
 
-    private fun content(state: MigrationState) = composeRule.captureLightAndDark("Migration_${state::class.simpleName}", animated = true) {
+    private fun content(state: MigrationState, name: String = state::class.simpleName.orEmpty()) = composeRule.captureLightAndDark("Migration_$name") {
         MigrationContent(state = state, email = "fondsparare@example.com", onStart = {}, onSwitchAccount = {}, onRetry = {}, onFinish = {})
     }
 
     @Test
-    fun `inloggningen`() = composeRule.captureLightAndDark("SignIn", animated = true) {
+    fun `inloggningen`() = composeRule.captureLightAndDark("SignIn") {
         SignInScreen(
             appIcon = UiR.drawable.ic_trend,
             appName = stringResource(R.string.app_name),
@@ -54,4 +54,7 @@ class MigrationScreenshotTest {
 
     @Test
     fun `ingen anslutning mitt i`() = content(MigrationState.Failed(MigrationState.Reason.OFFLINE, counts, written = 112, copySaved = true))
+
+    @Test
+    fun `kontot har redan data`() = content(MigrationState.Failed(MigrationState.Reason.ACCOUNT_HAS_DATA, counts, written = 0, copySaved = true), "AccountHasData")
 }

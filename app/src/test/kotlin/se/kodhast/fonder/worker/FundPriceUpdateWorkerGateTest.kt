@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import se.kodhast.fonder.data.migration.MigrationCounts
 import se.kodhast.fonder.data.migration.MigrationState
+import se.kodhast.fonder.data.migration.RoomMigration
 import se.kodhast.fonder.testing.SilentAndroidLog
 import se.kodhast.fonder.testing.TestFonderData
 import se.kodhast.fonder.worker.FundPriceUpdateWorker.UserDataGate
@@ -28,7 +29,22 @@ class FundPriceUpdateWorkerGateTest {
     @get:Rule
     val log = SilentAndroidLog()
 
-    private val migration = MutableStateFlow<MigrationState>(MigrationState.NotNeeded)
+    private val migrationState = MutableStateFlow<MigrationState>(MigrationState.NotNeeded)
+
+    /** Vad flytten gör när grinden ber om en ny kontroll. */
+    private var onRecheck: () -> Unit = {}
+    private var rechecks = 0
+
+    private val migration = object : RoomMigration {
+        override val state = migrationState
+        override fun start() = Unit
+        override fun retry() = Unit
+        override fun finish() = Unit
+        override fun recheck() {
+            rechecks++
+            onRecheck()
+        }
+    }
 
     private suspend fun gate(data: TestFonderData) = FundPriceUpdateWorker.userDataGate(data.userScope, migration, data.store)
 
@@ -51,28 +67,49 @@ class FundPriceUpdateWorkerGateTest {
         val notMoved = listOf(
             MigrationState.Needed(counts),
             MigrationState.Running(counts, 0),
-            MigrationState.Failed(MigrationState.Reason.OFFLINE, counts, 0, copySaved = false),
             MigrationState.Done(counts, counts, "Fonder-kopia-2026-12-07.json")
         )
         for (state in notMoved) {
-            migration.value = state
+            migrationState.value = state
             assertEquals(state.toString(), UserDataGate.SKIP, gate(TestFonderData()))
         }
     }
 
     @Test
+    fun `en kontroll som stannat gors om - gar den igenom kors arbetet`() = runTest {
+        migrationState.value = MigrationState.Failed(MigrationState.Reason.OFFLINE, MigrationCounts(funds = 1), 0, copySaved = false)
+        onRecheck = { migrationState.value = MigrationState.NotNeeded }
+
+        assertEquals(UserDataGate.RUN, gate(TestFonderData()))
+        assertEquals(1, rechecks)
+    }
+
+    @Test
+    fun `ett fel som star kvar efter den nya kontrollen - nytt forsok i stallet for success`() = runTest {
+        val failed = MigrationState.Failed(MigrationState.Reason.OFFLINE, MigrationCounts(funds = 1), 0, copySaved = false)
+        migrationState.value = failed
+        onRecheck = {
+            migrationState.value = MigrationState.Checking
+            migrationState.value = failed
+        }
+
+        assertEquals(UserDataGate.RETRY, gate(TestFonderData()))
+        assertEquals(1, rechecks)
+    }
+
+    @Test
     fun `kontrollen vantas in - blir den klar kors arbetet`() = runTest {
-        migration.value = MigrationState.Checking
+        migrationState.value = MigrationState.Checking
         val result = async { gate(TestFonderData()) }
         advanceTimeBy(5_000)
-        migration.value = MigrationState.NotNeeded
+        migrationState.value = MigrationState.NotNeeded
 
         assertEquals(UserDataGate.RUN, result.await())
     }
 
     @Test
     fun `kontrollen blir aldrig klar - nytt forsok efter tidsgransen`() = runTest {
-        migration.value = MigrationState.Checking
+        migrationState.value = MigrationState.Checking
         val result = async { gate(TestFonderData()) }
         runCurrent()
 

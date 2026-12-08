@@ -77,7 +77,7 @@ fun MigrationContent(
 
         is MigrationState.Done -> MigrationDone(state, onFinish, modifier)
 
-        is MigrationState.Failed -> MigrationFailed(state, onRetry, modifier)
+        is MigrationState.Failed -> MigrationFailed(state, onRetry, onFinish, modifier)
     }
 }
 
@@ -125,12 +125,19 @@ private fun MigrationDone(state: MigrationState.Done, onFinish: () -> Unit, modi
 
 /** Läge 5: felet, vad som redan är gjort och "Försök igen". */
 @Composable
-private fun MigrationFailed(state: MigrationState.Failed, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+private fun MigrationFailed(state: MigrationState.Failed, onRetry: () -> Unit, onFinish: () -> Unit, modifier: Modifier = Modifier) {
     val (title, message) = when (state.reason) {
         MigrationState.Reason.OFFLINE -> R.string.migration_offline_title to offlineMessage(state)
         MigrationState.Reason.COPY_FAILED -> R.string.migration_copy_failed_title to stringResource(R.string.migration_copy_failed_body)
         MigrationState.Reason.VERIFY_FAILED -> R.string.migration_verify_failed_title to stringResource(R.string.migration_verify_failed_body)
         MigrationState.Reason.FAILED -> R.string.migration_failed_title to stringResource(R.string.migration_failed_body)
+        MigrationState.Reason.ACCOUNT_HAS_DATA -> R.string.migration_account_has_data_title to stringResource(R.string.migration_account_has_data_body)
+    }
+    // Kontot har redan data: att försöka igen ger samma svar, så vägen vidare är att öppna appen utan att flytta.
+    val action = if (state.reason == MigrationState.Reason.ACCOUNT_HAS_DATA) {
+        EmptyAction(stringResource(R.string.migration_open_without_moving), onFinish)
+    } else {
+        EmptyAction(stringResource(R.string.migration_retry), onRetry)
     }
     EmptyState(
         icon = if (state.reason == MigrationState.Reason.OFFLINE) UiR.drawable.ic_wifi_off else UiR.drawable.ic_warning,
@@ -139,7 +146,7 @@ private fun MigrationFailed(state: MigrationState.Failed, onRetry: () -> Unit, m
         modifier = modifier,
         fullScreen = true,
         isError = true,
-        actions = listOf(EmptyAction(stringResource(R.string.migration_retry), onRetry))
+        actions = listOf(action)
     )
 }
 

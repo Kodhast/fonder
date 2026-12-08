@@ -431,7 +431,7 @@ class TransactionFormViewModel @AssistedInject constructor(
      * (nyckelns, annars förslagets eget) och senaste kursen; saknas någon av dem lämnas fältet tomt.
      */
     private suspend fun readForm(): TransactionForm {
-        val tracked = transactionRepository.observeFunds().first()
+        val tracked = transactionRepository.funds()
         funds.value = tracked
         key.transactionId?.let { id -> return readStored(id, tracked) }
         val blank = TransactionForm(type = key.type ?: TransactionType.KOP, date = LocalDate.now())

@@ -63,15 +63,20 @@ class MigrationServer(
  * **Kontrollen** (varje gång användaren byts):
  * 1. Har den här telefonen redan flyttat sin Room-data, till något konto ([PreferencesRepository.roomMigrationUid]),
  *    behövs inget: Room flyttas en gång per telefon, och ett annat konto börjar tomt.
- * 2. Är Room och de gamla valen tomma (ny installation) behövs inget, och ingen serverläsning görs.
+ * 2. Är Room och de gamla valen tomma (ny installation) behövs inget, och appen öppnas direkt. I bakgrunden får kontot
+ *    markören `roomMigration` med antalen 0 om det saknar den ([claimEmptyAccount]), så att en gammal telefon som loggar
+ *    in senare inte blandar in sin Room-data; den lokala markören sätts först när serverns markör finns.
  * 3. Annars läses `users/{uid}` från servern. Bär det redan markören `roomMigration` är flytten gjord från en annan
  *    telefon: kontot skrivs **aldrig** över (kan gå sönder #5), men den här telefonens data sparas ändå tyst som kopia i
- *    Hämtade filer innan den lämnas. Utan markör: [MigrationState.Needed]. Offline: [MigrationState.Failed] med
- *    [Reason.OFFLINE] – Room-datan visas aldrig som om den vore aktuell (kan gå sönder #4).
+ *    Hämtade filer innan den lämnas (går den inte att spara: [Reason.COPY_FAILED], och kontrollen kan göras om). Utan
+ *    markör: [MigrationState.Needed]. Offline: [MigrationState.Failed] med [Reason.OFFLINE] – Room-datan visas aldrig
+ *    som om den vore aktuell (kan gå sönder #4). Ett fel i kontrollen görs om av bakgrundskörningen ([recheck]).
  *
  * **Flytten** ([start], [retry]): (a) kopian i Hämtade filer (`Fonder-kopia-<datum>.json`, [BackupSerializer]), läst
- * tillbaka och jämförd byte för byte – ingen kopia, ingen skrivning; (b) varje dokument prövas mot rules innan något
- * skrivs, och skrivs sedan med merge i batchar om högst 500 med serverns kvitto ([MigrationState.Running] efter varje);
+ * tillbaka och jämförd byte för byte – ingen kopia, ingen skrivning; (b) varje dokument prövas mot rules, markören på
+ * servern läses igen (en annan telefon kan ha flyttat under tiden) och varje sökväg som ska skrivas läses: har kontot
+ * redan ett annat dokument där skrivs ingenting ([Reason.ACCOUNT_HAS_DATA]; [finish] öppnar då appen utan flytt).
+ * Sedan skrivs allt med merge i batchar om högst 500 med serverns kvitto ([MigrationState.Running] efter varje);
  * (c) allt läses tillbaka från servern och jämförs med det skrivna, dokument för dokument och per samling; (d)
  * `users/{uid}` säkerställs och markören `roomMigration` skrivs sist; (e) den lokala markören sätts. Dokument-id:t är
  * Room-id:t, så en avbruten flytt (nät, appen dödas) görs om från början utan dubbletter (kan gå sönder #1). Varje ny
@@ -116,6 +121,9 @@ class DefaultRoomMigration internal constructor(
     /** Om [work] är flytten och inte kontrollen – ett fel där görs om som en flytt ([retry]). */
     private var workIsRun = false
 
+    /** Om kopian sparats i den körning som pågår (eller senast gjordes) – det som ett oväntat fel rapporterar. */
+    @Volatile private var copySaved = false
+
     init {
         scope.launch { userScope.uid.collect(::follow) }
     }
@@ -150,7 +158,33 @@ class DefaultRoomMigration internal constructor(
 
     override fun finish() {
         synchronized(lock) {
-            if (mutableState.value is MigrationState.Done) mutableState.value = MigrationState.NotNeeded
+            val current = mutableState.value
+            if (current is MigrationState.Done) mutableState.value = MigrationState.NotNeeded
+            // Kontot har redan annan data: appen öppnas utan flytt. Telefonens data finns i kopian, och den lokala markören
+            // gör att den här telefonen inte frågar igen (Room flyttas en gång per telefon).
+            // Skärmen lämnas direkt; går markören inte att spara visas frågan igen vid nästa start, och inget har skrivits.
+            if (current is MigrationState.Failed && current.reason == Reason.ACCOUNT_HAS_DATA && work?.isActive != true) {
+                val id = uid ?: return
+                mutableState.value = MigrationState.NotNeeded
+                work = scope.launch {
+                    try {
+                        preferences.setRoomMigrationUid(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Den lokala markören gick inte att spara: ${e::class.simpleName}")
+                    }
+                }
+            }
+        }
+    }
+
+    override fun recheck() {
+        synchronized(lock) {
+            val id = uid ?: return
+            if (mutableState.value !is MigrationState.Failed || workIsRun || work?.isActive == true) return
+            mutableState.value = MigrationState.Checking
+            launch(id, isRun = false) { check(id) }
         }
     }
 
@@ -172,6 +206,7 @@ class DefaultRoomMigration internal constructor(
      */
     private fun launch(id: String, isRun: Boolean, block: suspend () -> Unit) {
         workIsRun = isRun
+        copySaved = false
         work = scope.launch {
             try {
                 block()
@@ -182,7 +217,7 @@ class DefaultRoomMigration internal constructor(
             } catch (e: Exception) {
                 Log.w(TAG, "Flytten stannade oväntat: ${e::class.simpleName}")
                 val running = mutableState.value as? MigrationState.Running
-                publish(id, MigrationState.Failed(Reason.FAILED, running?.counts, running?.written ?: 0, copySaved = false))
+                publish(id, MigrationState.Failed(Reason.FAILED, running?.counts, running?.written ?: 0, copySaved = copySaved))
             }
         }
     }
@@ -198,24 +233,50 @@ class DefaultRoomMigration internal constructor(
         if (preferences.roomMigrationUid() != null) return publish(id, MigrationState.NotNeeded)
         val payload = step({ MigrationState.Failed(Reason.FAILED, null, 0, copySaved = false) }) { local.snapshot() }
         if (payload.isEmpty()) {
-            preferences.setRoomMigrationUid(id)
-            return publish(id, MigrationState.NotNeeded)
+            publish(id, MigrationState.NotNeeded)
+            return claimEmptyAccount(id)
         }
         val counts = countsOf(payload.toUserData())
-        val user = step({ failure(it, counts, written = 0, copySaved = false) }) { fromServer { server.documents.document(FonderDb.PATHS.user(id)) } }
-        if (user?.get(ROOM_MIGRATION_FIELD) == null) return publish(id, MigrationState.Needed(counts))
+        if (!hasServerMarker(id) { failure(it, counts, written = 0, copySaved = false) }) return publish(id, MigrationState.Needed(counts))
 
-        // Flyttat från en annan telefon: kontot skrivs inte över, men den här telefonens data finns kvar i en kopia.
-        try {
-            saveCopy(payload)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Kopian av en redan flyttad telefon kunde inte sparas: ${e::class.simpleName}")
-        }
+        // Flyttat från en annan telefon: kontot skrivs inte över, men den här telefonens data finns kvar i en kopia. Går
+        // kopian inte att spara lämnas telefonen inte: utan lokal markör kan kontrollen (och kopian) göras om.
+        step({ MigrationState.Failed(Reason.COPY_FAILED, counts, 0, copySaved = false) }) { saveCopy(payload) }
+        movedElsewhere(id)
+    }
+
+    /** Kontot är redan flyttat från en annan telefon och kopian är sparad: den här telefonen flyttar aldrig. */
+    private suspend fun movedElsewhere(id: String) {
         preferences.setRoomMigrationUid(id)
         publish(id, MigrationState.NotNeeded)
     }
+
+    /**
+     * En tom telefon (ny installation) märker kontot som flyttat (`roomMigration` med antalen 0), så att en gammal
+     * telefon med Room-data som loggar in senare ser markören och inte blandar in sin data med det som skrivs här (bara
+     * kopian sparas där). En befintlig markör skrivs aldrig över. Appen är redan öppen ([MigrationState.NotNeeded]):
+     * ett fel (offline, rules) loggas utan innehåll, och utan lokal markör görs det om nästa gång kontrollen körs.
+     */
+    private suspend fun claimEmptyAccount(id: String) {
+        try {
+            val user = fromServer { server.documents.document(FonderDb.PATHS.user(id)) }
+            if (user?.get(ROOM_MIGRATION_FIELD) == null) writeMarker(id, MigrationCounts())
+            preferences.setRoomMigrationUid(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Markören för en tom telefon skrevs inte, görs om vid nästa kontroll: ${e::class.simpleName}")
+        }
+    }
+
+    /** `users/{uid}` säkerställs och markören `roomMigration` med [counts] skrivs med merge. */
+    private suspend fun writeMarker(id: String, counts: MigrationCounts) {
+        server.directory.createIfMissing(id, mapOf(SchemaPolicy.FIELD to FonderDb.SCHEMA.currentVersion.toLong())).getOrThrow()
+        server.writer.writeBatch(listOf(RawDocument(FonderDb.PATHS.user(id), roomMigrationMarker(counts, clock.now(), appVersion)))).getOrThrow()
+    }
+
+    /** Om `users/{uid}` på servern redan bär markören `roomMigration`. */
+    private suspend fun hasServerMarker(id: String, onError: (Throwable) -> MigrationState.Failed): Boolean = step(onError) { fromServer { server.documents.document(FonderDb.PATHS.user(id)) } }?.get(ROOM_MIGRATION_FIELD) != null
 
     private suspend fun run(id: String) {
         val payload = step({ MigrationState.Failed(Reason.FAILED, null, 0, copySaved = false) }) { local.snapshot() }
@@ -225,6 +286,7 @@ class DefaultRoomMigration internal constructor(
 
         // (a) Kopian först: utan en kopia som gick att läsa tillbaka skrivs ingenting.
         val copy = step({ MigrationState.Failed(Reason.COPY_FAILED, counts, 0, copySaved = false) }) { saveCopy(payload) }
+        copySaved = true
 
         // (b) Allt prövas innan något skrivs: ett dokument som rules inte släpper in hade annars stoppat flytten halvvägs.
         val documents = step({ MigrationState.Failed(Reason.FAILED, counts, 0, copySaved = true) }) { documentsOf(data) }
@@ -234,12 +296,19 @@ class DefaultRoomMigration internal constructor(
             throw Stop(MigrationState.Failed(Reason.FAILED, counts, 0, copySaved = true))
         }
         val raw = documents.map { RawDocument(FonderDb.PATHS.document(id, it.collection, it.id), it.doc) }
-        // `settings/app` ersätts i sin helhet: skrivningen nedan slår ihop med merge, och en målfördelning som redan
-        // låg i kontot (från en annan telefon) hade annars slagits ihop på djupet och aldrig stämt vid läsningen tillbaka.
-        val settingsPath = FonderDb.PATHS.document(id, FonderDb.SETTINGS.name, AppSettings.ID)
-        if (raw.any { it.path == settingsPath }) {
-            step({ failure(it, counts, 0, copySaved = true) }) { server.writer.deleteBatch(listOf(settingsPath)).getOrThrow() }
+
+        // Precis före första skrivningen: har en annan telefon flyttat under tiden skrivs kontot inte över (kan gå sönder #5).
+        if (hasServerMarker(id) { failure(it, counts, written = 0, copySaved = true) }) return movedElsewhere(id)
+
+        // Kontot får inte ha annan data på de sökvägar som skrivs: merge hade blandat ihop den med telefonens (två
+        // telefoner, eller en ny installation som redan använts). Samma dokument (en avbruten körning) går bra.
+        val before = step({ failure(it, counts, written = 0, copySaved = true) }) { fromServer { server.documents.documents(raw.map { it.path }) } }
+        val conflicts = documents.zip(raw).count { (document, rawDocument) -> before[rawDocument.path]?.let { !document.matches(it) } ?: false }
+        if (conflicts > 0) {
+            Log.w(TAG, "Flytten stoppades före första skrivningen: $conflicts dokument i kontot skiljer sig")
+            throw Stop(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, counts, 0, copySaved = true))
         }
+
         var written = 0
         for (batch in raw.chunked(RawDocumentWriter.MAX_BATCH)) {
             step({ failure(it, counts, written, copySaved = true) }) { server.writer.writeBatch(batch).getOrThrow() }
@@ -249,17 +318,16 @@ class DefaultRoomMigration internal constructor(
 
         // (c) Läst tillbaka från servern, jämfört dokument för dokument.
         val stored = step({ failure(it, counts, written, copySaved = true) }) { fromServer { server.documents.documents(raw.map { it.path }) } }
-        val verified = verifiedCounts(documents.zip(raw) { document, rawDocument -> document to stored[rawDocument.path] })
+        val verified = step({ MigrationState.Failed(Reason.VERIFY_FAILED, counts, written, copySaved = true) }) {
+            verifiedCounts(documents.zip(raw) { document, rawDocument -> document to stored[rawDocument.path] })
+        }
         if (verified != counts) {
             Log.w(TAG, "Flytten stämde inte vid läsningen tillbaka: ${verified.total} av ${counts.total}")
             throw Stop(MigrationState.Failed(Reason.VERIFY_FAILED, counts, written, copySaved = true))
         }
 
         // (d) Användardokumentet och markören sist: utan dem görs flytten om, aldrig hoppas över.
-        step({ failure(it, counts, written, copySaved = true) }) {
-            server.directory.createIfMissing(id, mapOf(SchemaPolicy.FIELD to FonderDb.SCHEMA.currentVersion.toLong())).getOrThrow()
-            server.writer.writeBatch(listOf(RawDocument(FonderDb.PATHS.user(id), roomMigrationMarker(counts, clock.now(), appVersion)))).getOrThrow()
-        }
+        step({ failure(it, counts, written, copySaved = true) }) { writeMarker(id, counts) }
 
         // (e) Klart på den här telefonen.
         preferences.setRoomMigrationUid(id)
@@ -342,9 +410,15 @@ internal fun countsOf(data: UserData): MigrationCounts = MigrationCounts(
     settings = if (data.settings.isUnset()) 0 else 1
 )
 
+/**
+ * Om [stored] (läst från servern) är samma dokument som [this] ska skriva: samma modell avkodad, inte samma format
+ * (heltal som `Long`, okända fält). Ett dokument som inte går att avkoda är inte samma.
+ */
+private fun UserDocument.matches(stored: Doc): Boolean = runCatching { decode(stored) == decode(doc) }.getOrDefault(false)
+
 /** Per samling: hur många av de skrivna dokumenten som finns på servern med samma innehåll (modellen, inte formatet). */
 private fun verifiedCounts(pairs: List<Pair<UserDocument, Doc?>>): MigrationCounts {
-    val matching = pairs.filter { (written, stored) -> stored != null && written.decode(stored) == written.decode(written.doc) }
+    val matching = pairs.filter { (written, stored) -> stored != null && written.matches(stored) }
         .groupingBy { (written, _) -> written.collection }.eachCount()
     return MigrationCounts(
         funds = matching[FonderDb.FUNDS.name] ?: 0,

@@ -310,6 +310,9 @@ class PreferencesRepository @Inject constructor(
      */
     val accountType: Flow<AccountType?> = settings.map { it.accountType }.distinctUntilChanged()
 
+    /** [accountType] som en läsning inför en skrivning, som [currentSwitchWatchTtlDays]: kastar i stället för att vänta. */
+    suspend fun currentAccountType(): AccountType? = store.settings.get(AppSettings.ID)?.accountType
+
     suspend fun setAccountType(type: AccountType) {
         writeSetting(AppSettingsFields.ACCOUNT_TYPE, AppSettings(accountType = type))
     }

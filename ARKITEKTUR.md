@@ -170,13 +170,15 @@ genom `FakeFirestoreModule`.
   `UserScope` utan att vänta in versionen (offline först); den som är inloggad vid start ser aldrig inloggningen.
 - **Flytten** (`data/migration`, `DefaultRoomMigration`, @Singleton i appens scope så att en rotation inte avbryter den)
   följer inloggningen. Kontrollen: lokal markör (`room_migration_uid` i DataStore, enhetens status, inte i
-  säkerhetskopian) → `NotNeeded`; tom Room (`LegacyUserData` = `RoomUserData` + `LegacyUserSettings`) → markören sätts,
-  ingen serverläsning; annars läses `users/{uid}` från servern – har det redan `roomMigration` (flyttat från en annan
+  säkerhetskopian) → `NotNeeded`; tom Room (`LegacyUserData` = `RoomUserData` + `LegacyUserSettings`) → `NotNeeded` direkt,
+  och i bakgrunden får kontot `roomMigration` med antalen 0 om det saknas (en senare gammal telefon blandar då inte in
+  sin data), sedan den lokala markören – offline görs det om vid nästa kontroll; annars läses `users/{uid}` från servern – har det redan `roomMigration` (flyttat från en annan
   telefon) sparas en kopia tyst och kontot skrivs aldrig över, annars `Needed`. Offline: `Failed(OFFLINE)`.
 - **Körningen:** (a) kopian i Hämtade filer (`CopyFileStore`, MediaStore), läst tillbaka byte för byte – ingen kopia,
-  ingen skrivning; (b) dokumenten (`UserData.documents()`) prövas mot `FonderRules` innan något skrivs, `settings/app`
-  tas bort och skrivs om i sin helhet (merge hade slagit ihop nästlade maps), och allt skrivs med `FirestoreRawWriter`
-  (merge, serverns kvitto) i batchar om 500; (c) läses tillbaka med `FirestoreRawDocuments.documents` och jämförs
+  ingen skrivning; (b) dokumenten (`UserData.documents()`) prövas mot `FonderRules` innan något skrivs; markören läses
+  igen, och sökvägarna som ska skrivas läses från servern – ett befintligt dokument som skiljer sig från telefonens ger
+  `Failed(ACCOUNT_HAS_DATA)` utan skrivning (samma dokument, från en avbruten körning, går bra); allt skrivs med
+  `FirestoreRawWriter` (merge, serverns kvitto) i batchar om 500; (c) läses tillbaka med `FirestoreRawDocuments.documents` och jämförs
   avkodat till modellen, per samling; (d) `users/{uid}` säkerställs och markören `roomMigration` {completedAt, counts,
   appVersion} skrivs sist; (e) lokal markör. Dokument-id = Room-id, så en avbruten flytt görs om utan dubbletter.
 - **Servern för flytten** (`MigrationServer` i `MigrationServerModule`) har en egen spärr med `CallBrake.Limits.BULK`;

@@ -54,7 +54,13 @@ sealed interface MigrationState {
         VERIFY_FAILED,
 
         /** Allt annat (rules nekade, spärren, okänt fel). */
-        FAILED
+        FAILED,
+
+        /**
+         * Kontot har redan andra dokument på de sökvägar flytten skulle skriva (appen har använts på en annan telefon
+         * utan flytt): inget är skrivet, kopian är sparad. [RoomMigration.finish] öppnar appen utan att flytta.
+         */
+        ACCOUNT_HAS_DATA
     }
 }
 
@@ -71,6 +77,17 @@ interface RoomMigration {
     /** "Försök igen" (från [MigrationState.Failed]): kontrollen om felet kom före start, annars hela flytten igen. */
     fun retry()
 
-    /** "Öppna Fonder" (från [MigrationState.Done]) → [MigrationState.NotNeeded]. */
+    /**
+     * "Öppna Fonder" (från [MigrationState.Done]) → [MigrationState.NotNeeded]. Från [MigrationState.Failed] med
+     * [MigrationState.Reason.ACCOUNT_HAS_DATA]: "Öppna Fonder utan att flytta" – telefonens data finns i kopian, och den
+     * här telefonen flyttar inte igen.
+     */
     fun finish()
+
+    /**
+     * Gör om kontrollen om den stannade ([MigrationState.Failed] i kontrollen, t.ex. offline), annars ingenting – för
+     * bakgrundskörningen, så att ett fel en natt utan nät inte står kvar tills någon trycker "Försök igen". En flytt som
+     * stannat görs aldrig om härifrån, bara på användarens begäran ([retry]).
+     */
+    fun recheck() {}
 }

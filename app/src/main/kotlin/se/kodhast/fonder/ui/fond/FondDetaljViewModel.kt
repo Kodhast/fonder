@@ -759,7 +759,7 @@ class FondDetaljViewModel @AssistedInject constructor(
                 // Ett läsfel här visas redan av uiState (NFR-6) — hämtningen ger då upp i stället
                 // för att krascha skärmen, och den cachade historiken står kvar.
                 suspendRunCatching {
-                    val fund = transactionRepository.observeFunds().first().firstOrNull { it.fundId == fundId }
+                    val fund = transactionRepository.funds().firstOrNull { it.fundId == fundId }
                     // Samma horisont som historiken läses från (issue #214) — repositoryt
                     // backfillar bara om cachen inte redan når dit (TP-18).
                     val since = FundAnalysisCalc.analysisHistoryStart(earliestPurchase.first(), LocalDate.now())
@@ -833,7 +833,8 @@ class FondDetaljViewModel @AssistedInject constructor(
         val trimmed = isin.trim().uppercase()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val fund = transactionRepository.observeFunds().first().firstOrNull { it.fundId == fundId } ?: return@launch
+            // Kan fonden inte läsas (spärren, utloggad) sparas inget; läsfelet visas redan av uiState (NFR-6).
+            val fund = suspendRunCatching { transactionRepository.funds() }.getOrNull()?.firstOrNull { it.fundId == fundId } ?: return@launch
             transactionRepository.upsertFund(fund.copy(isin = trimmed))
             suggestedIsin.value = null
             fundPriceRepository.refreshSince(fundId, trimmed, FundAnalysisCalc.analysisHistoryStart(earliestPurchase.first(), LocalDate.now()))
