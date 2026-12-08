@@ -39,7 +39,7 @@ import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
-import se.kodhast.fonder.domain.usecase.BackupReminderCalc
+import se.kodhast.fonder.domain.usecase.BackupDate
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.ui.common.labelRes
 import se.kodhast.fonder.ui.navigation.PickedFundEffect
@@ -468,7 +468,7 @@ fun SettingsContent(
 @Composable
 private fun lastBackupText(record: BackupRecord?): String {
     if (record == null) return stringResource(R.string.settings_backup_never)
-    val date = BackupReminderCalc.formatDate(record.epochMillis)
+    val date = BackupDate.format(record.epochMillis)
     return stringResource(R.string.format_settings_backup_last_date_only, date)
 }
 

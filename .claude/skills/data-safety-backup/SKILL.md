@@ -1,6 +1,6 @@
 ---
 name: data-safety-backup
-description: "Regel 1 i Fonder — backup och restore får aldrig tappa användardata. Ladda alltid när persisterad data planeras, läggs till, ändras eller tas bort: nytt fält på en fond, transaktion eller inställning, Room-entitet eller -kolumn, DataStore-värde, backup/restore/import. Trigger-ord: nytt fält, spara, transaktion, fond, innehav, inställning, backup, restore, säkerhetskopia, BackupPayload, BackupRoundTripTest, fältvakt, formatVersion, DataStore, Firestore, BackupFingerprint, veckobackup, dataförlust."
+description: "Regel 1 i Fonder — backup och restore får aldrig tappa användardata. Ladda alltid när persisterad data planeras, läggs till, ändras eller tas bort: nytt fält på en fond, transaktion eller inställning, Room-entitet eller -kolumn, DataStore-värde, backup/restore/import. Trigger-ord: nytt fält, spara, transaktion, fond, innehav, inställning, backup, restore, säkerhetskopia, BackupPayload, BackupRoundTripTest, fältvakt, formatVersion, DataStore, Firestore, veckobackup, dataförlust."
 ---
 
 # Datasäkerhet: backup & restore
@@ -10,7 +10,7 @@ med identiskt innehåll. Ett fält som läggs till utan att komma med i backup-k
 regression även om appen kompilerar och alla gamla tester är gröna — datan faller tyst ur
 varje framtida säkerhetskopia och märks först när någon behöver den.
 
-Relaterade krav: **NFR-1**, **NFR-3**, **NFR-8**, **TP-7**, **SET-6**, **HEM-12**. (SET-7, Drive-backupen, är
+Relaterade krav: **NFR-1**, **NFR-3**, **NFR-8**, **TP-7**, **SET-6**. (SET-7, Drive-backupen, är
 borttagen sedan #341 steg E: molnkopian är Firestore under kontot plus den krypterade veckobackupen i `backup.yml`.)
 
 ## Kedjan (var datan passerar)
@@ -28,12 +28,8 @@ Filer under `data/repository/`:
 - **`BackupSerializer.kt`** — *formatet*. Äger `formatVersion` och kastar
   `BackupFormatException` med `Reason.UNSUPPORTED_VERSION` / `Reason.UNREADABLE`.
 - **`BackupRepository.kt`** — interfacet (`export(): Result<String>`,
-  `restore(json): Result<RestoreSummary>`, `snapshot(): BackupPayload`, `observeChanges()`) och
-  `FirestoreBackupRepository` (sedan #341 steg C: användardatan ur `FonderStore`, mappad med `BackupDocuments`).
-  `snapshot` är samma läsning som `export` gör, oserialiserad; `observeChanges` signalerar (grovt, via samlingarnas
-  delade lyssnare och, via `contractSettingChanges`, de val som räknas i fingeravtrycket – bara vid verklig ändring)
-  att något kan ha ändrats. Ny samling i kontraktet → lägg den i `FonderStore.userLists` också, annars missar Hems
-  påminnelse (HEM-12) ändringar i den.
+  `restore(json): Result<RestoreSummary>`) och `FirestoreBackupRepository` (sedan #341 steg C: användardatan
+  ur `FonderStore`, mappad med `BackupDocuments`).
 
 **Kontraktet är en `String`, inte en `Uri` eller en fil.** Transporten hör inte hemma i
 repositoryt: SAF skriver strängen (SET-6) och flytten från Room sparar samma format som kopia (NFR-9).
@@ -71,8 +67,8 @@ Samma gräns gäller cache och driftstatus i DataStore: `lastPriceSyncEpochMilli
 bytesplansskanning – skanningen räknar fram den igen), loggen över visade beslutsnotiser
 (`decisionNoticeLog`, nycklarna `decision_notice_*`, issue #311 – rensas av SET-1 men inte av en
 återställning), den automatiskt valda jämförelseblandningen (`benchmark`) och **senaste säkerhetskopia**
-(`lastBackup`: datum, fingeravtryck, antal transaktioner – nycklarna `last_backup_*`; en post med
-målet `DRIVE` och de gamla Drive-nycklarna räknas inte sedan #341 steg E och tas bort vid nästa kopia)
+(`lastBackup`: datumet – nyckeln `last_backup_epoch_millis`; en post med målet `DRIVE` räknas inte sedan
+#341 steg E, och de gamla Drive- och påminnelsenycklarna tas bort vid nästa kopia)
 är **enhetsmetadata**, inte användardata, och ska aldrig in i `BackupPayload`:
 en återställd kopia från en annan telefon får inte ta med sig den telefonens "senast
 säkerhetskopierad".
@@ -164,17 +160,18 @@ det fältet**. Ett fält som bara finns i `BackupPayload` men aldrig assertas ä
 - **En migrering som gallrar data** (t.ex. retention på inspelade förslag) tar bort något som
   ingår i kontraktet. Det kräver ett uttryckligt krav i KRAVLISTA, inte bara en kodrad.
 
-## Manuell kopia och påminnelsen (SET-6, HEM-12)
+## Manuell kopia (SET-6)
 
-Appen tar ingen kopia till fil automatiskt. Den dygnsvisa `DriveBackupWorker` är borttagen; dess unika
-arbetsnamn `fonder_drive_backup` och `fonder_drive_backup_now` avregistreras vid varje appstart
-(`FundPriceRefreshScheduler.cancelRetiredWork`) och får aldrig återanvändas.
+Appen tar ingen kopia till fil automatiskt, och sedan efter #341 steg E påminner Översikten inte heller om
+en (HEM-12 struken: datan ligger i kontot i Firestore med krypterad veckobackup). Den dygnsvisa
+`DriveBackupWorker` är borttagen; dess unika arbetsnamn `fonder_drive_backup` och `fonder_drive_backup_now`
+avregistreras vid varje appstart (`FundPriceRefreshScheduler.cancelRetiredWork`) och får aldrig återanvändas.
 
-| Del | Var | Vad |
-|---|---|---|
-| `BackupFingerprint` | `data/repository/BackupFingerprint.kt` | SHA-256 över `BackupSerializer.encode` av en normaliserad payload: `exportedAtEpochMillis = 0`, `Fund.fondlistaFundId` bortplockad, bara kvitterade förslag (`followed != null`) och utan sina köpkandidater, av bevakningarnas kandidater bara de användaren lagt till (`MANUELL`, utan id/position/nollpunkt), utgångna bevakningar (`UTGANGEN`) räknade som öppna, valet Sök hos (`fundSearchChoice`) bortplockat, listor sorterade. Det som bakgrunden själv skriver ska inte ge en påminnelse. **Undantag för ett användarval:** `fundSearchChoice` (#327) ingår i kopian så att det följer med en återställning, men är ett sökläge och inget innehav – ett byte av sökkälla ska inte ge påminnelsen (HEM-12); det står därför inte heller i `contractSettingChanges`. Valet Handlar hos (`tradingPlatform`, #308) **räknas** däremot – det styr vilka råd appen ger – och står i `contractSettingChanges` (rått värde). Nytt fält i kontraktet följer med automatiskt – är det något bakgrunden skriver, eller ett sådant sökläge, normalisera bort det här, i `contractSettingChanges` och i `BackupFingerprintTest`. |
-| `BackupStatusRepository` | `data/repository/BackupStatusRepository.kt` | `recordBackup(json)` efter varje lyckad kopia till fil **och** återställning – fingeravtryck och antal ur **exakt** den sträng som skrevs eller lästes, aldrig ur en ny läsning; `reminder` = `observeChanges` → debounce → `snapshot` → `BackupReminderCalc`. Ingen skrivväg behöver flagga ändringar. |
-| `BackupReminderCalc` | `domain/usecase/BackupReminderCalc.kt` | Ren regel: ingen data → ingen påminnelse; ingen kopia → påminnelse; annat fingeravtryck → påminnelse med antal nya transaktioner. |
+`BackupStatusRepository.recordBackup(json)` antecknar datumet efter varje lyckad kopia till fil **och**
+återställning, om strängen går att läsa; Inställningar visar det (`BackupDate.format`). Fingeravtrycket
+(`BackupFingerprint`), `observeChanges`, `contractSettingChanges` och `BackupReminderCalc` är borta med
+påminnelsen; deras DataStore-nycklar (`last_backup_fingerprint`, `last_backup_transaction_count`) tas bort
+vid nästa kopia, liksom Drive-nycklarna.
 
 ## Drive-backupen (TP-7 steg 2, SET-7) — borttagen
 

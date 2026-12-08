@@ -22,7 +22,6 @@ import org.junit.runner.RunWith
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.SuggestionKind
-import se.kodhast.fonder.domain.usecase.BackupReminder
 import se.kodhast.fonder.domain.usecase.CheaperAlternative
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.OpenSwitchWatch
@@ -67,41 +66,9 @@ class HemScreenTest {
         composeRule.onNodeWithText("Ingen portfölj ännu").assertExists()
     }
 
-    // --- Påminnelse om säkerhetskopia (HEM-12) ---
-
     @Test
-    fun paminnelsen_visar_antal_och_leder_till_installningar() {
-        var opened = 0
-        val state = HemUiState(
-            portfolio = DetailUiState.Content(
-                HemPortfolio(
-                    hasHoldings = true
-                )
-            ),
-            backupReminder = BackupReminder(newTransactions = 3, lastBackupEpochMillis = 1_759_449_600_000L)
-        )
-
-        composeRule.setContent {
-            FonderTheme { HemContent(state = state, onOpenBackup = { opened++ }) }
-        }
-
-        composeRule.onNodeWithText("Ändringar sedan senaste säkerhetskopian").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("3 nya transaktioner · senast", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("Ändringar sedan senaste säkerhetskopian").performClick()
-        assertEquals(1, opened)
-    }
-
-    @Test
-    fun paminnelsen_utan_kopia_sager_det() {
-        val state = HemUiState(portfolio = DetailUiState.Content(HemPortfolio(hasHoldings = true)), backupReminder = BackupReminder(0, null))
-
-        composeRule.setContent { FonderTheme { HemContent(state = state) } }
-
-        composeRule.onNodeWithText("Ingen säkerhetskopia än").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun ingen_paminnelse_nar_innehallet_finns_i_en_kopia() {
+    fun ingen_paminnelse_om_sakerhetskopia() {
+        // HEM-12 struken efter #341: datan ligger i kontot, så Översikten påminner inte om en kopia till fil.
         composeRule.setContent {
             FonderTheme { HemContent(state = HemUiState(portfolio = DetailUiState.Content(HemPortfolio(hasHoldings = true)))) }
         }

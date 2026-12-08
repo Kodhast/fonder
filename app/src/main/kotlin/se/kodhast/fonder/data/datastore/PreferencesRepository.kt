@@ -89,13 +89,16 @@ class PreferencesRepository @Inject constructor(
 
     /** Var kopian togs: "DRIVE" eller "FILE" fram till #341 steg E, sedan skrivs nyckeln inte. Se [lastBackup]. */
     private val lastBackupTargetKey = stringPreferencesKey("last_backup_target")
-    private val lastBackupFingerprintKey = stringPreferencesKey("last_backup_fingerprint")
-    private val lastBackupTransactionCountKey = intPreferencesKey("last_backup_transaction_count")
 
-    /** Drive-backupens nycklar (SET-7, struken i #341 steg E): läses aldrig, tas bort vid nästa kopia. */
-    private val retiredDriveKeys = listOf(
+    /**
+     * Nycklar som inte läses längre, tas bort vid nästa kopia: Drive-backupens (SET-7, struken i #341 steg E) och
+     * påminnelsens fingeravtryck och antal (HEM-12, struken efter #341).
+     */
+    private val retiredBackupKeys = listOf(
         longPreferencesKey("last_drive_backup_epoch_millis"),
-        booleanPreferencesKey("drive_backup_needs_auth")
+        booleanPreferencesKey("drive_backup_needs_auth"),
+        stringPreferencesKey("last_backup_fingerprint"),
+        intPreferencesKey("last_backup_transaction_count")
     )
     private val roomMigrationUidKey = stringPreferencesKey("room_migration_uid")
 
@@ -160,8 +163,7 @@ class PreferencesRepository @Inject constructor(
 
     /**
      * Senaste lyckade säkerhetskopia till fil eller återställning från fil på den här enheten
-     * (SET-6, HEM-12), null om ingen gjorts. Hem jämför fingeravtrycket med dagens innehåll och
-     * påminner vid skillnad.
+     * (SET-6), null om ingen gjorts. Inställningar visar datumet.
      *
      * **Enhetsmetadata, inte användardata** — ingår medvetet inte i backup-kontraktet (NFR-1),
      * av samma skäl som [lastPriceSyncEpochMillis]: att återställa "senast säkerhetskopierad" från
@@ -169,29 +171,19 @@ class PreferencesRepository @Inject constructor(
      *
      * En kopia till Google Drive (målet `DRIVE`, eller bara tidsstämpeln från före HEM-12) räknas
      * inte sedan #341 steg E: appen kan inte längre läsa den, så den skyddar inget i appens ögon.
-     * Hem påminner då tills en kopia till fil tagits.
      */
     val lastBackup: Flow<BackupRecord?> = preferences.map { prefs ->
         prefs[lastBackupEpochKey]
             ?.takeUnless { prefs[lastBackupTargetKey] == RETIRED_DRIVE_TARGET }
-            ?.let { epoch ->
-                BackupRecord(
-                    epochMillis = epoch,
-                    fingerprint = prefs[lastBackupFingerprintKey],
-                    transactionCount = prefs[lastBackupTransactionCountKey]
-                )
-            }
+            ?.let(::BackupRecord)
     }
 
-    /** Sparar [record] i **en** skrivning, så Hem aldrig ser ett nytt datum med ett gammalt fingeravtryck. */
+    /** Sparar [record] och tar bort nycklar som inte läses längre. */
     suspend fun setLastBackup(record: BackupRecord) {
         dataStore.edit { prefs ->
             prefs[lastBackupEpochKey] = record.epochMillis
             prefs.remove(lastBackupTargetKey)
-            record.fingerprint?.let { prefs[lastBackupFingerprintKey] = it } ?: prefs.remove(lastBackupFingerprintKey)
-            record.transactionCount?.let { prefs[lastBackupTransactionCountKey] = it }
-                ?: prefs.remove(lastBackupTransactionCountKey)
-            retiredDriveKeys.forEach { prefs.remove(it) }
+            retiredBackupKeys.forEach { prefs.remove(it) }
         }
     }
 

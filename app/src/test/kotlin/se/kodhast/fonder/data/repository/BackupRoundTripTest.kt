@@ -536,24 +536,6 @@ class BackupRoundTripTest {
     }
 
     @Test
-    fun en_antecknad_aterstallning_ger_ingen_paminnelse_men_en_ny_transaktion_gor_det() = runTest {
-        // HEM-12: fingeravtrycket tas ur användardatan efter återställningen, och en skrivning i en av kontraktets
-        // samlingar räknas om.
-        seed()
-        val json = backup.export().getOrThrow()
-        transactions.clearAll()
-        backup.restore(json).getOrThrow()
-        val status = BackupStatusRepository(backup, preferences)
-        status.recordBackup(json)
-
-        assertNull(status.reminder.first())
-
-        store.transactions.upsert(Transaction(id = 99, fundId = "SHB0000442", type = TransactionType.KOP, epochDay = 19_600, shares = 1.0, pricePerShare = 190.0, fee = 0.0))
-
-        assertEquals(1, status.reminder.first()?.newTransactions)
-    }
-
-    @Test
     fun en_andrad_transaktion_exporteras_och_aterstalls_med_sina_nya_varden() = runTest {
         // TRX-10, issue #312: en ändring skrivs om på plats – filen ska bära de nya värdena, inte de gamla.
         seed()

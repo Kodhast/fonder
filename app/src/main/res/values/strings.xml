@@ -40,14 +40,6 @@
     <string name="nav_settings">Inställningar</string>
 
     <!-- Hem (dashboard, issue #14) -->
-    <string name="hem_backup_reminder_title">Ändringar sedan senaste säkerhetskopian</string>
-    <string name="hem_backup_reminder_action">Säkerhetskopiera</string>
-    <string name="hem_backup_reminder_never">Ingen säkerhetskopia än</string>
-    <string name="format_hem_backup_reminder_last">Senast %1$s</string>
-    <plurals name="format_hem_backup_reminder_new_transactions">
-        <item quantity="one">%1$d ny transaktion · senast %2$s</item>
-        <item quantity="other">%1$d nya transaktioner · senast %2$s</item>
-    </plurals>
     <string name="hem_empty_title">Ingen portfölj ännu</string>
     <string name="hem_empty_body">Lägg till din första fondtransaktion för att se en översikt här.</string>
     <string name="hem_empty_restore">Återställ från säkerhetskopia</string>
@@ -697,7 +689,7 @@
     <!-- Töm databas (farozon i Inställningar) -->
     <string name="settings_danger_section">Farozon</string>
     <string name="settings_backup_section">Säkerhetskopiering</string>
-    <string name="settings_backup_body">Dina fonder och transaktioner sparas i ditt konto. Här kan du dessutom spara en egen kopia till en fil: alla fonder, transaktioner, riskprofil, kontotyp och inspelade bytesförslag. Översikten påminner när något har ändrats sedan senaste kopian. Cachade kurser och fondfakta ingår inte — de hämtas om automatiskt. Filen är oskyddad text: spara den någonstans du litar på.</string>
+    <string name="settings_backup_body">Dina fonder och transaktioner sparas i ditt konto. Här kan du dessutom spara en egen kopia till en fil: alla fonder, transaktioner, riskprofil, kontotyp och inspelade bytesförslag. Cachade kurser och fondfakta ingår inte — de hämtas om automatiskt. Filen är oskyddad text: spara den någonstans du litar på.</string>
     <string name="settings_backup_never">Ingen säkerhetskopia har gjorts än.</string>
     <string name="format_settings_backup_last_date_only">Senaste säkerhetskopia: %1$s</string>
     <string name="settings_backup_export_button">Exportera till fil</string>

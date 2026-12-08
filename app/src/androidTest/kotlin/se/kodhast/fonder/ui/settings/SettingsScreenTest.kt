@@ -367,7 +367,7 @@ class SettingsScreenTest {
             FonderTheme {
                 SettingsContent(
                     state = SettingsUiState(
-                        lastBackup = BackupRecord(1710504000000L, fingerprint = "x", transactionCount = 1)
+                        lastBackup = BackupRecord(1710504000000L)
                     )
                 )
             }

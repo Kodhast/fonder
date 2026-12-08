@@ -32,8 +32,9 @@ datamodellen står i [ARKITEKTUR.md](../../../ARKITEKTUR.md), versionstabellen i
   (NFR-6, skill `shared-ui-components`). Inloggningen och backupen behåller sina `Result<T>` med
   `SignInException.Reason` och `BackupFormatException.Reason`, men `DataError.of` översätter dem
   och Inställningar visar `UiError.message`.
-- Backup: kopian till fil är manuell (HEM-12) – `BackupRepository` (fil via SAF, `BackupPayload`
-  + `BackupSerializer`); `BackupStatusRepository` driver påminnelsen på Översikt. Ingen backup-worker;
+- Backup: kopian till fil är manuell (SET-6) – `BackupRepository` (fil via SAF, `BackupPayload`
+  + `BackupSerializer`); `BackupStatusRepository` antecknar senaste kopians datum. Ingen påminnelse
+  (HEM-12 struken) och ingen backup-worker;
   Drive-backupen är borttagen sedan #341 steg E (TP-7, SET-6, skill `data-safety-backup`).
 - Bakgrund: WorkManager bara för kursuppdateringen (TP-5) – `FundPriceUpdateWorker`
   (`@HiltWorker`) och `FundPriceRefreshScheduler` (unik periodisk backstop); manifestet stänger av
@@ -366,7 +367,7 @@ Release här; GUI → avsnittet Mockup här och `ui-style`.
     (TP-10, TP-14) – flagga skörheten.
   - **Import:** `data/imports/` (`HoldingsImportParser`, `AvrakningsnotaPdfParser`) och
     matchningen (`FundCompanyMatcher`, `FundNameMatcher`, `ImportFundMatcher`).
-  - **Inloggning och backup:** `AuthRepository` (TP-6) och påminnelsen `BackupStatusRepository` (HEM-12).
+  - **Inloggning och backup:** `AuthRepository` (TP-6) och `BackupStatusRepository` (senaste kopian, SET-6).
 - **Datakedjan i DoD:** entitet, `version`, migrering + `MigrationXYTest`; fältet i
   `BackupPayload` med default, i `export()`/`restore()`, fältvakten i `BackupSerializerTest`
   uppdaterad och `BackupRoundTripTest` asserterar på det – eller "ingen persisterad ändring", eller

@@ -28,7 +28,6 @@ import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.SuggestionKind
-import se.kodhast.fonder.domain.usecase.BackupReminder
 import se.kodhast.fonder.domain.usecase.CheaperAlternative
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.OpenSwitchWatch
@@ -352,8 +351,7 @@ class HemScreenshotTest {
                         purchaseEpochDays = persistentListOf(start + 20)
                     )
                 ),
-                decisions = decisions,
-                backupReminder = BackupReminder(newTransactions = 3, lastBackupEpochMillis = 1_759_449_600_000L)
+                decisions = decisions
             )
         )
     }
