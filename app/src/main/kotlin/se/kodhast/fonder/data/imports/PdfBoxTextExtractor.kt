@@ -36,8 +36,17 @@ class PdfBoxTextExtractor @Inject constructor(
         }
     }
 
-    /** Formulärfältens värden; en PDF utan formulär ger en tom karta. */
-    private fun formFields(document: PDDocument): Map<String, String> = document.documentCatalog.acroForm?.fieldTree?.toList().orEmpty()
-        .mapNotNull { field -> field.valueAsString?.takeIf { it.isNotBlank() }?.let { field.fullyQualifiedName to it } }
-        .toMap()
+    /**
+     * Formulärfältens värden; en PDF utan formulär ger en tom karta. Ett formulär som inte går att läsa ger
+     * också en tom karta, så att sidtexten (Handelsbankens nota) ändå kommer fram.
+     */
+    private fun formFields(document: PDDocument): Map<String, String> = try {
+        document.documentCatalog.acroForm?.fieldTree?.toList().orEmpty()
+            .mapNotNull { field -> field.valueAsString?.takeIf { it.isNotBlank() }?.let { field.fullyQualifiedName to it } }
+            .toMap()
+    } catch (_: java.io.IOException) {
+        emptyMap()
+    } catch (_: RuntimeException) {
+        emptyMap()
+    }
 }
