@@ -1,8 +1,10 @@
 # Google-uppsättning för Fonder
 
 Engångsuppsättningen i Firebase, Google Cloud och GitHub som krävs för
-**Google-inloggning** (TP-6), **Drive-backup** (TP-7 steg 2) och **signerade
-releasebyggen**. Samma uppsättning som Dagboken kör.
+**Google-inloggning** (TP-6) och **signerade releasebyggen**. Samma uppsättning som
+Dagboken kör. Firestore-databasen (NFR-8, #341) har en egen guide:
+[FIRESTORE-SETUP.md](FIRESTORE-SETUP.md). Drive-backupen (TP-7 steg 2) togs bort i #341 steg E;
+Drive API och scopet `drive.appdata` behövs inte längre för Fonder.
 
 Ingen av stegen går att göra från kod — de måste klickas igenom i konsolerna.
 Ordningen spelar roll: signeringsnyckeln måste finnas *innan* Firebase-appen skapas,
@@ -12,7 +14,7 @@ eftersom nyckelns SHA-1 ska registreras där.
 |---|---|---|
 | Release-keystore (`fonder.jks`) + GitHub Secrets | lokalt + GitHub | signerad release-APK |
 | Android-app + `google-services.json` | Firebase Console | Google-inloggning |
-| OAuth-medgivandeskärm + Drive API + `drive.appdata` | Google Cloud Console | Drive-backup |
+| OAuth-medgivandeskärm | Google Cloud Console | inloggningsrutans appnamn |
 
 Redan klart i repot: `app/build.gradle.kts` läser signeringsuppgifter från
 `local.properties`/miljövariabler, `.github/workflows/release.yml` avkodar keystoren ur
@@ -23,31 +25,22 @@ saknas är kontona och nycklarna nedan.
 
 Fonder läggs till som en **andra Android-app i det befintliga projektet
 `dagboken-711d2`**, inte i ett eget. Det gör steg 4 till en ren verifiering i stället för en
-uppsättning — medgivandeskärmen, Drive API och `drive.appdata`-scopet finns redan där och
-gäller projektet, inte appen.
+uppsättning — medgivandeskärmen finns redan där och gäller projektet, inte appen.
 Ett Firebase-projekt är samtidigt ett Google Cloud-projekt; en app till i det är en
 OAuth-klient till, inget mer.
 
-Två saker följer med på köpet, och båda måste hanteras:
+En sak följer med på köpet:
 
-**1. Medgivandeskärmen är gemensam.** Google visar OAuth-medgivandeskärmens *appnamn* när
+**Medgivandeskärmen är gemensam.** Google visar OAuth-medgivandeskärmens *appnamn* när
 man loggar in — inte Android-appens namn. Loggar man in i Fonder står det alltså
 "Dagboken" i kontoväljaren så länge det är projektets appnamn. Det går att byta till något
 neutralt (steg 4), men då ändras texten för båda apparna. Kosmetiskt, men det är ingen bugg
 när det dyker upp.
 
-**2. Drive-mappen är gemensam.** `appDataFolder` är per *projekt*, inte per Android-app —
-Fonders och Dagbokens säkerhetskopior hamnar i **samma dolda mapp**. Det gör ingen skada
-så länge båda apparna alltid namnrymdar sina filer och alltid filtrerar på sitt eget
-prefix. Dagboken gör redan det (`name contains 'dagboken-backup-'`, även i sin
-gallringsrutin, så den kan inte råka radera Fonders filer). Fonder måste göra samma sak
-åt sitt håll — se steg 5, där det är ett krav och inte en rekommendation.
-
 Vill du hellre ha full isolering skapar du i stället ett eget projekt `fonder` i Firebase
 Console (Google Analytics behövs inte) och sätter upp steg 4 från grunden i det: skapa
 medgivandeskärmen (användartyp **Extern**, appnamn `Fonder`, publiceringsstatus
-**Testing**, din adress som testanvändare), aktivera **Google Drive API** och lägg till
-scopet `drive.appdata`. Du måste också aktivera Google som inloggningsmetod under
+**Testing**, din adress som testanvändare). Du måste också aktivera Google som inloggningsmetod under
 **Authentication → Sign-in method**, som i det gemensamma projektet redan är påslagen.
 Allt annat i guiden är detsamma.
 
@@ -186,9 +179,8 @@ releasenyckeln är registrerad saknar den den klienten utan att något klagar.
 
 ### Steg 4 blir en verifiering
 
-Medgivandeskärmen, Drive API och `drive.appdata`-scopet gäller projektet och är redan
-uppsatta för Dagboken, så steg 4 är bara att kontrollera att så är fallet — det tar en
-minut och sparar en 403 som annars är svår att förstå.
+Medgivandeskärmen gäller projektet och är redan uppsatt för Dagboken, så steg 4 är bara
+att kontrollera att så är fallet — det tar en minut.
 
 ### Filen ska checkas in
 
@@ -237,11 +229,10 @@ Kraven på posten för `se.partee71.fonder`:
 
 ---
 
-## Steg 4 — Google Cloud: medgivandeskärm och Drive API
+## Steg 4 — Google Cloud: medgivandeskärm
 
 Firebase-projektet **är** ett Google Cloud-projekt, så allt här är redan uppsatt för
-Dagboken och gäller Fonder automatiskt. Verifiera ändå — ett saknat scope visar sig annars
-först som en 403 långt in i backup-flödet, utan att något säger varför.
+Dagboken och gäller Fonder automatiskt. Verifiera ändå.
 
 Öppna [Google Cloud Console](https://console.cloud.google.com/) och välj projektet
 **`dagboken-711d2`** i projektväljaren högst upp. Kontrollera projekt-ID:t, inte namnet:
@@ -255,34 +246,15 @@ flera projekt kan heta "Dagboken".
 **1. Medgivandeskärmen (Branding + Audience).** Ska redan finnas.
 
 - *Audience* → **Publishing status: Testing**, och din egen Google-adress under
-  **Test users**. Står den på *In production* utan att appen är verifierad av Google
-  slutar `drive.appdata` fungera — sätt tillbaka den till Testing.
+  **Test users**.
 - *Branding* → **App name**. Det är den här strängen som visas i kontoväljaren när man
   loggar in i **båda** apparna. Vill du slippa "Dagboken" i Fonders inloggningsruta byter
   du den till något gemensamt, t.ex. `partee71`. Ändringen slår igenom på Dagboken också,
   och kan ta några minuter.
 
-**2. Drive API.** *APIs & Services → Enabled APIs & services* → **Google Drive API** ska
-stå i listan. Saknas den: *Library* → sök `Google Drive API` → **Enable**.
-
-**3. Scopet `drive.appdata`.** *Google Auth Platform → Data access* (tidigare *OAuth
-consent screen → Scopes*) → i listan över tillagda scopes ska
-`https://www.googleapis.com/auth/drive.appdata` finnas. Saknas det: **Add or remove
-scopes** → filtrera på `drive.appdata` → kryssa i → **Update** → **Save**.
-
-**4. Klienterna.** *Google Auth Platform → Clients* ska nu innehålla två nya Android-
+**2. Klienterna.** *Google Auth Platform → Clients* ska nu innehålla två nya Android-
 klienter för `se.partee71.fonder` (en per SHA-1), utöver Dagbokens och projektets enda
 webbklient. De skapades av steg 3 — du ska inte lägga till dem för hand här.
-
-`drive.appdata` ger appen bara dess egen dolda mapp i användarens Drive — inte
-användarens filer, och inte läsrättigheter till något appen inte själv skrivit. Så länge
-publiceringsstatusen är **Testing** och du står som testanvändare krävs ingen
-Google-verifiering. Publicerar du appen bredare senare måste medgivandeskärmen granskas
-av Google först.
-
-Scopet begärs vid körning via `Identity.getAuthorizationClient(...)` — separat från
-inloggningen, första gången backupen används. Inloggningen i steg 3 räcker alltså inte;
-utan scopet svarar Drive med 403.
 
 ---
 
@@ -300,37 +272,9 @@ detaljer värda att känna till om något krånglar:
   Firebase-session som nu persisteras där — en session ska varken till molnet eller till
   en ny enhet.
 
-**Drive-backup (TP-7 steg 2)** — beroendena är deklarerade i `gradle/libs.versions.toml`
-men **inte inkopplade**; det görs i sitt eget issue:
-
-- Beroenden att koppla in: `google.auth.play.services`, `google.api.client.android`,
-  `google.api.services.drive`
-- `DriveBackupRepository` implementerar samma `BackupRepository`-interface som
-  `FirestoreBackupRepository` — kontraktet är en **sträng**, så formatet (`BackupPayload`/
-  `BackupSerializer`) och rundturstestet är oförändrade. Bara transporten byts.
-- **`appDataFolder` delas med Dagboken** (samma Cloud-projekt). Det är ett datasäkerhetskrav
-  (regel 1), inte en stilfråga:
-  - filnamnen prefixas `fonder-backup-`
-  - **varje** `files().list()` filtrerar på det prefixet —
-    `name contains 'fonder-backup-' and trashed = false`, aldrig en obefiltrerad listning
-  - gallringen ("behåll de N senaste") körs mot den filtrerade listan. Dagboken gör redan
-    så åt sitt håll; en obefiltrerad `drop(n).forEach { delete }` här skulle radera
-    Dagbokens säkerhetskopior utan väg tillbaka.
-  - `trashed = false` behövs för att papperskorgade filer ligger kvar i mappen och annars
-    matchar namnfrågan — en raderad backup skulle räknas som "senaste".
-- `proguard-rules.pro` behöver keeps för Google API-klienten, som annars krymps bort i
-  release:
-
-  ```proguard
-  -keep class com.google.api.** { *; }
-  -keep class com.google.apis.** { *; }
-  -dontwarn com.google.api.**
-  -dontwarn com.google.apis.**
-  -dontwarn org.apache.http.**
-  ```
-
-  `app/build.gradle.kts` har redan `packaging`-exkluderingarna
-  (`META-INF/DEPENDENCIES`, `INDEX.LIST`, `*.SF/DSA/RSA`) som Google API-klienten kräver.
+**Drive-backup (TP-7 steg 2)** — byggd i issue #110 och borttagen i #341 steg E. Drive-klienten,
+Drive-scopet och R8-reglerna för Google API-klienten är borta (`play-services-auth` står kvar för inloggningen); Fonders gamla
+kopior ligger kvar i projektets dolda `appDataFolder`; appen läser dem inte längre.
 
 ---
 
@@ -342,9 +286,6 @@ men **inte inkopplade**; det görs i sitt eget issue:
 | `default_web_client_id` går inte att resolva | `client_type: 3` saknas i JSON-filen | aktivera Google under Authentication, ladda ner filen på nytt |
 | Inloggning funkar i debug men inte i release | releasenyckelns SHA-1 saknas | lägg till fingeravtrycket, ladda ner ny JSON |
 | `GetCredentialException: no credentials available` | ingen SHA-1-koppling, eller inget Google-konto på enheten | kontrollera `client_type: 1` för rätt fingeravtryck |
-| Drive svarar 403 | Drive API inte aktiverat, eller scopet inte tillagt | steg 4.2 och 4.3 |
-| Drive-auktoriseringen frågar om och om igen | appen står som Testing → token kort livslängd | förväntat; scopet begärs på nytt vid behov |
 | Kontoväljaren säger "Dagboken" när man loggar in i Fonder | gemensam medgivandeskärm, appnamnet är projektets | förväntat; byt *Branding → App name* i steg 4.1 om det stör |
-| Dagbokens backupfiler dyker upp i Fonders lista | gemensam `appDataFolder`, ofiltrerad listning | prefixfiltrera frågan — se steg 5 |
 | SHA-1:t avvisas: "already in use by another project" | fingeravtrycket är registrerat i ett annat Cloud-projekt | ta bort det där först; ett SHA-1 kan bara ligga i ett projekt |
 | APK:n går inte att installera över en tidigare | annan signeringsnyckel | samma `fonder.jks` som förra släppet, alltid |

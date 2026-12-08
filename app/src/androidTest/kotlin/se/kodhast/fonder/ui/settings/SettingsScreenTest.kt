@@ -18,7 +18,6 @@ import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.repository.RestoreSummary
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.ui.theme.FonderTheme
 
@@ -351,7 +350,7 @@ class SettingsScreenTest {
         assertEquals(1, opened)
     }
 
-    // --- Säkerhetskopiering: Drive och fil (SET-6, SET-7, HEM-12) ---
+    // --- Säkerhetskopiering till fil (SET-6, HEM-12) ---
 
     @Test
     fun visar_att_ingen_sakerhetskopia_gjorts_an() {
@@ -363,76 +362,30 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun visar_datum_och_mal_for_senaste_sakerhetskopia() {
+    fun visar_datum_for_senaste_sakerhetskopia() {
         composeRule.setContent {
             FonderTheme {
                 SettingsContent(
                     state = SettingsUiState(
-                        lastBackup = BackupRecord(1710504000000L, BackupTarget.DRIVE, fingerprint = "x", transactionCount = 1)
+                        lastBackup = BackupRecord(1710504000000L, fingerprint = "x", transactionCount = 1)
                     )
                 )
             }
         }
 
         composeRule.onNodeWithText("Senaste säkerhetskopia:", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Senaste säkerhetskopia: 2024-03-15, Google Drive").assertExists()
+        composeRule.onNodeWithText("Senaste säkerhetskopia: 2024-03-15").assertExists()
         composeRule.onNodeWithText("Ingen säkerhetskopia har gjorts än.").assertDoesNotExist()
     }
 
     @Test
-    fun kortet_lovar_ingen_automatisk_kopia() {
+    fun kortet_sager_att_datan_ligger_i_kontot_och_att_filen_ar_en_egen_kopia() {
         composeRule.setContent { FonderTheme { SettingsContent(state = SettingsUiState()) } }
 
-        composeRule.onNodeWithText("Inget sparas automatiskt", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("en gång per dygn", substring = true).assertDoesNotExist()
-    }
-
-    @Test
-    fun raden_om_saknad_tillatelse_visas_bara_nar_den_behovs() {
-        composeRule.setContent {
-            FonderTheme { SettingsContent(state = SettingsUiState(driveBackupNeedsAuth = true)) }
-        }
-
-        composeRule.onNodeWithText("behöver din tillåtelse", substring = true).performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun sakerhetskopiera_till_drive_anropar_callbacken() {
-        var backups = 0
-        composeRule.setContent {
-            FonderTheme { SettingsContent(state = SettingsUiState(), onBackupToDrive = { backups++ }) }
-        }
-
-        composeRule.onNodeWithText("Säkerhetskopiera till Drive").performScrollTo().performClick()
-
-        assertEquals(1, backups)
-    }
-
-    @Test
-    fun drive_knapparna_ar_slackta_medan_en_korning_pagar() {
-        composeRule.setContent {
-            FonderTheme { SettingsContent(state = SettingsUiState(backupInProgress = true)) }
-        }
-
-        composeRule.onNodeWithText("Säkerhetskopiera till Drive").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithText("Återställ från Drive").performScrollTo().assertIsNotEnabled()
-    }
-
-    @Test
-    fun aterstall_fran_drive_kraver_bekraftelse_forst() {
-        // Samma princip som filåterställningen: den ersätter all data, och frågan ska ställas
-        // innan något händer — inte efteråt.
-        var restores = 0
-        composeRule.setContent {
-            FonderTheme { SettingsContent(state = SettingsUiState(), onRestoreFromDrive = { restores++ }) }
-        }
-
-        composeRule.onNodeWithText("Återställ från Drive").performScrollTo().performClick()
-        assertEquals(0, restores)
-
-        composeRule.onNodeWithText("Återställ från säkerhetskopia?").assertExists()
-        composeRule.onNodeWithText("Återställ").performClick()
-        assertEquals(1, restores)
+        composeRule.onNodeWithText("sparas i ditt konto", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("egen kopia till en fil", substring = true).assertIsDisplayed()
+        // Drive-backupen är borttagen (#341 steg E).
+        composeRule.onNodeWithText("Drive", substring = true).assertDoesNotExist()
     }
 
     // --- Navigerande rader och kontot (UI-19) ---

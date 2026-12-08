@@ -3,7 +3,6 @@ package se.kodhast.fonder.ui.settings
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +36,6 @@ import java.time.format.DateTimeFormatter
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
@@ -125,21 +123,6 @@ fun SettingsScreen(
         )
     }
 
-    // Drive-scopet begärs skilt från inloggningen och kan kräva att användaren godkänner det i
-    // Googles egen ruta. Den startas som en PendingIntent — därför måste den vägen gå via
-    // aktiviteten och inte via tillståndet (samma mekanik som SAF-väljarna ovan).
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult()
-    ) {
-        // Utfallet rapporteras inte tillförlitligt av Identity-API:t. Flaggan rensas och nästa
-        // körning får avgöra — ett kvarliggande "behöver tillåtelse" efter ett beviljande är
-        // värre än ett som dyker upp igen.
-        viewModel.onEvent(SettingsEvent.DriveAuthorizationResolved)
-    }
-    val launchDriveAuth: (android.app.PendingIntent) -> Unit = { pendingIntent ->
-        driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
-    }
-
     // Notiser (issue #311): behörigheten läses vid varje återkomst till skärmen — den kan ha ändrats i
     // systemets inställningar — och systemets fråga ställs bara när reglaget slås på, aldrig vid appstart.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -183,8 +166,6 @@ fun SettingsScreen(
         onExportBackup = { exportPicker.launch("fonder-backup-${LocalDate.now()}.json") },
         onRestoreBackup = { restorePicker.launch(BACKUP_MIME_TYPES) },
         onBackupMessageDismiss = { viewModel.onEvent(SettingsEvent.BackupMessageDismissed) },
-        onBackupToDrive = { viewModel.onEvent(SettingsEvent.BackupToDrive(launchDriveAuth)) },
-        onRestoreFromDrive = { viewModel.onEvent(SettingsEvent.RestoreFromDrive(launchDriveAuth)) },
         onClearDatabase = { viewModel.onEvent(SettingsEvent.ClearDatabase) },
         onClearedMessageDismiss = { viewModel.onEvent(SettingsEvent.ClearedMessageDismissed) },
         scrollToBackup = scrollToBackup,
@@ -218,8 +199,6 @@ fun SettingsContent(
     onExportBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
     onBackupMessageDismiss: () -> Unit = {},
-    onBackupToDrive: () -> Unit = {},
-    onRestoreFromDrive: () -> Unit = {},
     onClearDatabase: () -> Unit = {},
     onClearedMessageDismiss: () -> Unit = {},
     scrollToBackup: Boolean = false,
@@ -240,7 +219,6 @@ fun SettingsContent(
     // rememberSaveable: en bekräftelsedialog ska inte försvinna tyst vid rotation (issue #78).
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var showRestoreConfirm by rememberSaveable { mutableStateOf(false) }
-    var showDriveRestoreConfirm by rememberSaveable { mutableStateOf(false) }
 
     // Inställningarnas ram från android-ui (UI-19): topprad, grupprubrik över varje kort, samma avstånd som
     // i ReseApoteket och Dagboken. Bakgrundsjobb syns som prickarna i toppraden, inte som en snurra i ett kort.
@@ -401,8 +379,8 @@ fun SettingsContent(
                     .bringIntoViewRequester(backupBringIntoView)
                     .testTag(SETTINGS_BACKUP_CARD_TEST_TAG)
             ) {
-                // En rad för båda transporterna: det är samma kopia, och det är den Hems
-                // påminnelse (HEM-12) räknar från.
+                // Kopian till fil är appens enda egna säkerhetskopia sedan Drive togs bort (#341
+                // steg E); det är den Hems påminnelse (HEM-12) räknar från.
                 ItemRowText(title = null, subtitle = stringResource(R.string.settings_backup_body), modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
                 ItemRow(
                     title = stringResource(R.string.settings_backup_file_title),
@@ -425,32 +403,6 @@ fun SettingsContent(
                                 AppButton(
                                     text = stringResource(R.string.settings_backup_restore_button),
                                     onClick = { showRestoreConfirm = true },
-                                    enabled = !state.backupInProgress,
-                                    variant = ButtonVariant.Text
-                                )
-                            }
-                        }
-                    }
-                )
-                // Molnbackupen (SET-7) ligger i samma kort som filbackupen, inte i ett eget:
-                // det är samma data och samma kontrakt, bara en annan transport. Två kort hade
-                // antytt två sorters säkerhetskopia.
-                AppDivider()
-                ItemRow(
-                    title = stringResource(R.string.settings_drive_backup_title),
-                    subtitle = stringResource(R.string.settings_drive_backup_body),
-                    below = {
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            if (state.driveBackupNeedsAuth) FieldError(stringResource(R.string.settings_drive_backup_needs_auth))
-                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                                AppButton(
-                                    text = stringResource(R.string.settings_drive_backup_button),
-                                    onClick = onBackupToDrive,
-                                    enabled = !state.backupInProgress
-                                )
-                                AppButton(
-                                    text = stringResource(R.string.settings_drive_restore_button),
-                                    onClick = { showDriveRestoreConfirm = true },
                                     enabled = !state.backupInProgress,
                                     variant = ButtonVariant.Text
                                 )
@@ -497,21 +449,6 @@ fun SettingsContent(
         )
     }
 
-    // Samma bekräftelse som filåterställningen, och med flit samma text: det är samma
-    // ersättning av samma data, bara från en annan plats.
-    if (showDriveRestoreConfirm) {
-        ConfirmDialog(
-            title = stringResource(R.string.backup_restore_confirm_title),
-            message = stringResource(R.string.backup_restore_confirm_body),
-            confirmLabel = stringResource(R.string.backup_restore_confirm_button),
-            onConfirm = {
-                showDriveRestoreConfirm = false
-                onRestoreFromDrive()
-            },
-            onDismiss = { showDriveRestoreConfirm = false }
-        )
-    }
-
     // Bekräftelsen kommer före filväljaren, inte efter: en återställning ersätter all data, och
     // frågan ska ställas innan användaren är mitt i ett val (samma ordning som farozonen).
     if (showRestoreConfirm) {
@@ -532,11 +469,7 @@ fun SettingsContent(
 private fun lastBackupText(record: BackupRecord?): String {
     if (record == null) return stringResource(R.string.settings_backup_never)
     val date = BackupReminderCalc.formatDate(record.epochMillis)
-    return when (record.target) {
-        BackupTarget.DRIVE -> stringResource(R.string.format_settings_backup_last, date, stringResource(R.string.backup_target_drive))
-        BackupTarget.FILE -> stringResource(R.string.format_settings_backup_last, date, stringResource(R.string.backup_target_file))
-        null -> stringResource(R.string.format_settings_backup_last_date_only, date)
-    }
+    return stringResource(R.string.format_settings_backup_last_date_only, date)
 }
 
 @Composable
@@ -550,10 +483,6 @@ private fun backupMessageText(message: BackupMessage): String = when (message) {
         message.summary.suggestionRecords,
         message.summary.switchWatches
     )
-
-    BackupMessage.DriveSaved -> stringResource(R.string.drive_backup_success)
-
-    BackupMessage.DriveEmpty -> stringResource(R.string.drive_backup_empty)
 
     // Texten ur den enda felmappningen (DataError.toMessage(), NFR-6).
     is BackupMessage.Failed -> stringResource(message.error.message)

@@ -485,7 +485,7 @@
     <string name="theme_light">Ljust</string>
     <string name="theme_dark">Mörkt</string>
     <string name="theme_auto">Auto</string>
-    <string name="account_sign_in_note">För säkerhetskopia på Drive</string>
+    <string name="account_sign_in_note">Dina fonder sparas i ditt konto</string>
     <string name="sign_in_failed">Inloggningen misslyckades. Försök igen.</string>
     <string name="sign_in_failed_no_credential">Inget Google-konto hittades på enheten. Lägg till ett konto i Androids inställningar och försök igen.</string>
     <!-- Kursuppdatering (SET-2, issue #27) -->
@@ -697,12 +697,9 @@
     <!-- Töm databas (farozon i Inställningar) -->
     <string name="settings_danger_section">Farozon</string>
     <string name="settings_backup_section">Säkerhetskopiering</string>
-    <string name="settings_backup_body">Spara alla fonder, transaktioner, riskprofil, kontotyp och inspelade bytesförslag till Google Drive eller till en fil. Inget sparas automatiskt — Översikten påminner när något har ändrats sedan senaste kopian. Cachade kurser och fondfakta ingår inte — de hämtas om automatiskt. Filen är oskyddad text: spara den någonstans du litar på.</string>
+    <string name="settings_backup_body">Dina fonder och transaktioner sparas i ditt konto. Här kan du dessutom spara en egen kopia till en fil: alla fonder, transaktioner, riskprofil, kontotyp och inspelade bytesförslag. Översikten påminner när något har ändrats sedan senaste kopian. Cachade kurser och fondfakta ingår inte — de hämtas om automatiskt. Filen är oskyddad text: spara den någonstans du litar på.</string>
     <string name="settings_backup_never">Ingen säkerhetskopia har gjorts än.</string>
-    <string name="format_settings_backup_last">Senaste säkerhetskopia: %1$s, %2$s</string>
     <string name="format_settings_backup_last_date_only">Senaste säkerhetskopia: %1$s</string>
-    <string name="backup_target_drive">Google Drive</string>
-    <string name="backup_target_file">fil</string>
     <string name="settings_backup_export_button">Exportera till fil</string>
     <string name="settings_backup_restore_button">Återställ från fil</string>
     <string name="backup_export_success">Säkerhetskopian har sparats.</string>
@@ -710,15 +707,6 @@
     <string name="format_backup_restore_success">Återställt: %1$d fonder, %2$d transaktioner, %3$d inspelade förslag och %4$d bevakade byten.</string>
     <string name="backup_restore_failed_unreadable">Filen kunde inte läsas som en säkerhetskopia. Ingenting har ändrats.</string>
     <string name="backup_restore_failed_version">Filen kommer från en nyare version av appen och kan inte läsas. Ingenting har ändrats.</string>
-    <string name="settings_drive_backup_title">Molnbackup till Google Drive</string>
-    <string name="settings_drive_backup_body">Samma innehåll som filexporten, skrivet till en dold mapp i din Google Drive som bara Fonder kommer åt. Kräver att du är inloggad. De fem senaste kopiorna behålls.</string>
-    <string name="settings_drive_backup_needs_auth">Fonder behöver din tillåtelse att använda Google Drive. Tryck på Säkerhetskopiera till Drive så frågar Google.</string>
-    <string name="settings_drive_backup_button">Säkerhetskopiera till Drive</string>
-    <string name="settings_drive_restore_button">Återställ från Drive</string>
-    <string name="drive_backup_success">Säkerhetskopian har skrivits till Google Drive.</string>
-    <string name="drive_backup_empty">Det finns ingen molnbackup att återställa från.</string>
-    <string name="drive_backup_signed_out">Logga in med Google först — molnbackupen behöver ett konto att skriva till.</string>
-    <string name="drive_backup_failed">Kunde inte nå Google Drive. Ingenting har ändrats. Försök igen.</string>
     <string name="backup_restore_confirm_title">Återställ från säkerhetskopia?</string>
     <string name="backup_restore_confirm_button">Återställ</string>
     <string name="backup_restore_confirm_body">Alla fonder, transaktioner, riskprofil, kontotyp och inspelade bytesförslag ersätts med innehållet i filen. Det som finns i appen nu går förlorat.</string>

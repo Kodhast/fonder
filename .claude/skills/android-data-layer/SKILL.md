@@ -182,7 +182,6 @@ class ArticleRepository(private val api: NewsApi) {
 - **`MedicinerRepository`** — Room-backed, exposes `allMediciner`, `allRecept`, `allFavoriter` flows
 - **`PreferencesRepository`** — DataStore-backed, exposes `isDarkTheme`, `dynamicColor`, `aktivitetOptions`, `symptomOptions` flows
 - **`FirebaseAuthRepository`** — Firebase Auth + Credential Manager, `authStateFlow: Flow<FirebaseUser?>`
-- **`DriveBackupRepository`** — Google Drive APPDATA via OAuth 2.0, `uploadBackup()`, `listBackups()`, `downloadBackup()`
 
 ## Checklist
 

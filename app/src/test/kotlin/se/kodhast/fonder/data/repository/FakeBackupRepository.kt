@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 /**
- * Delad fake för [BackupRepository] — Inställningar (SET-6/SET-7), Hems påminnelse (HEM-12) och
+ * Delad fake för [BackupRepository] — Inställningar (SET-6), Hems påminnelse (HEM-12) och
  * [BackupStatusRepository] i JVM. [payload] är kontraktets innehåll "just nu"; varje ändring av
  * den signalerar [observeChanges], precis som en skrivning i Room eller DataStore gör.
  */

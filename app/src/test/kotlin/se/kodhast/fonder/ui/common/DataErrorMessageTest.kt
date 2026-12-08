@@ -24,8 +24,6 @@ class DataErrorMessageTest {
         DataError.BackupUnsupportedVersion,
         DataError.BackupUnreadable,
         DataError.BackupExportFailed,
-        DataError.DriveSignedOut,
-        DataError.DriveFailed,
         DataError.NotFound,
         DataError.Unknown
     )
@@ -51,15 +49,13 @@ class DataErrorMessageTest {
     }
 
     @Test
-    fun `inloggningen, sakerhetskopian och Drive behaller Installningars texter`() {
+    fun `inloggningen och sakerhetskopian behaller Installningars texter`() {
         mapOf(
             DataError.SignInNoCredential to se.kodhast.fonder.R.string.sign_in_failed_no_credential,
             DataError.SignInFailed to se.kodhast.fonder.R.string.sign_in_failed,
             DataError.BackupUnsupportedVersion to se.kodhast.fonder.R.string.backup_restore_failed_version,
             DataError.BackupUnreadable to se.kodhast.fonder.R.string.backup_restore_failed_unreadable,
-            DataError.BackupExportFailed to se.kodhast.fonder.R.string.backup_export_failed,
-            DataError.DriveSignedOut to se.kodhast.fonder.R.string.drive_backup_signed_out,
-            DataError.DriveFailed to se.kodhast.fonder.R.string.drive_backup_failed
+            DataError.BackupExportFailed to se.kodhast.fonder.R.string.backup_export_failed
         ).forEach { (error, text) -> assertEquals(error.toString(), text, error.toMessage()) }
     }
 }

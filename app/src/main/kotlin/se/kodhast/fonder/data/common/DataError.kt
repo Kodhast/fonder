@@ -5,11 +5,10 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import se.kodhast.fonder.data.auth.SignInException
 import se.kodhast.fonder.data.repository.BackupFormatException
-import se.kodhast.fonder.data.repository.DriveResult
 
 /**
  * Alla fel från datalagret, mappade en gång: Room, Firestore (ADR-002), de externa källorna (Handelsbanken, Avanza,
- * Riksbanken), importerna, inloggningen, säkerhetskopian och Drive. UI visar dem via [AppErrors]
+ * Riksbanken), importerna, inloggningen och säkerhetskopian. UI visar dem via [AppErrors]
  * och `DataError.toMessage()` i `ui/common` (NFR-6).
  */
 sealed class DataError : Exception() {
@@ -46,14 +45,8 @@ sealed class DataError : Exception() {
     /** Säkerhetskopian gick inte att läsa eller tolka ([BackupFormatException.Reason.UNREADABLE], SET-6). */
     data object BackupUnreadable : DataError()
 
-    /** Säkerhetskopian gick inte att skapa eller skriva dit användaren valt (SET-6, SET-7). */
+    /** Säkerhetskopian gick inte att skapa eller skriva dit användaren valt (SET-6). */
     data object BackupExportFailed : DataError()
-
-    /** Ingen är inloggad, så Drive går inte att nå ([DriveResult.NoAccount], SET-7). */
-    data object DriveSignedOut : DataError()
-
-    /** Drive svarade med ett fel ([DriveResult.Error], SET-7). */
-    data object DriveFailed : DataError()
 
     /** Det som efterfrågas finns inte (längre). Ett nytt försök hjälper inte. */
     data object NotFound : DataError()
@@ -94,13 +87,6 @@ sealed class DataError : Exception() {
             }
 
             else -> Unknown
-        }
-
-        /** Drives svar som fel, eller `null` för ett svar som inte är ett fel (SET-7). */
-        fun of(result: DriveResult<*>): DataError? = when (result) {
-            DriveResult.NoAccount -> DriveSignedOut
-            is DriveResult.Error -> DriveFailed
-            is DriveResult.Success, DriveResult.NoBackupFound, is DriveResult.NeedsAuthorization -> null
         }
     }
 }

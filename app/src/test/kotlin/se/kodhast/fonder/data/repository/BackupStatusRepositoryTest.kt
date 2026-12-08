@@ -16,11 +16,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.testing.testPreferences
 
-/** HEM-12/SET-7: anteckningen av en kopia och påminnelsen som räknas ur den. */
+/** HEM-12/SET-6: anteckningen av en kopia och påminnelsen som räknas ur den. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupStatusRepositoryTest {
 
@@ -40,16 +39,15 @@ class BackupStatusRepositoryTest {
     private val withData = BackupPayload(exportedAtEpochMillis = 0, funds = listOf(Fund(fundId = "SHB1", name = "Fond A")))
 
     @Test
-    fun `recordBackup sparar datum, mal, fingeravtryck och antal`() = runTest(dispatcher) {
+    fun `recordBackup sparar datum, fingeravtryck och antal`() = runTest(dispatcher) {
         val preferences = preferences()
         backup.payload.value = withData
         val repo = BackupStatusRepository(backup, preferences)
 
-        repo.recordBackup(BackupSerializer.encode(withData), BackupTarget.FILE, nowEpochMillis = 1_700_000_000_000L)
+        repo.recordBackup(BackupSerializer.encode(withData), nowEpochMillis = 1_700_000_000_000L)
 
         val record = repo.lastBackup.first()!!
         assertEquals(1_700_000_000_000L, record.epochMillis)
-        assertEquals(BackupTarget.FILE, record.target)
         assertEquals(BackupFingerprint.of(withData), record.fingerprint)
         assertEquals(0, record.transactionCount)
     }
@@ -62,7 +60,7 @@ class BackupStatusRepositoryTest {
         backup.payload.value = withData.copy(funds = withData.funds + Fund(fundId = "SHB2", name = "Fond B"))
         val repo = BackupStatusRepository(backup, preferences())
 
-        repo.recordBackup(exported, BackupTarget.DRIVE)
+        repo.recordBackup(exported)
 
         assertEquals(BackupFingerprint.of(withData), repo.lastBackup.first()!!.fingerprint)
         repo.reminder.test {
@@ -76,7 +74,7 @@ class BackupStatusRepositoryTest {
     fun `en olasbar strang antecknas inte`() = runTest(dispatcher) {
         val repo = BackupStatusRepository(backup, preferences())
 
-        repo.recordBackup("inte json", BackupTarget.FILE)
+        repo.recordBackup("inte json")
 
         assertNull(repo.lastBackup.first())
     }

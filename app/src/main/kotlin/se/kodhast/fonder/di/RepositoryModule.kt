@@ -28,7 +28,6 @@ import se.kodhast.fonder.data.repository.AvanzaFundMetadataRepository
 import se.kodhast.fonder.data.repository.AvanzaInstrumentSearchRepository
 import se.kodhast.fonder.data.repository.BackupRepository
 import se.kodhast.fonder.data.repository.DeviceStorage
-import se.kodhast.fonder.data.repository.DriveBackupRepository
 import se.kodhast.fonder.data.repository.FirestoreBackupRepository
 import se.kodhast.fonder.data.repository.FirestoreSuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.FirestoreSuggestionRecordRepository
@@ -37,7 +36,6 @@ import se.kodhast.fonder.data.repository.FirestoreTransactionRepository
 import se.kodhast.fonder.data.repository.FundExposureRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
-import se.kodhast.fonder.data.repository.GoogleDriveBackupRepository
 import se.kodhast.fonder.data.repository.HandelsbankenFundPriceRepository
 import se.kodhast.fonder.data.repository.InstrumentSearchRepository
 import se.kodhast.fonder.data.repository.RoomDeviceStorage
@@ -102,9 +100,6 @@ abstract class RepositoryModule {
 
     @Binds
     abstract fun bindBackupRepository(impl: FirestoreBackupRepository): BackupRepository
-
-    @Binds
-    abstract fun bindDriveBackupRepository(impl: GoogleDriveBackupRepository): DriveBackupRepository
 
     @Binds
     abstract fun bindAuthRepository(impl: FirebaseAuthRepository): AuthRepository

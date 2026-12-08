@@ -439,7 +439,7 @@ private fun FlaggedFundRow(flagged: FlaggedHolding, onClick: () -> Unit) {
 /**
  * Påminnelsen om att säkerhetskopiera (HEM-12) — undertexten säger hur många transaktioner som
  * tillkommit och när senaste kopian togs, eller att ingen finns. Knappen leder till
- * Inställningars säkerhetskopiering; själva kopian tas där (SET-6, SET-7). android-ui:s [NoticeBanner] i kopparton.
+ * Inställningars säkerhetskopiering; själva kopian tas där (SET-6). android-ui:s [NoticeBanner] i kopparton.
  */
 @Composable
 private fun BackupReminderBanner(reminder: BackupReminder, onOpenBackup: () -> Unit) {

@@ -1,6 +1,5 @@
 package se.kodhast.fonder.ui.settings
 
-import android.app.PendingIntent
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,8 +23,6 @@ import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.BackupFormatException
 import se.kodhast.fonder.data.repository.BackupRepository
 import se.kodhast.fonder.data.repository.BackupStatusRepository
-import se.kodhast.fonder.data.repository.DriveBackupRepository
-import se.kodhast.fonder.data.repository.DriveResult
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.RestoreSummary
@@ -33,7 +30,6 @@ import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.ThemeMode
@@ -50,16 +46,9 @@ sealed interface BackupMessage {
     data object Exported : BackupMessage
     data class Restored(val summary: RestoreSummary) : BackupMessage
 
-    /** Molnbackupen lyckades (SET-7). */
-    data object DriveSaved : BackupMessage
-
-    /** Ingen kopia fanns i Drive att återställa från. */
-    data object DriveEmpty : BackupMessage
-
     /**
-     * Exporten, återställningen eller Drive misslyckades — orsaken (`DataError.BackupExportFailed`,
-     * `BackupUnsupportedVersion`/`BackupUnreadable` för "nyare app" respektive "trasig fil",
-     * `DriveSignedOut`/`DriveFailed`) och texten kommer ur den enda felmappningen (NFR-6), så
+     * Exporten eller återställningen misslyckades — orsaken (`DataError.BackupExportFailed`,
+     * `BackupUnsupportedVersion`/`BackupUnreadable` för "nyare app" respektive "trasig fil") och texten kommer ur den enda felmappningen (NFR-6), så
      * olika åtgärder för användaren får olika besked.
      */
     data class Failed(val error: UiError) : BackupMessage
@@ -92,10 +81,8 @@ data class SettingsUiState(
      * tyst behålla den gamla referensen.
      */
     val benchmarkPickFailed: Boolean = false,
-    /** Senaste lyckade säkerhetskopia eller återställning, till Drive eller fil — null om ingen gjorts (SET-7, HEM-12). */
+    /** Senaste lyckade säkerhetskopia till fil eller återställning från fil — null om ingen gjorts (SET-6, HEM-12). */
     val lastBackup: BackupRecord? = null,
-    /** Sant när Drive-scopet saknas — kortet erbjuder då knappen som löser det (SET-7). */
-    val driveBackupNeedsAuth: Boolean = false,
     /**
      * Reglaget Notiser (issue #311): inställningen **och** behörigheten. En återställd backup på en ny
      * telefon (inställningen på, ingen behörighet) visar av, utan att något skrivs.
@@ -115,8 +102,7 @@ private data class NotificationPermission(val granted: Boolean = false, val deni
 private data class BackupState(
     val inProgress: Boolean = false,
     val message: BackupMessage? = null,
-    val lastBackup: BackupRecord? = null,
-    val driveNeedsAuth: Boolean = false
+    val lastBackup: BackupRecord? = null
 )
 
 /** Användarens handlingar på Inställningar, till [SettingsViewModel.onEvent]. */
@@ -154,15 +140,6 @@ sealed interface SettingsEvent {
     /** Kvitterar backup-meddelandet. */
     data object BackupMessageDismissed : SettingsEvent
 
-    /** Säkerhetskopierar till Drive nu (SET-7). */
-    data class BackupToDrive(val onNeedsAuthorization: (PendingIntent) -> Unit) : SettingsEvent
-
-    /** Återställer från den senaste kopian i Drive (SET-7). */
-    data class RestoreFromDrive(val onNeedsAuthorization: (PendingIntent) -> Unit) : SettingsEvent
-
-    /** Användaren har kommit tillbaka från Googles ruta för Drive-tillåtelsen. */
-    data object DriveAuthorizationResolved : SettingsEvent
-
     /** Reglaget Notiser (issue #311). Slås det på har skärmen redan sett till att behörigheten finns. */
     data class SetNotificationsEnabled(val enabled: Boolean) : SettingsEvent
 
@@ -181,7 +158,6 @@ class SettingsViewModel @Inject constructor(
     private val backupRepository: BackupRepository,
     private val fundPriceRepository: FundPriceRepository,
     private val fundMetadataRepository: FundMetadataRepository,
-    private val driveBackupRepository: DriveBackupRepository,
     private val backupStatusRepository: BackupStatusRepository,
     private val tradingPlatformSwitch: TradingPlatformSwitch
 ) : ViewModel() {
@@ -196,10 +172,9 @@ class SettingsViewModel @Inject constructor(
      */
     private val backupState: Flow<BackupState> = combine(
         backupProgress,
-        backupStatusRepository.lastBackup,
-        preferences.driveBackupNeedsAuth
-    ) { progress, lastBackup, needsAuth ->
-        progress.copy(lastBackup = lastBackup, driveNeedsAuth = needsAuth)
+        backupStatusRepository.lastBackup
+    ) { progress, lastBackup ->
+        progress.copy(lastBackup = lastBackup)
     }
     private var backupJob: Job? = null
     private val benchmarkPickFailed = MutableStateFlow(false)
@@ -233,8 +208,7 @@ class SettingsViewModel @Inject constructor(
                 accountType = accountType,
                 backupInProgress = backup.inProgress,
                 backupMessage = backup.message,
-                lastBackup = backup.lastBackup,
-                driveBackupNeedsAuth = backup.driveNeedsAuth
+                lastBackup = backup.lastBackup
             )
         }.combine(combine(preferences.switchWatchTtlDays, preferences.tradingPlatform, ::Pair)) { state, (ttlDays, platform) ->
             state.copy(switchWatchTtlDays = ttlDays, tradingPlatform = platform)
@@ -267,9 +241,6 @@ class SettingsViewModel @Inject constructor(
             is SettingsEvent.Export -> export(event.write)
             is SettingsEvent.Restore -> restore(event.read)
             SettingsEvent.BackupMessageDismissed -> onBackupMessageDismissed()
-            is SettingsEvent.BackupToDrive -> backupToDrive(event.onNeedsAuthorization)
-            is SettingsEvent.RestoreFromDrive -> restoreFromDrive(event.onNeedsAuthorization)
-            SettingsEvent.DriveAuthorizationResolved -> onDriveAuthorizationResolved()
             is SettingsEvent.SetNotificationsEnabled -> setNotificationsEnabled(event.enabled)
             is SettingsEvent.NotificationPermissionChecked -> onNotificationPermissionChecked(event.granted)
             SettingsEvent.NotificationPermissionDenied -> onNotificationPermissionDenied()
@@ -446,7 +417,7 @@ class SettingsViewModel @Inject constructor(
                 write(json)
                 json
             }
-            result.onSuccess { json -> recordBackup(json, BackupTarget.FILE) }
+            result.onSuccess { json -> recordBackup(json) }
             backupProgress.update {
                 it.copy(
                     inProgress = false,
@@ -472,7 +443,7 @@ class SettingsViewModel @Inject constructor(
             val message = if (json == null) {
                 BackupMessage.Failed(AppErrors.map(DataError.BackupUnreadable))
             } else {
-                restoreMessage(json, BackupTarget.FILE)
+                restoreMessage(json)
             }
             backupProgress.update { it.copy(inProgress = false, message = message) }
         }
@@ -480,12 +451,11 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Återställer [json] och — när det lyckas — antecknar att enhetens data nu är lika med en
-     * kopia på [target], så Hem inte påminner om en ändring som bara är återställningen själv
-     * (HEM-12). Delad av fil- och Drive-återställningen.
+     * kopia, så Hem inte påminner om en ändring som bara är återställningen själv (HEM-12).
      */
-    private suspend fun restoreMessage(json: String, target: BackupTarget): BackupMessage = backupRepository.restore(json).fold(
+    private suspend fun restoreMessage(json: String): BackupMessage = backupRepository.restore(json).fold(
         onSuccess = {
-            recordBackup(json, target)
+            recordBackup(json)
             BackupMessage.Restored(it)
         },
         onFailure = { error ->
@@ -496,92 +466,17 @@ class SettingsViewModel @Inject constructor(
     )
 
     /**
-     * Antecknar en lyckad kopia (SET-7, HEM-12) ur exakt den sträng som skrevs eller lästes. Ett fel här får inte göra den lyckade kopian
+     * Antecknar en lyckad kopia (SET-6, HEM-12) ur exakt den sträng som skrevs eller lästes. Ett fel här får inte göra den lyckade kopian
      * till ett misslyckande i användarens ögon — värsta utfallet är att Hem påminner en gång för
      * mycket.
      */
-    private suspend fun recordBackup(json: String, target: BackupTarget) {
-        runCatching { backupStatusRepository.recordBackup(json, target) }
+    private suspend fun recordBackup(json: String) {
+        runCatching { backupStatusRepository.recordBackup(json) }
     }
 
     /** Kvitterar backup-meddelandet — en händelse, inte ett tillstånd (samma princip som [onClearedMessageDismissed]). */
     private fun onBackupMessageDismissed() {
         backupProgress.update { it.copy(message = null) }
-    }
-
-    /**
-     * Säkerhetskopierar till Drive nu (SET-7) — det enda sättet, det finns ingen automatisk
-     * körning (HEM-12). Kör i förgrunden så användaren får ett kvitto direkt.
-     *
-     * [onNeedsAuthorization] får den `PendingIntent` som måste startas från aktiviteten när
-     * `drive.appdata` inte är beviljat. Den vägen kan inte gå via tillståndet: en `PendingIntent`
-     * är en engångsåtgärd, inte något som ska ligga kvar och kunna spelas upp vid rotation.
-     */
-    private fun backupToDrive(onNeedsAuthorization: (PendingIntent) -> Unit) {
-        if (backupJob?.isActive == true) return
-        backupJob = viewModelScope.launch {
-            backupProgress.update { it.copy(inProgress = true, message = null) }
-            val message = backupRepository.export().fold(
-                onSuccess = { json ->
-                    val upload = driveBackupRepository.upload(json)
-                    if (upload is DriveResult.Success) recordBackup(json, BackupTarget.DRIVE)
-                    driveMessage(upload, onNeedsAuthorization)
-                },
-                onFailure = { exportFailed() }
-            )
-            backupProgress.update { it.copy(inProgress = false, message = message) }
-        }
-    }
-
-    /**
-     * Återställer från den senaste kopian i Drive (SET-7). **Ersätter** data, precis som
-     * filåterställningen — anropas därför bara bakom samma bekräftelsedialog.
-     */
-    private fun restoreFromDrive(onNeedsAuthorization: (PendingIntent) -> Unit) {
-        if (backupJob?.isActive == true) return
-        backupJob = viewModelScope.launch {
-            backupProgress.update { it.copy(inProgress = true, message = null) }
-            val download = driveBackupRepository.downloadLatest()
-            val message = if (download is DriveResult.Success) {
-                restoreMessage(download.value, BackupTarget.DRIVE)
-            } else {
-                driveMessage(download, onNeedsAuthorization)
-            }
-            backupProgress.update { it.copy(inProgress = false, message = message) }
-        }
-    }
-
-    /**
-     * Översätter ett [DriveResult] till ett meddelande, och lämnar ifrån sig
-     * auktoriseringsintentet på vägen. `NeedsAuthorization` ger **inget** felmeddelande —
-     * användaren möts av Googles ruta i stället, och en röd rad bakom den vore förvirrande.
-     */
-    private suspend fun driveMessage(
-        result: DriveResult<*>,
-        onNeedsAuthorization: (PendingIntent) -> Unit
-    ): BackupMessage? = when (result) {
-        is DriveResult.Success -> BackupMessage.DriveSaved
-
-        DriveResult.NoBackupFound -> BackupMessage.DriveEmpty
-
-        // Ingen inloggad och ett fel från Drive är olika åtgärder — orsaken skiljer dem (NFR-6).
-        DriveResult.NoAccount, is DriveResult.Error -> BackupMessage.Failed(AppErrors.map(DataError.of(result) ?: DataError.DriveFailed))
-
-        is DriveResult.NeedsAuthorization -> {
-            preferences.setDriveBackupNeedsAuth(true)
-            onNeedsAuthorization(result.pendingIntent)
-            null
-        }
-    }
-
-    /**
-     * Kvitterar att Drive-auktoriseringen är löst. Anropas när användaren kommit tillbaka från
-     * Googles ruta — utfallet där rapporteras inte tillförlitligt, så flaggan rensas och nästa
-     * körning får avgöra. Ett kvarliggande "behöver tillåtelse" efter ett beviljande vore värre
-     * än ett som dyker upp igen.
-     */
-    private fun onDriveAuthorizationResolved() {
-        viewModelScope.launch { preferences.setDriveBackupNeedsAuth(false) }
     }
 
     /** Exporten gick inte att skapa eller skriva — samma besked oavsett orsak (SET-6). */

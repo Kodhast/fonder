@@ -97,7 +97,7 @@ databas. Kodhäst har ett gemensamt databasbibliotek, [Kodhast/db](https://githu
 7. **Flytten är engångs och enkel:** obligatorisk export till fil, samma `BackupPayload` till Firestore i batchar,
    läsning tillbaka och antal per samling, markören sist. Room-tabellerna lämnas orörda och tas bort i en senare
    release (steg F). Importen från fil går samma väg.
-8. **Drive-backupen pensioneras** (steg E). Kvar: export och import till fil i appen och den krypterade veckobackupen
+8. **Drive-backupen pensioneras** (steg E, gjort: Drive-klienten och scopet `drive.appdata` är borta; `play-services-auth` står kvar för inloggningen). Kvar: export och import till fil i appen och den krypterade veckobackupen
    i Actions (`backup.yml`: `kodhast-db export` + `gpg --symmetric`, sparad som artifact i 90 dagar).
 9. **Skydd mot en app som buggar ur:** db-bibliotekets `CallBrake` (2 000 anrop per minut eller 50 000 per dygn,
    egen högre gräns för flytt och import); rules kräver en gräns på listfrågor (högst 10 000); Cloud Monitoring-larm
@@ -225,7 +225,7 @@ Paket under `se/kodhast/fonder/` (`app/src/main/kotlin/…`, `domain/` delvis i 
 ```
 data/
 ├── auth/         AuthRepository + FirebaseAuthRepository (Google-inloggning via Credential Manager, TP-6/#106)
-├── common/       DataError + DataError.of (Room/SQLite, källorna, importerna, inloggningen, backupen, Drive) ·
+├── common/       DataError + DataError.of (Room/SQLite, källorna, importerna, inloggningen, backupen) ·
 │                 AppErrors (android-ui:s ErrorMapper, den enda felmappningen, NFR-6/#173) · suspendRunCatching
 ├── datastore/    PreferencesRepository (enhetens status; användarens val i Firestore `settings/app`) ·
 │                 LegacyUserSettings (valen som de låg i DataStore, läses av flytten i steg D)
@@ -248,7 +248,7 @@ data/
 │                 FundMetadataRepository (fondmetadata + köpbarhet hos vald bank, SET-13 + persisterad
 │                 billigare-alternativ-jämförelse + kända risknivåer, #57/#61/#68) ·
 │                 TradingPlatformSwitch (bankbytet och sparade jämförelser under ett lås, SET-13) ·
-│                 BackupRepository/FirestoreBackupRepository (fil, SET-6) · DriveBackupRepository (gränssnitt) + GoogleDriveBackupRepository (moln, SET-7) ·
+│                 BackupRepository/FirestoreBackupRepository (fil, SET-6) ·
 │                 SwitchWatchRepository (pågående byte mellan sälj och köp, ANA-12/#114) ·
 │                 SuggestionDismissalRepository (avstådda bytesförslag per fondpar, HEM-14) ·
 │                 SuggestionRecordRepository (inspelade bytesförslag, Facit) · BackupStatusRepository (senaste säkerhetskopia) ·
@@ -400,8 +400,8 @@ Försök igen och en fond som inte finns längre (`DataError.NotFound`, utan kna
 lilla topprad. Getters (`content`, `loading`, `error`) håller skärmkoden enkel;
 `content` är ett standardvärde bara för de grenar som aldrig nås vid fel. En bevakning som inte finns
 blir `DataError.NotFound` med Pågående bytes egen text. Riskprofilen och transaktionsformuläret går via `EditorState` +
-`EditorLoader` och visas i android-ui:s `EntityEditScreen` (läsfel med Försök igen, sparfel som snackbar, "Släng ändringar?", UI-15). Inloggningens, backupens och Drive-svarens fel (`SignInException.Reason`,
-`BackupFormatException.Reason`, `DriveResult`) översätts med `DataError.of` till egna `DataError` med
+`EditorLoader` och visas i android-ui:s `EntityEditScreen` (läsfel med Försök igen, sparfel som snackbar, "Släng ändringar?", UI-15). Inloggningens och backupens fel (`SignInException.Reason`,
+`BackupFormatException.Reason`) översätts med `DataError.of` till egna `DataError` med
 oförändrade texter, och Inställningar visar `UiError.message`. `suspendRunCatching` gör ett `Result`
 av en suspend-åtgärd utan att svälja avbrott. Transaktionsformuläret läser fonderna (och för en
 förifylld nyckel fond, kurs och andelar) med `EditorLoader`, sparas oförändrat förifyllt
@@ -419,8 +419,7 @@ det bara som backfill — när cachen inte redan når tillbaka så långt räcke
 fönster (KRAVLISTA TP-18, issue #37). Räcker inte fondlista provas en prioritetsordnad
 lista av `IsinPriceHistorySource` som reserv — i dag bara Avanzas odokumenterade fond-API
 (`AvanzaPriceSource`, samma riskprofil, se KRAVLISTA TP-14); den täcker fonder som saknas i
-katalogen och därför identifieras med sitt ISIN. `BackupRepository` (`FirestoreBackupRepository`), `DriveBackupRepository`
-(`GoogleDriveBackupRepository`) och `AuthRepository` (`FirebaseAuthRepository`) har riktiga implementationer; bindningarna står i `di/RepositoryModule`.
+katalogen och därför identifieras med sitt ISIN. `BackupRepository` (`FirestoreBackupRepository`) och `AuthRepository` (`FirebaseAuthRepository`) har riktiga implementationer; bindningarna står i `di/RepositoryModule`.
 
 **Fondbolagsfilter:** källans `company`-parameter filtrerar fondlistan exakt — utan den
 levereras hela plattformens katalog (~1500 fonder), med den bara det valda bolagets.
@@ -501,7 +500,7 @@ läses bara av flytten i steg D och tas bort i steg F. Cachetabellerna används 
 | `FundExposureFetchEntity` | `fund_exposure_fetches` | `fundIsin`; `fetchedAtEpochDay` – senaste lyckade hämtning, även när källan inte gav några poster (TTL 7 dygn), nullbar = aldrig lyckats; `failedAttempts` (`NOT NULL DEFAULT 0`, misslyckade försök i rad) och `lastAttemptEpochDay` (senaste försöket), sedan 23→24 (#307) | nej, cache |
 
 **DataStore** (`data/datastore/PreferencesRepository`): cache och driftstatus på enheten (senaste kurssynk,
-senaste säkerhetskopia, Drive-flaggan m.fl.), utanför backupen. Användarens val (tema, riskprofil, kontotyp, egenvald
+senaste säkerhetskopia till fil m.fl.), utanför backupen. Användarens val (tema, riskprofil, kontotyp, egenvald
 referensfond, bevakningstid, målportfölj per fond, notisvalet, Fondsöks "Sök hos", banken under "Handlar hos") ligger
 sedan steg C i Firestore `settings/app` och ingår i backupen; `PreferencesRepository` läser och skriver dem där. Deras
 gamla DataStore-nycklar läses bara av flytten (`LegacyUserSettings`, steg D).
@@ -534,7 +533,6 @@ versionen i tabellen.
 | ViewModel per nav-post | `rememberViewModelStoreNavEntryDecorator()` | `lifecycle-viewmodel-navigation3:2.11.1` | `ui/navigation/AppNavigation.kt` | 2026-10-20 (kompilerad med 2.11.0; ej omkompilerad med 2.11.1) |
 | Diagram | `CartesianChartHost` | `vico:3.3.1` | `ui/diagram` (skill `diagram`) | 2026-10-20 (kompilerad) |
 | Google-inloggning | `CredentialManager` + `GetSignInWithGoogleOption` | `credentials:1.6.0`, `googleid:1.2.1` | `data/auth` | 2026-10-20 (kompilerad) |
-| Drive-behörighet | `AuthorizationClient` (`Identity.getAuthorizationClient`) | `play-services-auth:22.0.0` | `data/repository/DriveBackupRepository` | 2026-10-20 (kompilerad) |
 
 ---
 

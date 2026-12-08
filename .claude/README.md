@@ -42,10 +42,8 @@ issue utifrån skillen (Fonders agenter: `android-projekt` → Issues).
 ## Skills (`.claude/skills/`)
 
 De generella Android/Kotlin-skillsen kommer från pluginen (se nedan). De projektspecifika är
-**anpassade till Fonder**, inte kopierade rakt av — Dagbokens backup går mot Drive och
-dess migreringstester mot `MigrationTestHelper`, medan Fonders kontrakt är
-`BackupPayload` mot en lokal fil och migreringstesterna bygger det gamla schemat för
-hand. Läs skillen, inte Dagbokens motsvarighet.
+**anpassade till Fonder**, inte kopierade rakt av — Dagbokens migreringstester går mot
+`MigrationTestHelper`, medan Fonders bygger det gamla schemat för hand. Läs skillen, inte Dagbokens motsvarighet.
 
 | Skill | När |
 |---|---|
@@ -59,7 +57,7 @@ hand. Läs skillen, inte Dagbokens motsvarighet.
 | `ci-budget` | Regel 5 i Fonder — vad som körs när i CI (enda tabellen), felklasser och kända problem. Det generella: `android:ci-budget`. |
 | `ui-style` | Designspråket — nordisk blå, koppar, M3 Expressive, vinst/förlust, Space Grotesk, tabulära siffror, former. |
 | `diagram` | `FundLineChart` i `ui/diagram/` och diagrammatematiken i `domain/usecase/` (Vico 3.3.1). |
-| `data-privacy-security` | Ekonomisk persondata, loggning, nätverkskällor, Drive `appDataFolder`, hemligheter, minify. |
+| `data-privacy-security` | Ekonomisk persondata, loggning, nätverkskällor, Firestore, hemligheter, minify. |
 | `fondmatematik` | Definitionerna bakom varje siffra (TWR, XIRR, årstakt, risk, genomsnittsmetoden, ISK/depå, SRI, avgifter, facit) och golden-värden ur `tools/fondmatte`. |
 
 Femton generella skills och tre agenter kommer från pluginen `android@claude-android` och heter `android:<namn>`

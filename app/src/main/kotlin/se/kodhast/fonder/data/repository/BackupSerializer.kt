@@ -25,8 +25,8 @@ class BackupFormatException(val reason: Reason, val fileVersion: Int? = null) :
  * Android-fri, av samma skäl som `AvanzaJsonParser` — hela formatkontraktet blir testbart i ett
  * vanligt JVM-test, utan enhet eller emulator.
  *
- * Transporten är medvetet inte en del av det här: filen skrivs via SAF i dag och kan skrivas
- * till Drive `appDataFolder` senare (TP-7 steg 2) utan att formatet ändras.
+ * Transporten är medvetet inte en del av det här: filen skrivs via SAF (SET-6), och flytten från
+ * Room (#341 steg D) sparar samma format som kopia i Hämtade filer.
  */
 object BackupSerializer {
 

@@ -48,7 +48,7 @@ så att det går att pröva med ett test eller i appen. Skriv kort och sakligt.
   issuebeskrivningen.
 - **Implementation** (klassnamn, Room-tabeller, workers, bibliotek) → ARKITEKTUR.md,
   KDoc i koden eller PR:en. Undantag: ett namn som *är* beteendet för användaren eller ett
-  extern kontrakt (t.ex. filprefixet `fonder-backup-` i Drive, eftersom det skyddar Dagbokens filer).
+  extern kontrakt (t.ex. databasnamnet `fonder` i Firestore, eftersom reglerna deployas per databas).
 - **Issue-historik** ("sedan issue #93", "tidigare gjorde den …") → git-historiken och PR:en.
 
 **Hör hemma i raden:** gränsfall som ändrar vad användaren ser (saknad data ger "kunde inte
@@ -79,7 +79,7 @@ som bevisar den.
 - Varje krav ska kunna bevisas av ett test (regel 2). Skriv krav-ID i testnamnet eller en
   kommentar när det inte är uppenbart (`// ANA-4`).
 - **Krav-ID:n står i PR-beskrivningen** – nya, ändrade, strukna och de som uppfylls.
-- Krav om persisterad data och backup (NFR-1, NFR-3, TP-7, SET-6, SET-7) hänger ihop med skills
+- Krav om persisterad data och backup (NFR-1, NFR-3, NFR-8, TP-7, SET-6) hänger ihop med skills
   `data-safety-backup` och `room-migrations`.
 - Krav om utseende (UI) hänger ihop med skills `ui-style` och `shared-ui-components`.
 - Krav om tester och CI (NFR-2) hänger ihop med skills `testing-strategy` och `ci-budget`.

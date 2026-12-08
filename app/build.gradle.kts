@@ -38,7 +38,7 @@ android {
 
     defaultConfig {
         // Appens id står kvar efter bytet till se.kodhast.fonder: telefonerna uppdaterar samma app,
-        // och Google-inloggningen och Drive-backupen är knutna till id:t (fonder #253).
+        // och Google-inloggningen är knuten till id:t (fonder #253).
         applicationId = "se.partee71.fonder"
         minSdk = 30
         targetSdk = 36
@@ -223,12 +223,8 @@ dependencies {
     // Explicit, inte transitivt: FirebaseAuthRepository importerar kotlinx.coroutines.tasks.await
     // direkt, och versionen måste följa projektets övriga coroutines-version.
     implementation(libs.kotlinx.coroutines.play.services)
-
-    // Molnbackup till Drive (TP-7 steg 2, SET-7). play-services-auth krävs för
-    // Identity.getAuthorizationClient, som begär drive.appdata-scopet skilt från inloggningen.
+    // Inloggningens GMS-bibliotek hålls på samma version som före #341 steg E (se versionskatalogen).
     implementation(libs.google.auth.play.services)
-    implementation(libs.google.api.client.android)
-    implementation(libs.google.api.services.drive)
 
     // Debug
     debugImplementation(libs.androidx.compose.ui.tooling)
@@ -260,6 +256,7 @@ dependencies {
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.turbine)
     androidTestImplementation(libs.androidx.work.testing)
+    androidTestImplementation(libs.guava)
     androidTestImplementation(libs.hilt.android.testing)
     // FakeCollections i stället för Firestore i Hilt-testerna (FakeFirestoreModule)
     androidTestImplementation(libs.kodhast.db.testing)

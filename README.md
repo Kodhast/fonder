@@ -1,7 +1,7 @@
 # Fonder – Android
 
 App för att hålla koll på fonder: ladda kurser, registrera transaktioner, räkna ut värde
-och visa utveckling i diagram — med molnbackup via Google Drive.
+och visa utveckling i diagram — med datan sparad i ditt Google-konto (Firestore, #341).
 
 > Version: 1.15.1 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
 
@@ -53,10 +53,11 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] Säkerhetskopiering till fil — export/återställning av all användardata via SAF (SET-6, #82)
 - [x] Google-inloggning — Firebase Auth + Credential Manager, i avatarmenyn (NAV-7)
       (TP-6, #106)
-- [x] Google Drive-backup — hela backup-kontraktet till `appDataFolder` på begäran
-      (TP-7 steg 2 / SET-7, #110)
-- [x] Påminnelse på Hem när data ändrats sedan senaste säkerhetskopian — ingen automatisk kopia
-      (HEM-12)
+- [x] ~~Google Drive-backup — hela backup-kontraktet till `appDataFolder` på begäran
+      (TP-7 steg 2 / SET-7, #110)~~ *(borttagen i #341 steg E: datan ligger i kontot i Firestore,
+      med krypterad veckobackup; kopian till fil finns kvar. Har du bara en Drive-kopia och ingen
+      data på telefonen: återställ den med 1.15.1 innan du uppdaterar)*
+- [x] Påminnelse på Hem när data ändrats sedan senaste säkerhetskopian till fil (HEM-12)
 - [x] Fliken Beslut — pågående byten, bytesplanen och vägen till Facit på ett ställe, med antal
       på flikens kopparmärke och i Översiktens "Att besluta" (NAV-9, HEM-13)
 - [x] Följ och Avstå på bytesförslagen — ett avstått fondpar döljs i 30 dagar och kan ångras
@@ -100,17 +101,17 @@ semantisk färg **och** tecken/pil (aldrig färg ensam).
 
 ### Google Services
 
-Google-inloggning (TP-6) och Drive-backup (TP-7 steg 2) kräver en `google-services.json`
+Google-inloggningen (TP-6) och Firestore (NFR-8) kräver en `google-services.json`
 från Firebase Console i `app/`. Filen är **incheckad** — `google-services`-pluginet läser
-den vid varje bygge, så utan den i repot går CI inte att köra. Både inloggningen (#106) och
-molnbackupen (#110) är byggda och inkopplade.
+den vid varje bygge, så utan den i repot går CI inte att köra. Drive-backupen (#110) är
+borttagen sedan #341 steg E.
 
 Signeringsnycklar (`*.jks`, `*.keystore`) får **aldrig** checkas in — CI har en grind som
 fäller bygget om någon gör det. Undantaget är `app/debug.keystore`, som är avsiktligt
 incheckad med Androids kända standardlösenord.
 
-Uppsättningen — Firebase-projekt, SHA-1-fingeravtryck, OAuth-medgivandeskärm och Drive
-API — är dokumenterad steg för steg i **[docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)**.
+Uppsättningen — Firebase-projekt, SHA-1-fingeravtryck och OAuth-medgivandeskärm — är
+dokumenterad steg för steg i **[docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md)**.
 
 ---
 

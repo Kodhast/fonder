@@ -24,15 +24,14 @@ coil                    = "3.6.3"
 workManager = "2.12.0"
 hiltWork = "1.4.0"
 appcompat = "1.8.0"
-# Google-inloggning (TP-6) och Drive-backup (TP-7 steg 2) — deklarerade, kopplas in i
-# respektive issue när Firebase-projektet finns (se docs/GOOGLE-SETUP.md).
+# Google-inloggning (TP-6, se docs/GOOGLE-SETUP.md).
 firebaseBom = "35.2.0"
 credentialManager = "1.6.0"
 googleIdentity = "1.2.1"
-googleServices = "4.6.0"
+# play-services-auth kom in för Drive-behörigheten; den står kvar efter #341 steg E så att Credential Managers
+# transitiva version (21.1.1 via credentials-play-services-auth) inte sänker inloggningens bibliotek.
 googleAuthPlayServices  = "22.0.0"
-googleApiClientAndroid  = "2.9.2"
-googleApiServicesDrive  = "v3-rev20261106-2.9.2"
+googleServices = "4.6.0"
 # UI-beroenden för kommande features (aktiveras i respektive issue)
 # Vico 3: modellen byggs synkront (CartesianChartModel, inte modelProducer) så att
 # skärmdumparna blir deterministiska (skill diagram).
@@ -50,6 +49,9 @@ junitExt = "1.3.0"
 espresso = "3.7.0"
 mockk                   = "1.14.12"
 turbine = "1.2.1"
+# Bara instrumenttesterna (WorkManagers ListenableFuture). Kom förut transitivt med Drive-klienten (#341 steg E);
+# samma version som redan ligger på testernas körklasväg.
+guava = "33.6.0-android"
 roomTesting             = "2.8.5"
 okhttp                  = "5.5.1"
 jsoup                   = "1.24.1"
@@ -132,12 +134,8 @@ firebase-auth                        = { group = "com.google.firebase",      nam
 firebase-firestore                   = { group = "com.google.firebase",      name = "firebase-firestore" }
 credentials                          = { group = "androidx.credentials",     name = "credentials",                    version.ref = "credentialManager" }
 credentials-play-services            = { group = "androidx.credentials",     name = "credentials-play-services-auth", version.ref = "credentialManager" }
-googleid                             = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleIdentity" }
-# Google Drive (molnbackup, TP-7 steg 2) — play-services-auth krävs fortfarande för
-# Identity.getAuthorizationClient, som begär drive.appdata-scopet skilt från inloggningen
 google-auth-play-services            = { group = "com.google.android.gms",   name = "play-services-auth",             version.ref = "googleAuthPlayServices" }
-google-api-client-android            = { group = "com.google.api-client",    name = "google-api-client-android",      version.ref = "googleApiClientAndroid" }
-google-api-services-drive            = { group = "com.google.apis",          name = "google-api-services-drive",      version.ref = "googleApiServicesDrive" }
+googleid                             = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleIdentity" }
 # Test
 junit                                = { group = "junit",                    name = "junit",                          version.ref = "junit" }
 androidx-junit-ext                   = { group = "androidx.test.ext",        name = "junit",                          version.ref = "junitExt" }
@@ -147,6 +145,7 @@ androidx-compose-ui-tooling          = { group = "androidx.compose.ui",      nam
 androidx-compose-ui-test-manifest    = { group = "androidx.compose.ui",      name = "ui-test-manifest" }
 mockk                                = { group = "io.mockk",                 name = "mockk",                          version.ref = "mockk" }
 turbine                              = { group = "app.cash.turbine",         name = "turbine",                        version.ref = "turbine" }
+guava                                = { group = "com.google.guava",         name = "guava",                          version.ref = "guava" }
 robolectric                          = { group = "org.robolectric",          name = "robolectric",                    version.ref = "robolectric" }
 roborazzi                            = { group = "io.github.takahirom.roborazzi", name = "roborazzi",                 version.ref = "roborazzi" }
 roborazzi-compose                    = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose",         version.ref = "roborazzi" }

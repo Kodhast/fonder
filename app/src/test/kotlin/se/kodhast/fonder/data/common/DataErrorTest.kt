@@ -15,7 +15,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import se.kodhast.fonder.data.auth.SignInException
 import se.kodhast.fonder.data.repository.BackupFormatException
-import se.kodhast.fonder.data.repository.DriveResult
 
 /**
  * [DataError.of] – Room-felen i JVM kräver Robolectric, eftersom SQLite-undantagen kommer från
@@ -48,14 +47,6 @@ class DataErrorTest {
         assertEquals(DataError.BackupUnreadable, DataError.of(BackupFormatException(BackupFormatException.Reason.UNREADABLE)))
         assertEquals(DataError.SignInNoCredential, DataError.of(SignInException(SignInException.Reason.NO_CREDENTIAL)))
         assertEquals(DataError.SignInFailed, DataError.of(SignInException(SignInException.Reason.FAILED)))
-    }
-
-    @Test
-    fun `Drives svar blir ett fel bara nar det ar ett`() {
-        assertEquals(DataError.DriveSignedOut, DataError.of(DriveResult.NoAccount))
-        assertEquals(DataError.DriveFailed, DataError.of(DriveResult.Error("Drive 503")))
-        assertNull(DataError.of(DriveResult.Success("{}")))
-        assertNull(DataError.of(DriveResult.NoBackupFound))
     }
 
     @Test
