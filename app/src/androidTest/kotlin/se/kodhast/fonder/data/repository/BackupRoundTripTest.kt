@@ -25,7 +25,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.data.room.AppDatabase
 import se.kodhast.fonder.data.room.daos.FundMetadataDao
 import se.kodhast.fonder.data.room.entities.FundEntity
@@ -53,6 +52,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc

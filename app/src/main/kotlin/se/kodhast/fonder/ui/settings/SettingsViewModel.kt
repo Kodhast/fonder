@@ -22,7 +22,6 @@ import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.data.common.DataError
 import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.PreferencesRepository
-import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.data.repository.BackupFormatException
 import se.kodhast.fonder.data.repository.BackupRepository
 import se.kodhast.fonder.data.repository.BackupStatusRepository
@@ -38,6 +37,7 @@ import se.kodhast.fonder.domain.model.BackupRecord
 import se.kodhast.fonder.domain.model.BackupTarget
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.worker.FundPriceRefreshScheduler

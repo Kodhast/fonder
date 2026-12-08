@@ -1,0 +1,31 @@
+{
+  "user": { "schemaVersion": 1 },
+  "funds": ["SE0000000001", {
+    "name": "Testfonden Global", "currency": "SEK", "isin": "SE0000000001", "fondlistaFundId": "1234", "instrumentType": "FUND",
+    "manualFeePercent": 0.2
+  }],
+  "transactions": ["17", {
+    "fundId": "SE0000000001", "type": "KOP", "epochDay": 20400, "shares": 12.5, "pricePerShare": 101.25, "fee": 0.0, "dateEstimated": false
+  }],
+  "switchWatches": ["3", {
+    "sellIsin": "SE0000000001", "sellFundName": "Testfonden Global", "soldAtEpochDay": 20401, "proceedsKr": 12345.67, "targetLevel": 4,
+    "sourceRecordId": 9, "closedAtEpochDay": 20430, "boughtIsin": "SE0000000002", "closeReason": "KOPT",
+    "candidates": [{ "isin": "SE0000000002", "name": "Testfonden Index", "navAtStart": 99.5, "navAtStartEpochDay": 20401, "source": "AUTO", "position": 0 }],
+    "sellTransactionId": 17, "buyTransactionId": 18, "indexOnly": true
+  }],
+  "suggestionRecords": ["9", {
+    "suggestedAtEpochDay": 20399, "planIndex": 0, "sellIsin": "SE0000000001", "buyIsin": "SE0000000002", "sellNavAtSuggestion": 100.5,
+    "buyNavAtSuggestion": 98.25, "switchValueKr": 5000.0, "followed": true, "batchEpochMillis": 1762000000000, "kind": "FEE", "navEpochDay": 20398,
+    "candidates": [{ "isin": "SE0000000002", "name": "Testfonden Index", "position": 0, "totalFee": 0.2, "risk": 4, "category": "Global", "fundType": "Indexfond",
+      "companyName": "Testbolaget", "developmentOneYear": 12.3 }]
+  }],
+  "suggestionDismissals": ["FEE_SE0000000001_SE0000000002", {
+    "sellIsin": "SE0000000001", "buyIsin": "SE0000000002", "kind": "FEE", "dismissedAtEpochDay": 20400
+  }],
+  "settings": ["app", {
+    "riskProfile": { "targetAllocation": { "4": 0.6, "6": 0.4 }, "answers": { "horizon": "OVER_15_AR", "reaction": "GOR_INGET", "goal": "BALANSERAD" }, "targetRiskLevel": 5 },
+    "accountType": "ISK_KF", "themeMode": "AUTO", "chosenBenchmarkIsin": "SE0000000002", "switchWatchTtlDays": 30,
+    "targetPortfolio": { "weights": [{ "fundId": "SE0000000001", "weight": 0.7 }, { "fundId": "SE0000000002", "weight": 0.3 }] },
+    "notificationsEnabled": true, "fundSearchChoice": "avanza", "tradingPlatform": "AVANZA"
+  }]
+}

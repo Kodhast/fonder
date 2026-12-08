@@ -107,7 +107,7 @@ data class SuggestionCandidate(
  * plan den aldrig ingick i.
  */
 @Serializable
-enum class SuggestionKind {
+enum class SuggestionKind : StoredByName {
     RISK_PLAN,
     FEE
 }

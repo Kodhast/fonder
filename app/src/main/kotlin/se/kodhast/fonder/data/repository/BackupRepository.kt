@@ -28,6 +28,7 @@ import se.kodhast.fonder.data.room.entities.SwitchWatchEntity
 import se.kodhast.fonder.data.room.entities.SwitchWatchWithCandidates
 import se.kodhast.fonder.data.room.entities.TransactionEntity
 import se.kodhast.fonder.domain.model.FundSearchChoice
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 

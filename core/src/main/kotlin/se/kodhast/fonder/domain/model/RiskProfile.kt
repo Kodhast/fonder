@@ -3,13 +3,13 @@ package se.kodhast.fonder.domain.model
 import kotlinx.serialization.Serializable
 
 /** Hur långt fram användaren räknar med att kunna använda pengarna — en av tre frågor i riskprofilen (SET-3, issue #68). */
-enum class TimeHorizon { UNDER_3_AR, TRE_TILL_7_AR, SJU_TILL_15_AR, OVER_15_AR }
+enum class TimeHorizon : StoredByName { UNDER_3_AR, TRE_TILL_7_AR, SJU_TILL_15_AR, OVER_15_AR }
 
 /** Hur användaren tror sig reagera vid en kraftig nedgång (30 %) — en av tre frågor i riskprofilen (SET-3, issue #68). */
-enum class DownturnReaction { SALJER_ALLT, SALJER_DEL, GOR_INGET, KOPER_MER }
+enum class DownturnReaction : StoredByName { SALJER_ALLT, SALJER_DEL, GOR_INGET, KOPER_MER }
 
 /** Sparandets primära mål — en av tre frågor i riskprofilen (SET-3, issue #68). */
-enum class PrimaryGoal { BEVARA, BALANSERAD, MAXIMAL_TILLVAXT }
+enum class PrimaryGoal : StoredByName { BEVARA, BALANSERAD, MAXIMAL_TILLVAXT }
 
 /**
  * Svaren på riskprofilens tre frågor — sparas separat från [RiskProfile.targetAllocation] så en

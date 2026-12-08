@@ -20,6 +20,9 @@ Krav: NFR-2 (tester), NFR-1 (rundtur), NFR-3 (migrering) i KRAVLISTA.md.
 | Use cases som läser repositories, parsers | `app/src/test` | JUnit4, kotlin.test, fakes | `android.yml` (push + PR) |
 | ViewModel, repository, worker-logik | `app/src/test` | JUnit4, MockK, Turbine, kotlinx-coroutines-test, fakes | `android.yml` |
 | Backupformatet + fältvakten | `app/src/test/…/data/repository/BackupSerializerTest.kt` | JUnit4 | `android.yml` |
+| Firestore-codecs, `FonderRules` mot `firestore.rules`, samlingstabellen | `core/src/test/…/data/firestore/` | JUnit4, db-testings `FakeCollections`, fixturen i `tools/db/test/fixtures/` | `android.yml` |
+| Rundtur `BackupPayload` ↔ Firestore + fältvakten | `app/src/test/…/data/repository/BackupDocumentsTest.kt` | JUnit4, `FakeCollections` | `android.yml` |
+| Rules mot emulatorn, `tools/db` | `tools/db/test/` (`npm test`; `npm run test:emulator` kräver Java och laddar ner emulatorn) | node:test, Firebase-emulatorn | `rules.yml` (på begäran och vid release) |
 | Room-DAO | `app/src/androidTest/…/data/room/*DaoTest.kt` | AndroidX Test, in-memory Room | `instrumented-tests` (bara PR) |
 | Migrering | `app/src/androidTest/…/data/room/MigrationXYTest.kt` | rå `SQLiteDatabase` (skill `room-migrations`) | `instrumented-tests` |
 | Backup-rundtur | `app/src/androidTest/…/data/repository/BackupRoundTripTest.kt` | riktig Room + riktig DataStore | `instrumented-tests` |
@@ -47,6 +50,7 @@ Testernas paketstruktur **speglar** `main`: en ViewModel i `ui/settings/` testas
 | DAO / `@Query` | Instrumenttest mot in-memory Room (`FundDaoTest`, `SuggestionRecordDaoTest`) |
 | Room-schema | `MigrationXYTest` – skill `room-migrations` |
 | Persisterad data | Fältvakten i `BackupSerializerTest` + `BackupRoundTripTest` – skill `data-safety-backup` |
+| Firestore-fält eller -samling | Codec och `FonderRules` med fixturen (`documents.json`, `violations.json`) – samma filer som rules-testet läser, så att Kotlin och rules prövas mot samma fall; kontrakt mot fake med db-testings `FakeCollections`, aldrig mockad Firestore – skill `data-safety-backup` → Firestore |
 | Drive-backup | Ren logik i `DriveBackupFiles` (`DriveBackupFilesTest`) och `outcomeFor` (`DriveBackupOutcomeTest`); aldrig mot riktig Drive |
 | Extern källa (Avanza, Handelsbanken, Riksbanken) | Parsertest mot **sparad** HTML/JSON. Aldrig ett test mot nätet. |
 | Skärm | Compose-test mot den tillståndsdrivna `*Content`-funktionen med handskrivet `UiState`: rendering, aktiverad/inaktiverad, klick → callback |
@@ -58,6 +62,8 @@ Testernas paketstruktur **speglar** `main`: en ViewModel i `ui/settings/` testas
 | Hjälpare | Var | Ersätter |
 |---|---|---|
 | `FakeFundMetadataRepository`, `FakeSwitchWatchRepository`, `FakeSuggestionRecordRepository`, `FakeSuggestionDismissalRepository`, `FakeCachedPriceRepository` | `app/src/test/…/data/repository/` | egna fakes per test |
+| `fullBackupPayload()` (varje fält satt) | `app/src/test/…/data/repository/BackupFixtures.kt` | egen payload i backup- och Firestore-testerna |
+| `FirestoreFixture`, `repoFile`/`repoJson` | `core/src/test/…/data/firestore/`, `core/src/test/…/testing/RepoFiles.kt` | egen läsning av fixturen, rules eller `db.config.json` |
 | `testPreferencesRepository` | `app/src/test/…/testing/TestPreferences.kt` | egen DataStore-uppställning per test (på testets dispatcher) |
 | `FakeFundPriceRefreshScheduler` | `app/src/test/…/worker/` | egen schemaläggare i ViewModel-tester |
 | `captureLightAndDark` (extension på compose-regeln; `animated` för oändliga animationer, `screen` för dialoger, `ready = { isDrawn() }` för diagram) | `app/src/test/…/testing/Screenshots.kt` | egna Roborazzi-anrop och egen temaväxling. Anropa aldrig `captureRoboImage(path) { … }` bredvid en `createComposeRule` – det startar ett andra fönster och bilden blir tom |

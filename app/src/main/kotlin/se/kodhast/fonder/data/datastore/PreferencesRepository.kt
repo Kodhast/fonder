@@ -27,11 +27,9 @@ import se.kodhast.fonder.domain.model.FundFilterVocabulary
 import se.kodhast.fonder.domain.model.FundSearchChoice
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
-
-@Serializable
-enum class ThemeMode { LIGHT, DARK, AUTO }
 
 /** Avkodning av sparade värden som ska tåla ett fält tillagt av en nyare appversion. */
 private val lenientJson = Json { ignoreUnknownKeys = true }

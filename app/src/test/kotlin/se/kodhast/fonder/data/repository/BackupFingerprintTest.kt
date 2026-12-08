@@ -3,7 +3,6 @@ package se.kodhast.fonder.data.repository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
-import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundSearchChoice
@@ -17,6 +16,7 @@ import se.kodhast.fonder.domain.model.SwitchWatchCandidateSource
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType

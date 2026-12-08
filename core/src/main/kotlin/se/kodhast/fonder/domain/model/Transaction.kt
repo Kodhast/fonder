@@ -2,7 +2,7 @@ package se.kodhast.fonder.domain.model
 
 import kotlinx.serialization.Serializable
 
-enum class TransactionType { KOP, SALJ }
+enum class TransactionType : StoredByName { KOP, SALJ }
 
 /**
  * En fondtransaktion (köp eller sälj).

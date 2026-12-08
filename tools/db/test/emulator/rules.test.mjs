@@ -6,7 +6,7 @@ import { deleteApp, initializeApp } from 'firebase/app';
 import {
   collection, connectFirestoreEmulator, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, query, setDoc, setLogLevel, terminate, Timestamp,
 } from 'firebase/firestore';
-import { COLLECTIONS, STAMP_MILLIS, validDocuments } from './documents.mjs';
+import { COLLECTIONS, LONG_IDS, STAMP_MILLIS, validDocuments, violationCases } from './documents.mjs';
 
 const PROJECT = 'demo-fonder';
 const DATABASE = 'fonder';
@@ -135,8 +135,8 @@ describe('användardokumentet', () => {
 describe('id', () => {
   test('numeriska samlingar kräver id 1..2^53-1 utan inledande nolla', async () => {
     const [, data] = valid().transactions;
-    await setDoc(doc(owner, path(OWNER, 'transactions', '9007199254740991')), data);
-    for (const bad of ['0', '017', 'abc', '9007199254740992', '-1', '1.5']) {
+    for (const good of LONG_IDS.valid) await setDoc(doc(owner, path(OWNER, 'transactions', good)), data);
+    for (const bad of LONG_IDS.invalid) {
       await denied(setDoc(doc(owner, path(OWNER, 'transactions', bad)), data));
     }
     for (const name of ['switchWatches', 'suggestionRecords']) {
@@ -150,35 +150,7 @@ describe('id', () => {
 });
 
 describe('fälten', () => {
-  const tooLong = 'x'.repeat(501);
-  /** [samling, fält, ogiltigt värde]; undefined = fältet tas bort (krävs). */
-  const cases = [
-    ['funds', 'name', undefined], ['funds', 'name', tooLong], ['funds', 'name', 3],
-    ['funds', 'isin', tooLong], ['funds', 'currency', 1], ['funds', 'fondlistaFundId', tooLong], ['funds', 'instrumentType', 'AKTIE'], ['funds', 'manualFeePercent', -0.1],
-    ['funds', 'manualFeePercent', 101], ['funds', 'manualFeePercent', '0,2'], ['funds', 'updatedAt', 'idag'],
-    ['transactions', 'fundId', undefined], ['transactions', 'type', 'BYTE'], ['transactions', 'type', undefined],
-    ['transactions', 'epochDay', 1.5], ['transactions', 'epochDay', undefined], ['transactions', 'shares', '1'],
-    ['transactions', 'pricePerShare', undefined], ['transactions', 'fee', '0'], ['transactions', 'dateEstimated', 'nej'],
-    ['switchWatches', 'sellIsin', undefined], ['switchWatches', 'proceedsKr', '1'], ['switchWatches', 'sourceRecordId', 1.5],
-    ['switchWatches', 'closedAtEpochDay', '1'], ['switchWatches', 'boughtIsin', tooLong], ['switchWatches', 'buyTransactionId', 1.5], ['switchWatches', 'sellFundName', tooLong], ['switchWatches', 'soldAtEpochDay', undefined],
-    ['switchWatches', 'targetLevel', 8], ['switchWatches', 'targetLevel', 0], ['switchWatches', 'closeReason', 'SALD'],
-    ['switchWatches', 'candidates', Array.from({ length: 21 }, (_, i) => ({ isin: `I${i}`, name: 'n' }))],
-    ['switchWatches', 'candidates', 'lista'], ['switchWatches', 'sellTransactionId', '17'], ['switchWatches', 'indexOnly', 1],
-    ['suggestionRecords', 'planIndex', undefined], ['suggestionRecords', 'suggestedAtEpochDay', undefined], ['suggestionRecords', 'sellIsin', undefined],
-    ['suggestionRecords', 'buyIsin', tooLong], ['suggestionRecords', 'buyNavAtSuggestion', '1'], ['suggestionRecords', 'switchValueKr', '1'],
-    ['suggestionRecords', 'batchEpochMillis', 1.5], ['suggestionRecords', 'candidates', Array.from({ length: 21 }, () => ({}))], ['suggestionRecords', 'sellNavAtSuggestion', undefined],
-    ['suggestionRecords', 'kind', 'OKAND'], ['suggestionRecords', 'followed', 'ja'], ['suggestionRecords', 'navEpochDay', 1.5],
-    ['suggestionDismissals', 'dismissedAtEpochDay', undefined], ['suggestionDismissals', 'kind', 'RISK'], ['suggestionDismissals', 'buyIsin', undefined], ['suggestionDismissals', 'sellIsin', 3],
-    ['settings', 'accountType', 'IPS'], ['settings', 'themeMode', 'SVART'], ['settings', 'switchWatchTtlDays', 0],
-    ['settings', 'switchWatchTtlDays', 3651], ['settings', 'notificationsEnabled', 'på'], ['settings', 'tradingPlatform', tooLong],
-    ['settings', 'chosenBenchmarkIsin', 1], ['settings', 'fundSearchChoice', tooLong],
-    ['settings', 'riskProfile', { targetAllocation: { 8: 1 } }], ['settings', 'riskProfile', { targetRiskLevel: 9 }],
-    ['settings', 'riskProfile', { answers: { horizon: 'ALLTID' } }], ['settings', 'riskProfile', 'hög'],
-    ['settings', 'targetPortfolio', { weights: 'alla' }],
-    ['settings', 'targetPortfolio', { weights: Array.from({ length: 1001 }, (_, i) => ({ fundId: `F${i}`, weight: 0.001 })) }],
-  ];
-
-  for (const [name, key, value] of cases) {
+  for (const [name, key, value] of violationCases) {
     test(`${name}.${key} = ${value === undefined ? '(saknas)' : JSON.stringify(value).slice(0, 30)} nekas`, async () => {
       const [id, data] = valid()[name];
       const bad = { ...data };

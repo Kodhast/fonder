@@ -237,6 +237,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
+    // FakeCollections ur db-biblioteket: rundturen BackupPayload ↔ Firestore-dokument (ADR-002, #341 steg B)
+    testImplementation(libs.kodhast.db.testing)
     // Compose i JVM (Robolectric), skärmdumpar (Roborazzi) och regel 4-kontrollen (Konsist)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

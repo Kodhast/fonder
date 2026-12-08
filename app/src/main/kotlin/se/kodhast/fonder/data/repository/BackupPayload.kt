@@ -1,7 +1,6 @@
 package se.kodhast.fonder.data.repository
 
 import kotlinx.serialization.Serializable
-import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.RiskProfile
@@ -9,6 +8,7 @@ import se.kodhast.fonder.domain.model.SuggestionDismissal
 import se.kodhast.fonder.domain.model.SuggestionRecord
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.TargetPortfolio
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.Transaction
 
 /**

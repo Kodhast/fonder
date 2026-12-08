@@ -1,44 +1,39 @@
-// Testernas påhittade dokument: ett per samling med varje fält satt. Delas av rules- och verktygstesterna.
+// Testernas påhittade dokument: ett per samling med varje fält satt. Delas av rules- och verktygstesterna och – utan
+// stämpeln – av Kotlin-codecsens test (`FonderCodecsTest` i :core), så att alla tre prövar samma wire-format.
+import { readFileSync } from 'node:fs';
 
 /** Fast tidpunkt för updatedAt och markören. */
 export const STAMP_MILLIS = 1_765_000_000_000;
+
+/** Fixturen precis som codecs skriver den (ADR-002 punkt 3): `{ user, <samling>: [id, data] }`, utan updatedAt. */
+const fixture = JSON.parse(readFileSync(new URL('../fixtures/documents.json', import.meta.url), 'utf8'));
 
 /**
  * Ett dokument per samling med varje fält satt (påhittat), som steg B:s codecs skriver dem: `[id, data]`, användar-
  * dokumentet som `user`. [stamp] är tidsstämpeln i den SDK som skriver (klientens eller adminens `Timestamp`).
  */
-export const validDocuments = (stamp) => ({
-  user: { schemaVersion: 1, updatedAt: stamp },
-  funds: ['SE0000000001', {
-    name: 'Testfonden Global', currency: 'SEK', isin: 'SE0000000001', fondlistaFundId: '1234', instrumentType: 'FUND',
-    manualFeePercent: 0.2, updatedAt: stamp,
-  }],
-  transactions: ['17', {
-    fundId: 'SE0000000001', type: 'KOP', epochDay: 20_400, shares: 12.5, pricePerShare: 101.25, fee: 0, dateEstimated: false,
-    updatedAt: stamp,
-  }],
-  switchWatches: ['3', {
-    sellIsin: 'SE0000000001', sellFundName: 'Testfonden Global', soldAtEpochDay: 20_401, proceedsKr: 12_345.67, targetLevel: 4,
-    sourceRecordId: 9, closedAtEpochDay: 20_430, boughtIsin: 'SE0000000002', closeReason: 'KOPT',
-    candidates: [{ isin: 'SE0000000002', name: 'Testfonden Index', navAtStart: 99.5, navAtStartEpochDay: 20_401, source: 'AUTO', position: 0 }],
-    sellTransactionId: 17, buyTransactionId: 18, indexOnly: true, updatedAt: stamp,
-  }],
-  suggestionRecords: ['9', {
-    suggestedAtEpochDay: 20_399, planIndex: 0, sellIsin: 'SE0000000001', buyIsin: 'SE0000000002', sellNavAtSuggestion: 100.5,
-    buyNavAtSuggestion: 98.25, switchValueKr: 5000, followed: true, batchEpochMillis: 1_762_000_000_000, kind: 'FEE', navEpochDay: 20_398,
-    candidates: [{ isin: 'SE0000000002', name: 'Testfonden Index', position: 0, totalFee: 0.2, risk: 4, category: 'Global', fundType: 'Indexfond',
-      companyName: 'Testbolaget', developmentOneYear: 12.3 }],
-    updatedAt: stamp,
-  }],
-  suggestionDismissals: ['FEE_SE0000000001_SE0000000002', {
-    sellIsin: 'SE0000000001', buyIsin: 'SE0000000002', kind: 'FEE', dismissedAtEpochDay: 20_400, updatedAt: stamp,
-  }],
-  settings: ['app', {
-    riskProfile: { targetAllocation: { 4: 0.6, 6: 0.4 }, answers: { horizon: 'OVER_15_AR', reaction: 'GOR_INGET', goal: 'BALANSERAD' }, targetRiskLevel: 5 },
-    accountType: 'ISK_KF', themeMode: 'AUTO', chosenBenchmarkIsin: 'SE0000000002', switchWatchTtlDays: 30,
-    targetPortfolio: { weights: [{ fundId: 'SE0000000001', weight: 0.7 }, { fundId: 'SE0000000002', weight: 0.3 }] },
-    notificationsEnabled: true, fundSearchChoice: 'avanza', tradingPlatform: 'AVANZA', updatedAt: stamp,
-  }],
-});
+export const validDocuments = (stamp) => Object.fromEntries(Object.entries(fixture).map(([name, value]) => [
+  name,
+  name === 'user' ? { ...value, updatedAt: stamp } : [value[0], { ...value[1], updatedAt: stamp }],
+]));
+
+/** Brotten mot rules (`violations.json`, delade med FonderRulesTest i :core). */
+const violations = JSON.parse(readFileSync(new URL('../fixtures/violations.json', import.meta.url), 'utf8'));
+
+/** Ett fallvärde ur `violations.json`: `$text` och `$repeat` byggs ut, `$missing` blir `undefined` (fältet tas bort). */
+const expand = (value) => {
+  if (Array.isArray(value)) return value.map(expand);
+  if (value === null || typeof value !== 'object') return value;
+  if (value.$missing) return undefined;
+  if ('$text' in value) return 'x'.repeat(value.$text);
+  if ('$repeat' in value) return Array.from({ length: value.$repeat }, () => expand(value.of));
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expand(v)]));
+};
+
+/** `[samling, fält, ogiltigt värde]`; `undefined` = fältet tas bort (krävs). */
+export const violationCases = violations.fields.map(([name, key, value]) => [name, key, expand(value)]);
+
+/** Dokument-id i de numeriska samlingarna: `{ valid, invalid }`. */
+export const LONG_IDS = violations.longIds;
 
 export const COLLECTIONS = ['funds', 'transactions', 'switchWatches', 'suggestionRecords', 'suggestionDismissals', 'settings'];

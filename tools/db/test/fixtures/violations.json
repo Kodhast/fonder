@@ -1,0 +1,35 @@
+{
+  "about": "Brott mot firestore.rules, delade av rules-testet (tools/db/test/emulator/rules.test.mjs, mot emulatorn) och FonderRulesTest i :core (DocumentRules-tabellen). Varje fall utgår från samlingens dokument i documents.json med ett fält ändrat. Värden: {\"$missing\": true} = fältet tas bort, {\"$text\": n} = n tecken, {\"$repeat\": n, \"of\": v} = en lista med n kopior av v. Datan är påhittad.",
+  "fields": [
+    ["funds", "name", { "$missing": true }], ["funds", "name", { "$text": 501 }], ["funds", "name", 3],
+    ["funds", "isin", { "$text": 501 }], ["funds", "currency", 1], ["funds", "fondlistaFundId", { "$text": 501 }], ["funds", "instrumentType", "AKTIE"],
+    ["funds", "manualFeePercent", -0.1], ["funds", "manualFeePercent", 101], ["funds", "manualFeePercent", "0,2"], ["funds", "updatedAt", "idag"],
+    ["transactions", "fundId", { "$missing": true }], ["transactions", "type", "BYTE"], ["transactions", "type", { "$missing": true }],
+    ["transactions", "epochDay", 1.5], ["transactions", "epochDay", { "$missing": true }], ["transactions", "shares", "1"],
+    ["transactions", "pricePerShare", { "$missing": true }], ["transactions", "fee", "0"], ["transactions", "dateEstimated", "nej"],
+    ["switchWatches", "sellIsin", { "$missing": true }], ["switchWatches", "proceedsKr", "1"], ["switchWatches", "sourceRecordId", 1.5],
+    ["switchWatches", "closedAtEpochDay", "1"], ["switchWatches", "boughtIsin", { "$text": 501 }], ["switchWatches", "buyTransactionId", 1.5],
+    ["switchWatches", "sellFundName", { "$text": 501 }], ["switchWatches", "soldAtEpochDay", { "$missing": true }],
+    ["switchWatches", "targetLevel", 8], ["switchWatches", "targetLevel", 0], ["switchWatches", "closeReason", "SALD"],
+    ["switchWatches", "candidates", { "$repeat": 21, "of": { "isin": "SE0000000002", "name": "n" } }],
+    ["switchWatches", "candidates", "lista"], ["switchWatches", "sellTransactionId", "17"], ["switchWatches", "indexOnly", 1],
+    ["suggestionRecords", "planIndex", { "$missing": true }], ["suggestionRecords", "suggestedAtEpochDay", { "$missing": true }],
+    ["suggestionRecords", "sellIsin", { "$missing": true }], ["suggestionRecords", "buyIsin", { "$text": 501 }], ["suggestionRecords", "buyNavAtSuggestion", "1"],
+    ["suggestionRecords", "switchValueKr", "1"], ["suggestionRecords", "batchEpochMillis", 1.5], ["suggestionRecords", "candidates", { "$repeat": 21, "of": {} }],
+    ["suggestionRecords", "sellNavAtSuggestion", { "$missing": true }], ["suggestionRecords", "kind", "OKAND"], ["suggestionRecords", "followed", "ja"],
+    ["suggestionRecords", "navEpochDay", 1.5],
+    ["suggestionDismissals", "dismissedAtEpochDay", { "$missing": true }], ["suggestionDismissals", "kind", "RISK"], ["suggestionDismissals", "buyIsin", { "$missing": true }],
+    ["suggestionDismissals", "sellIsin", 3],
+    ["settings", "accountType", "IPS"], ["settings", "themeMode", "SVART"], ["settings", "switchWatchTtlDays", 0],
+    ["settings", "switchWatchTtlDays", 3651], ["settings", "notificationsEnabled", "på"], ["settings", "tradingPlatform", { "$text": 501 }],
+    ["settings", "chosenBenchmarkIsin", 1], ["settings", "fundSearchChoice", { "$text": 501 }],
+    ["settings", "riskProfile", { "targetAllocation": { "8": 1 } }], ["settings", "riskProfile", { "targetRiskLevel": 9 }],
+    ["settings", "riskProfile", { "answers": { "horizon": "ALLTID" } }], ["settings", "riskProfile", "hög"],
+    ["settings", "targetPortfolio", { "weights": "alla" }],
+    ["settings", "targetPortfolio", { "weights": { "$repeat": 1001, "of": { "fundId": "F", "weight": 0.001 } } }]
+  ],
+  "longIds": {
+    "valid": ["1", "17", "9007199254740991"],
+    "invalid": ["0", "017", "abc", "9007199254740992", "-1", "1.5"]
+  }
+}

@@ -30,6 +30,7 @@ import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.RiskProfileAnswers
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TimeHorizon
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc

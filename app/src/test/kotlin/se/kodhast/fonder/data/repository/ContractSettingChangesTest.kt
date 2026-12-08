@@ -8,8 +8,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import se.kodhast.fonder.data.datastore.ThemeMode
 import se.kodhast.fonder.domain.model.FundSearchChoice
+import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.testing.testPreferencesRepository
 

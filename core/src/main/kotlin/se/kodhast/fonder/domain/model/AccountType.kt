@@ -11,4 +11,4 @@ import kotlinx.serialization.Serializable
  * för samma princip.
  */
 @Serializable
-enum class AccountType { ISK_KF, DEPA_AF }
+enum class AccountType : StoredByName { ISK_KF, DEPA_AF }
