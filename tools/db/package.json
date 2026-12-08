@@ -12,7 +12,7 @@
     "test:emulator": "firebase emulators:exec --config ../../firebase.json --only firestore --project demo-fonder \"node --test --test-concurrency=1 'test/emulator/*.test.mjs'\""
   },
   "dependencies": {
-    "@kodhast/db": "github:Kodhast/db#v0.1.0",
+    "@kodhast/db": "github:Kodhast/db#v0.2.0",
     "firebase-admin": "14.5.1"
   },
   "devDependencies": {
