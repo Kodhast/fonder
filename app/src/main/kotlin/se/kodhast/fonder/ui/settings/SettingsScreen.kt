@@ -62,7 +62,7 @@ import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
 import se.kodhast.ui.theme.Tone
 
-/** Säkerhetskopieringskortet — målet för Hems påminnelse (HEM-12), adresserbart i tester. */
+/** Säkerhetskopieringskortet — målet för den tomma Översiktens återställning (HEM-15), adresserbart i tester. */
 const val SETTINGS_BACKUP_CARD_TEST_TAG = "settings_backup_card"
 
 private val lastSyncFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -179,7 +179,7 @@ fun SettingsScreen(
  * Tillståndsdriven, testbar del av [SettingsScreen] — inget ViewModel/Hilt-beroende (issue #27). Kontot, Om appen
  * och komponentgalleriet ligger i avatarmenyn (#280 C), inte här.
  */
-@OptIn(ExperimentalFoundationApi::class) // BringIntoViewRequester, för Hems påminnelse (HEM-12)
+@OptIn(ExperimentalFoundationApi::class) // BringIntoViewRequester, för den tomma Översiktens återställning (HEM-15)
 @Composable
 fun SettingsContent(
     state: SettingsUiState,
@@ -205,7 +205,7 @@ fun SettingsContent(
     onScrolledToBackup: () -> Unit = {},
     onBack: (() -> Unit)? = null
 ) {
-    // Hems påminnelse (HEM-12) landar här: säkerhetskopieringen ligger långt ned, så den
+    // Den tomma Översiktens "Återställ från säkerhetskopia" (HEM-15) landar här: säkerhetskopieringen ligger långt ned, så den
     // skrollas fram och begäran kvitteras — en gång, inte vid varje återbesök.
     val backupBringIntoView = remember { BringIntoViewRequester() }
     val scrolledToBackup by rememberUpdatedState(onScrolledToBackup)
@@ -380,7 +380,7 @@ fun SettingsContent(
                     .testTag(SETTINGS_BACKUP_CARD_TEST_TAG)
             ) {
                 // Kopian till fil är appens enda egna säkerhetskopia sedan Drive togs bort (#341
-                // steg E); det är den Hems påminnelse (HEM-12) räknar från.
+                // steg E).
                 ItemRowText(title = null, subtitle = stringResource(R.string.settings_backup_body), modifier = Modifier.padding(horizontal = Spacing.m, vertical = Spacing.s))
                 ItemRow(
                     title = stringResource(R.string.settings_backup_file_title),

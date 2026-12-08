@@ -360,8 +360,8 @@ class HemViewModel internal constructor(
                     metadataWorking = metadataPending
                 )
             }
-            // Sist i kedjan: ett läsfel i vilken källa som helst (innehav, kurser, förslag,
-            // påminnelsen) visas som fel i stället för att krascha Hem (NFR-6).
+            // Sist i kedjan: ett läsfel i vilken källa som helst (innehav, kurser, förslag)
+            // visas som fel i stället för att krascha Hem (NFR-6).
             .catchAsDetailError(AppErrors) { HemUiState(portfolio = it) }
             .restartOn(retrySignal)
             .stateIn(
@@ -545,7 +545,7 @@ class HemViewModel internal constructor(
         }
     }
 
-    /** "Försök igen" efter ett läsfel (NFR-6): läser om portföljen, förslagen och påminnelsen från början. */
+    /** "Försök igen" efter ett läsfel (NFR-6): läser om portföljen och förslagen från början. */
     private fun retry() {
         retrySignal.retry()
     }

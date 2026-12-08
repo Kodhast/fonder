@@ -30,7 +30,7 @@ data class SuggestionDismissalEntity(
     )
 
     companion object {
-        /** Tabellnamnet — ett ställe, så backup-kontraktets ändringssignal (HEM-12) inte kan glida isär från schemat. */
+        /** Tabellnamnet — ett ställe, så det inte kan glida isär från schemat. */
         const val TABLE_NAME = "suggestion_dismissals"
 
         fun fromDomain(dismissal: SuggestionDismissal) = SuggestionDismissalEntity(

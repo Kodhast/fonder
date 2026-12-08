@@ -56,7 +56,7 @@ data class SuggestionCandidateEntity(
     )
 
     companion object {
-        /** Tabellnamnet — ett ställe, så backup-kontraktets ändringssignal (HEM-12) inte kan glida isär från schemat. */
+        /** Tabellnamnet — ett ställe, så det inte kan glida isär från schemat. */
         const val TABLE_NAME = "suggestion_candidates"
 
         /** [recordId] är förslagets id i databasen — kandidatens eget kan vara 0 före insättningen. */

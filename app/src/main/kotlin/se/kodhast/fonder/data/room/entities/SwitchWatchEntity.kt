@@ -54,7 +54,7 @@ data class SwitchWatchEntity(
     val indexOnly: Boolean = false
 ) {
     companion object {
-        /** Tabellnamnet — ett ställe, så backup-kontraktets ändringssignal (HEM-12) inte kan glida isär från schemat. */
+        /** Tabellnamnet — ett ställe, så det inte kan glida isär från schemat. */
         const val TABLE_NAME = "switch_watches"
     }
 }
@@ -99,7 +99,7 @@ data class SwitchWatchCandidateEntity(
     )
 
     companion object {
-        /** Tabellnamnet — ett ställe, så backup-kontraktets ändringssignal (HEM-12) inte kan glida isär från schemat. */
+        /** Tabellnamnet — ett ställe, så det inte kan glida isär från schemat. */
         const val TABLE_NAME = "switch_watch_candidates"
 
         fun fromDomain(candidate: SwitchWatchCandidate, watchId: Long = candidate.watchId) = SwitchWatchCandidateEntity(
