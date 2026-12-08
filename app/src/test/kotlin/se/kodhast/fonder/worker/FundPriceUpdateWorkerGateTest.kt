@@ -76,6 +76,14 @@ class FundPriceUpdateWorkerGateTest {
     }
 
     @Test
+    fun `ett fel som vantar pa anvandaren - inget att gora och inget nytt forsok`() = runTest {
+        for (reason in listOf(MigrationState.Reason.ACCOUNT_HAS_DATA, MigrationState.Reason.VERIFY_FAILED, MigrationState.Reason.FAILED)) {
+            migrationState.value = MigrationState.Failed(reason, MigrationCounts(funds = 1), 0, copySaved = true)
+            assertEquals(reason.toString(), UserDataGate.SKIP, gate(TestFonderData()))
+        }
+    }
+
+    @Test
     fun `en kontroll som stannat gors om - gar den igenom kors arbetet`() = runTest {
         migrationState.value = MigrationState.Failed(MigrationState.Reason.OFFLINE, MigrationCounts(funds = 1), 0, copySaved = false)
         onRecheck = { migrationState.value = MigrationState.NotNeeded }

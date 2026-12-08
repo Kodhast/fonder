@@ -170,8 +170,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          *   eller halvskrivet, och en plan räknad på det hade spelat in förslag och notiser för en portfölj som inte finns.
          *   Kontrollen ([MigrationState.Checking]) väntas in i högst [wait] – den är lokal när flytten redan gjorts.
          *   Stannade kontrollen (t.ex. offline en natt) görs den om här ([RoomMigration.recheck]), så att kursuppdateringen
-         *   inte står still tills någon trycker "Försök igen"; ett fel ger [UserDataGate.RETRY]. Väntar flytten på
-         *   användaren (behövs, pågår, klar men inte öppnad) – [UserDataGate.SKIP].
+         *   inte står still tills någon trycker "Försök igen"; utan nät ger det [UserDataGate.RETRY]. Väntar flytten på
+         *   användaren (behövs, pågår, klar men inte öppnad, stannad eller kontot har redan data) – [UserDataGate.SKIP].
          * - **Varje samling** ska ha visat sin lista ([FonderStore.awaitLoaded]) inom [wait]; annars [UserDataGate.RETRY]. Så
          *   hänger aldrig workerns `first()` på en lyssnare som stängts innan den visat något.
          */
@@ -189,9 +189,13 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                 state = settled() ?: return UserDataGate.RETRY
             }
             return when {
-                state is MigrationState.Failed -> UserDataGate.RETRY
+                // Utan nät görs det om med backoff; övriga fel väntar på användaren (flytten, "Kontot används redan").
+                state is MigrationState.Failed -> if (state.reason == MigrationState.Reason.OFFLINE) UserDataGate.RETRY else UserDataGate.SKIP
+
                 state != MigrationState.NotNeeded -> UserDataGate.SKIP
+
                 store.awaitLoaded(wait) -> UserDataGate.RUN
+
                 else -> UserDataGate.RETRY
             }
         }

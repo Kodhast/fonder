@@ -1002,8 +1002,8 @@
     <string name="migration_verify_failed_body">Det som lästes tillbaka från kontot stämde inte. Kopian är sparad och inget är raderat från telefonen. Försök igen.</string>
     <string name="migration_failed_title">Flytten stannade</string>
     <string name="migration_failed_body">Inget är raderat från telefonen. Försök igen om en stund.</string>
-    <string name="migration_account_has_data_title">Kontot har redan fonder</string>
-    <string name="migration_account_has_data_body">Kontot innehåller redan data, till exempel från en annan telefon. Inget har flyttats, så att den inte skrivs över. Telefonens data finns i kopian i Hämtade filer och kan läsas in med Importera från fil i Inställningar.</string>
+    <string name="migration_account_has_data_title">Kontot används redan</string>
+    <string name="migration_account_has_data_body">Kontot har redan data från en annan telefon eller installation. Inget har flyttats och inget i kontot är ändrat. Telefonens data finns i kopian i Hämtade filer. Vill du hellre ha den i kontot: Återställ från fil i Inställningar – det ersätter kontots data med kopians.</string>
     <string name="migration_open_without_moving">Öppna Fonder utan att flytta</string>
     <string name="migration_retry">Försök igen</string>
     <string name="brake_banner_text">Fonder har slutat läsa och spara</string>

@@ -67,8 +67,9 @@ class MigrationServer(
  *    markören `roomMigration` med antalen 0 om det saknar den ([claimEmptyAccount]), så att en gammal telefon som loggar
  *    in senare inte blandar in sin Room-data; den lokala markören sätts först när serverns markör finns.
  * 3. Annars läses `users/{uid}` från servern. Bär det redan markören `roomMigration` är flytten gjord från en annan
- *    telefon: kontot skrivs **aldrig** över (kan gå sönder #5), men den här telefonens data sparas ändå tyst som kopia i
- *    Hämtade filer innan den lämnas (går den inte att spara: [Reason.COPY_FAILED], och kontrollen kan göras om). Utan
+ *    telefon: kontot skrivs **aldrig** över (kan gå sönder #5); den här telefonens data sparas som kopia i Hämtade filer
+ *    och [Reason.ACCOUNT_HAS_DATA] säger det (går kopian inte att spara: [Reason.COPY_FAILED], och kontrollen kan göras
+ *    om). Utan
  *    markör: [MigrationState.Needed]. Offline: [MigrationState.Failed] med [Reason.OFFLINE] – Room-datan visas aldrig
  *    som om den vore aktuell (kan gå sönder #4). Ett fel i kontrollen görs om av bakgrundskörningen ([recheck]).
  *
@@ -182,7 +183,9 @@ class DefaultRoomMigration internal constructor(
     override fun recheck() {
         synchronized(lock) {
             val id = uid ?: return
-            if (mutableState.value !is MigrationState.Failed || workIsRun || work?.isActive == true) return
+            val failed = mutableState.value as? MigrationState.Failed ?: return
+            // Väntar på användaren ("Öppna Fonder utan att flytta"): en ny kontroll hade bara sparat en kopia till.
+            if (failed.reason == Reason.ACCOUNT_HAS_DATA || workIsRun || work?.isActive == true) return
             mutableState.value = MigrationState.Checking
             launch(id, isRun = false) { check(id) }
         }
@@ -242,14 +245,15 @@ class DefaultRoomMigration internal constructor(
         // Flyttat från en annan telefon: kontot skrivs inte över, men den här telefonens data finns kvar i en kopia. Går
         // kopian inte att spara lämnas telefonen inte: utan lokal markör kan kontrollen (och kopian) göras om.
         step({ MigrationState.Failed(Reason.COPY_FAILED, counts, 0, copySaved = false) }) { saveCopy(payload) }
-        movedElsewhere(id)
+        movedElsewhere(counts)
     }
 
-    /** Kontot är redan flyttat från en annan telefon och kopian är sparad: den här telefonen flyttar aldrig. */
-    private suspend fun movedElsewhere(id: String) {
-        preferences.setRoomMigrationUid(id)
-        publish(id, MigrationState.NotNeeded)
-    }
+    /**
+     * Kontot är redan flyttat från (eller märkt av) en annan telefon och kopian är sparad: ingenting skrivs, och
+     * användaren får veta det ([Reason.ACCOUNT_HAS_DATA]) i stället för att telefonens data tyst bara hamnar i kopian.
+     * Först [finish] sätter den lokala markören.
+     */
+    private fun movedElsewhere(counts: MigrationCounts): Nothing = throw Stop(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, counts, 0, copySaved = true))
 
     /**
      * En tom telefon (ny installation) märker kontot som flyttat (`roomMigration` med antalen 0), så att en gammal
@@ -298,7 +302,7 @@ class DefaultRoomMigration internal constructor(
         val raw = documents.map { RawDocument(FonderDb.PATHS.document(id, it.collection, it.id), it.doc) }
 
         // Precis före första skrivningen: har en annan telefon flyttat under tiden skrivs kontot inte över (kan gå sönder #5).
-        if (hasServerMarker(id) { failure(it, counts, written = 0, copySaved = true) }) return movedElsewhere(id)
+        if (hasServerMarker(id) { failure(it, counts, written = 0, copySaved = true) }) movedElsewhere(counts)
 
         // Kontot får inte ha annan data på de sökvägar som skrivs: merge hade blandat ihop den med telefonens (två
         // telefoner, eller en ny installation som redan använts). Samma dokument (en avbruten körning) går bra.

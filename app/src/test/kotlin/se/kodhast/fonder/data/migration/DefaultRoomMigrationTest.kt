@@ -170,17 +170,39 @@ class DefaultRoomMigrationTest {
     }
 
     @Test
-    fun `flyttad fran en annan telefon - kontot skrivs inte over men kopian sparas`() = runTest(dispatcher) {
+    fun `flyttad fran en annan telefon - kontot skrivs inte over, kopian sparas och anvandaren far veta det`() = runTest(dispatcher) {
         legacy.payload = roomData()
         val earlier = roomMigrationMarker(MigrationCounts(funds = 9), Instant.parse("2026-12-01T08:00:00Z"), "2.0.0")
         server.createIfMissing(uid, mapOf(SchemaPolicy.FIELD to 1L) + earlier).getOrThrow()
+        val migration = migration()
 
-        assertEquals(MigrationState.NotNeeded, migration().settled())
+        assertEquals(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, MigrationCounts(funds = 1, transactions = 2, settings = 1), 0, copySaved = true), migration.settled())
         assertTrue(server.batches.isEmpty())
         assertEquals(earlier.getValue(DefaultRoomMigration.ROOM_MIGRATION_FIELD), marker())
         assertEquals(listOf("Fonder-kopia-2026-12-07.json"), copies.files.keys.toList())
         assertEquals(BackupSerializer.encode(legacy.payload), copies.files.values.single().decodeToString())
+        assertNull(preferences.roomMigrationUid())
+
+        // Bakgrundens recheck gör inte om kontrollen (ingen kopia till); "Öppna Fonder utan att flytta" lämnar telefonen.
+        migration.recheck()
+        runCurrent()
+        assertEquals(1, copies.files.size)
+
+        migration.finish()
+        runCurrent()
+        assertEquals(MigrationState.NotNeeded, migration.state.value)
         assertEquals(uid, preferences.roomMigrationUid())
+    }
+
+    @Test
+    fun `en tom installation har markt kontot - den gamla telefonen flyttar inte men far veta det`() = runTest(dispatcher) {
+        legacy.payload = roomData()
+        server.createIfMissing(uid, mapOf(SchemaPolicy.FIELD to 1L) + roomMigrationMarker(MigrationCounts(), clock.instant, "2.0.0")).getOrThrow()
+
+        assertEquals(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, MigrationCounts(funds = 1, transactions = 2, settings = 1), 0, copySaved = true), migration().settled())
+        assertTrue(server.batches.isEmpty())
+        assertTrue(transactionsOnServer().isEmpty())
+        assertEquals(1, copies.files.size)
     }
 
     @Test
@@ -219,9 +241,8 @@ class DefaultRoomMigrationTest {
         copies.failSave = false
         migration.recheck()
 
-        assertEquals(MigrationState.NotNeeded, migration.settled())
+        assertEquals(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, MigrationCounts(funds = 1, transactions = 2, settings = 1), 0, copySaved = true), migration.settled())
         assertEquals(1, copies.files.size)
-        assertEquals(uid, preferences.roomMigrationUid())
         assertTrue(server.batches.isEmpty())
     }
 
@@ -416,7 +437,7 @@ class DefaultRoomMigrationTest {
     }
 
     @Test
-    fun `en annan telefon flyttar medan flytten vantar - inget skrivs och telefonen lamnas`() = runTest(dispatcher) {
+    fun `en annan telefon flyttar medan flytten vantar - inget skrivs och anvandaren far veta det`() = runTest(dispatcher) {
         legacy.payload = roomData()
         val migration = migration()
         assertTrue(migration.settled() is MigrationState.Needed)
@@ -425,11 +446,11 @@ class DefaultRoomMigrationTest {
 
         migration.start()
 
-        assertEquals(MigrationState.NotNeeded, migration.settled())
+        assertEquals(MigrationState.Failed(Reason.ACCOUNT_HAS_DATA, MigrationCounts(funds = 1, transactions = 2, settings = 1), 0, copySaved = true), migration.settled())
         assertTrue(server.batches.isEmpty())
         assertTrue(transactionsOnServer().isEmpty())
         assertEquals(1, copies.files.size)
-        assertEquals(uid, preferences.roomMigrationUid())
+        assertNull(preferences.roomMigrationUid())
     }
 
     @Test

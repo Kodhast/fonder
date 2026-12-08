@@ -173,7 +173,8 @@ genom `FakeFirestoreModule`.
   säkerhetskopian) → `NotNeeded`; tom Room (`LegacyUserData` = `RoomUserData` + `LegacyUserSettings`) → `NotNeeded` direkt,
   och i bakgrunden får kontot `roomMigration` med antalen 0 om det saknas (en senare gammal telefon blandar då inte in
   sin data), sedan den lokala markören – offline görs det om vid nästa kontroll; annars läses `users/{uid}` från servern – har det redan `roomMigration` (flyttat från en annan
-  telefon) sparas en kopia tyst och kontot skrivs aldrig över, annars `Needed`. Offline: `Failed(OFFLINE)`.
+  telefon eller märkt av en tom installation) sparas en kopia, kontot skrivs aldrig över och
+  `Failed(ACCOUNT_HAS_DATA)` visas tills användaren öppnar appen utan flytt (först då lokal markör), annars `Needed`. Offline: `Failed(OFFLINE)`.
 - **Körningen:** (a) kopian i Hämtade filer (`CopyFileStore`, MediaStore), läst tillbaka byte för byte – ingen kopia,
   ingen skrivning; (b) dokumenten (`UserData.documents()`) prövas mot `FonderRules` innan något skrivs; markören läses
   igen, och sökvägarna som ska skrivas läses från servern – ett befintligt dokument som skiljer sig från telefonens ger
