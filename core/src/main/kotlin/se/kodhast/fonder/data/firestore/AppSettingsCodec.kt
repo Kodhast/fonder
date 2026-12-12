@@ -37,11 +37,12 @@ object AppSettingsFields {
     const val FUND_SEARCH_CHOICE = "fundSearchChoice"
     const val TRADING_PLATFORM = "tradingPlatform"
     const val SWITCH_PLAN_ENABLED = "switchPlanEnabled"
+    const val REBALANCE_DISMISSED_AT_EPOCH_DAY = "rebalanceDismissedAtEpochDay"
 
     /** Alla fält codecen skriver – en återställning ersätter dem alla. */
     val ALL = setOf(
         RISK_PROFILE, ACCOUNT_TYPE, THEME_MODE, CHOSEN_BENCHMARK_ISIN, SWITCH_WATCH_TTL_DAYS, TARGET_PORTFOLIO,
-        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM, SWITCH_PLAN_ENABLED
+        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM, SWITCH_PLAN_ENABLED, REBALANCE_DISMISSED_AT_EPOCH_DAY
     )
 }
 
@@ -59,7 +60,8 @@ object AppSettingsCodec : KeyedCodec<AppSettings>() {
         AppSettingsFields.NOTIFICATIONS_ENABLED to value.notificationsEnabled,
         AppSettingsFields.FUND_SEARCH_CHOICE to value.fundSearchChoice,
         AppSettingsFields.TRADING_PLATFORM to value.tradingPlatform,
-        AppSettingsFields.SWITCH_PLAN_ENABLED to value.switchPlanEnabled
+        AppSettingsFields.SWITCH_PLAN_ENABLED to value.switchPlanEnabled,
+        AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY to value.rebalanceDismissedAtEpochDay
     )
 
     override fun decodeValue(id: String, doc: Doc): AppSettings = AppSettings(
@@ -73,6 +75,7 @@ object AppSettingsCodec : KeyedCodec<AppSettings>() {
         fundSearchChoice = doc.stringOrNull(AppSettingsFields.FUND_SEARCH_CHOICE),
         tradingPlatform = doc.stringOrNull(AppSettingsFields.TRADING_PLATFORM),
         switchPlanEnabled = doc.bool(AppSettingsFields.SWITCH_PLAN_ENABLED),
+        rebalanceDismissedAtEpochDay = doc.longOrNull(AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY),
         unknownAccountType = doc.unknownWire<AccountType>(AppSettingsFields.ACCOUNT_TYPE),
         unknownThemeMode = doc.unknownWire<ThemeMode>(AppSettingsFields.THEME_MODE)
     )

@@ -40,10 +40,12 @@ import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.OpenSwitchWatch
 import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
+import se.kodhast.fonder.domain.usecase.SwedishDateFormat
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchRow
 import se.kodhast.fonder.domain.usecase.TargetAdvice
 import se.kodhast.fonder.domain.usecase.TargetDeviation
+import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.ui.components.FundFacts
 import se.kodhast.fonder.ui.theme.FonderTheme
@@ -673,6 +675,66 @@ class BeslutScreenTest {
         composeRule.onNodeWithText("Bestäm hur du vill fördela ditt sparande.").assertIsDisplayed()
         composeRule.onNodeWithText("Sätt ett mål").assertDoesNotExist()
         composeRule.onNodeWithText("Ändra mål").assertDoesNotExist()
+    }
+
+    private val rebalance = TestTargetPortfolio.rebalance
+
+    private val withRebalance = BeslutUiState(riskProfile = balanced, accountType = AccountType.ISK_KF, followedCount = 7, followedExcessKr = 4_210.0)
+        .withDecisions(PendingDecisions(targetAdvice = advice.copy(rebalance = rebalance)).withSwitches(emptyList(), today))
+
+    @Test
+    fun `utanfor bandet ar radet att stalla tillbaka med ett ben per rad och Hoppa over`() {
+        var skipped: Boolean? = null
+        var newMoney = 0
+        composeRule.setContent {
+            FonderTheme { BeslutContent(state = withRebalance, onSkipRebalance = { skipped = it }, onOpenNewMoney = { newMoney++ }) }
+        }
+
+        composeRule.onNodeWithText("Ställ tillbaka portföljen till målet.").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Nordisk Global Index är 77,4 % mot målet 70 % och ligger utanför bandet 65–75 %. Nya pengar räcker inte för att rätta det."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("Sälj i Nordisk Global Index", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Köp i Nordisk Teknik 100 UCITS ETF, 9 andelar", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText(
+            "Courtage tillkommer för ETF:en. Det som blir över när ETF:en köps i hela andelar, 650,00 kr, ligger i köpet av Tillväxtmarknader Index."
+        ).performScrollTo().assertExists()
+        // Rådet väntar på ett beslut: i sidhuvudets antal, och rådet om nästa insättning och raden om dolda byten står inte.
+        composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertDoesNotExist()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj.").assertDoesNotExist()
+        assertEquals(1, withRebalance.decisions.count)
+
+        composeRule.onNodeWithText("Räkna på nya pengar").performScrollTo().performClick()
+        composeRule.onNodeWithText("Hoppa över").performScrollTo().performClick()
+        assertEquals(1, newMoney)
+        assertEquals(true, skipped)
+    }
+
+    @Test
+    fun `ett overhoppat saljrad visar nasta insattning och raden med Angra langst ned`() {
+        val until = today.plusDays(30)
+        val skipped = withRebalance.withDecisions(
+            PendingDecisions(targetAdvice = advice.copy(rebalance = rebalance.copy(dismissedAtEpochDay = today.toEpochDay()))).withSwitches(emptyList(), today)
+        )
+        var undone: Boolean? = null
+        composeRule.setContent { FonderTheme { BeslutContent(state = skipped, onSkipRebalance = { undone = it }) } }
+
+        composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertIsDisplayed()
+        composeRule.onNodeWithText("Ställ tillbaka portföljen till målet.").assertDoesNotExist()
+        composeRule.onNodeWithText("Ombalanseringen är överhoppad").performScrollTo().assertExists()
+        composeRule.onNodeWithText(
+            "Visas igen ${SwedishDateFormat.dayMonthLong(until)} om en fond fortfarande ligger utanför bandet.",
+            useUnmergedTree = true
+        ).assertExists()
+        assertEquals(0, skipped.decisions.count)
+        composeRule.onNodeWithText("Ångra").performScrollTo().performClick()
+        assertEquals(false, undone)
+    }
+
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    @Test
+    fun `skärmdump med säljråd utanför bandet`() = composeRule.captureLightAndDark("BeslutScreen_rebalance") {
+        BeslutContent(state = withRebalance)
     }
 
     @Config(qualifiers = "w390dp-h1400dp-xxhdpi")

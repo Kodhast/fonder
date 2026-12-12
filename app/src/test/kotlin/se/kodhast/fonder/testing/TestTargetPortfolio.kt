@@ -1,11 +1,15 @@
 package se.kodhast.fonder.testing
 
+import java.time.LocalDate
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
+import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
+import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
+import se.kodhast.fonder.data.repository.SwitchWatchRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
@@ -15,6 +19,11 @@ import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
+import se.kodhast.fonder.domain.usecase.OutOfBandFund
+import se.kodhast.fonder.domain.usecase.PendingProceedsSource
+import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
+import se.kodhast.fonder.domain.usecase.RebalanceAdvice
+import se.kodhast.fonder.domain.usecase.RebalanceLeg
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
 import se.kodhast.fonder.domain.usecase.TargetRiskSource
 
@@ -25,8 +34,24 @@ import se.kodhast.fonder.domain.usecase.TargetRiskSource
 fun testTargetPortfolioSource(
     preferences: PreferencesRepository,
     transactionRepo: TransactionRepository = FakeTransactionRepository(),
-    priceRepo: FundPriceRepository = FakeCachedPriceRepository()
-): TargetPortfolioSource = TargetPortfolioSource(preferences, transactionRepo, priceRepo)
+    priceRepo: FundPriceRepository = FakeCachedPriceRepository(),
+    pendingProceeds: PendingProceedsSource = testPendingProceedsSource(preferences),
+    today: () -> LocalDate = LocalDate::now
+): TargetPortfolioSource = TargetPortfolioSource(preferences, transactionRepo, priceRepo, pendingProceeds, today)
+
+/** En riktig [PendingProceedsSource] på fakes – likviden på väg i flytten (HEM-19); utan bevakningar ingen. */
+fun testPendingProceedsSource(
+    preferences: PreferencesRepository,
+    watchRepository: SwitchWatchRepository = FakeSwitchWatchRepository(),
+    metadata: FundMetadataRepository = FakeFundMetadataRepository(),
+    today: () -> LocalDate = LocalDate::now,
+    onError: (Throwable) -> Unit = {}
+): PendingProceedsSource = PendingProceedsSource(
+    metadata,
+    PortfolioRiskSource(preferences, watchRepository, FakeSuggestionRecordRepository()),
+    today,
+    onError
+)
 
 /** En riktig [TargetRiskSource] på fakes – riskprofilen och fondernas cachade risknivå (HEM-20). */
 fun testTargetRiskSource(
@@ -65,6 +90,18 @@ object TestTargetPortfolio {
     )
 
     val riskProfile = RiskProfile(targetAllocation = mapOf(4 to 0.5, 5 to 0.5))
+
+    /** Mockupens säljråd (#351, R1/R3): Nordisk Global Index 77,4 % mot målet 70 %, sälj 13 800 kr, köp i två fonder, ETF-rest 650 kr. */
+    val rebalance = RebalanceAdvice(
+        outOfBand = listOf(OutOfBandFund("NGI", "Nordisk Global Index", currentWeight = 0.774, targetWeight = 0.70, bandPp = 5.0)),
+        legs = listOf(
+            RebalanceLeg("NGI", "Nordisk Global Index", sell = true, amountKr = 13_800.0, shares = null),
+            RebalanceLeg("TMI", "Tillväxtmarknader Index", sell = false, amountKr = 8_670.0, shares = null),
+            RebalanceLeg("NTE", "Nordisk Teknik 100 UCITS ETF", sell = false, amountKr = 5_130.0, shares = 9)
+        ),
+        redistributedKr = 650.0,
+        redistributedToFundName = "Tillväxtmarknader Index"
+    )
 
     fun transactions(withOutside: Boolean = false): List<Transaction> = listOfNotNull(
         buy("NGI", 1.0, 152_400.0),

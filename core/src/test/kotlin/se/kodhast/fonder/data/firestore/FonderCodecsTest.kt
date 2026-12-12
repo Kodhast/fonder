@@ -172,6 +172,13 @@ class FonderCodecsTest {
     }
 
     @Test
+    fun `ombalanseringsradet ar inte avstatt nar faltet saknas`() {
+        val (id, data) = FirestoreFixture.document(FonderDb.SETTINGS.name)
+        assertEquals(20_790L, AppSettingsCodec.decode(id, data).value.rebalanceDismissedAtEpochDay)
+        assertNull(AppSettingsCodec.decode(id, data - "rebalanceDismissedAtEpochDay").value.rebalanceDismissedAtEpochDay)
+    }
+
+    @Test
     fun `riskprofilens svar med ett okant eller saknat varde laser som inga svar, resten av profilen star kvar`() {
         val (id, data) = FirestoreFixture.document(FonderDb.SETTINGS.name)
         val profile = data.getValue("riskProfile") as Doc
@@ -280,7 +287,8 @@ class FonderCodecsTest {
             notificationsEnabled = true,
             fundSearchChoice = "company:4711",
             tradingPlatform = "NYBANKEN",
-            switchPlanEnabled = true
+            switchPlanEnabled = true,
+            rebalanceDismissedAtEpochDay = 20_800
         )
     }
 }

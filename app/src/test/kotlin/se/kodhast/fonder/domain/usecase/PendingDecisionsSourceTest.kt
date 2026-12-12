@@ -83,6 +83,8 @@ class PendingDecisionsSourceTest {
         removeTarget: Boolean = false,
         /** Reglaget Bytesförslag mot riskprofilen (SET-14) – på i testerna av planen, av som förval i appen. */
         planEnabled: Boolean = true,
+        /** Dagen säljrådet mot målet hoppades över (ANA-17) – sätts efter målet, som nollställer den. */
+        rebalanceDismissedAt: Long? = null,
         until: (PendingDecisions) -> Boolean = { it.switchPlan.size + it.dismissedSuggestions.size == 2 }
     ): PendingDecisions {
         val preferences = testPreferencesRepository(dispatcher, tempFolder, "pending_${System.nanoTime()}")
@@ -91,6 +93,7 @@ class PendingDecisionsSourceTest {
         emptiedAt?.let { preferences.setSwitchPlanEmptiedAt(it) }
         target?.let { preferences.setTargetPortfolio(it) }
         if (removeTarget) preferences.clearTargetPortfolio()
+        rebalanceDismissedAt?.let { preferences.setRebalanceDismissedAtEpochDay(it) }
         val source = PendingDecisionsSource(
             preferences,
             records,
@@ -154,7 +157,11 @@ class PendingDecisionsSourceTest {
         // SET-12, NAV-9 (fråga 1 = a): planen, ett billigare alternativ och ett avstått byte – och ett sålt byte.
         seedPlanFeeDismissedAndSold()
 
-        val decisions = decisions(target = TestTargetPortfolio.target) { it.targetAdvice != null && it.openWatches.isNotEmpty() }
+        // Fixturen ligger utanför bandet (75,2 % mot 70 %): säljrådet är överhoppat här, så att bara rådet om nästa insättning prövas.
+        val today = LocalDate.now().toEpochDay()
+        val decisions = decisions(target = TestTargetPortfolio.target, rebalanceDismissedAt = today) {
+            it.targetAdvice?.rebalance != null && it.openWatches.isNotEmpty()
+        }
 
         assertTrue(decisions.switchPlan.isEmpty())
         assertTrue(decisions.dismissedSuggestions.isEmpty())
@@ -162,9 +169,26 @@ class PendingDecisionsSourceTest {
         assertTrue(decisions.dismissedCheaperAlternatives.isEmpty())
         assertEquals(listOf(SwitchRowState.SOLD), decisions.switches.active.map { it.state })
         assertTrue(decisions.switches.closed.none { it.state == SwitchRowState.DISMISSED })
-        // Bara det sålda bytet väntar – rådet mot målet är inget beslut och syns inte i märket.
+        // Bara det sålda bytet väntar – rådet mot målet är inget beslut och syns inte i märket, det överhoppade säljrådet inte heller.
         assertEquals(1, decisions.count)
         assertEquals("Tillväxtmarknader Index", decisions.targetAdvice!!.nextFundName)
+        assertEquals(today + 30, decisions.targetAdvice!!.rebalance!!.dismissedUntilEpochDay)
+    }
+
+    @Test
+    fun `saljradet utanfor bandet raknas som ett beslut och kommer tillbaka efter 30 dagar`() = runTest(dispatcher) {
+        // ANA-17: Nordisk Global Index 75,2 % (band 65–75 %) och Tillväxtmarknader Index 10,8 % (band 11,25–18,75 %).
+        val waiting = decisions(target = TestTargetPortfolio.target) { it.targetAdvice?.rebalance != null }
+        assertTrue(waiting.targetAdvice!!.rebalanceWaiting)
+        assertEquals(listOf("Tillväxtmarknader Index", "Nordisk Global Index"), waiting.targetAdvice!!.rebalance!!.outOfBand.map { it.fundName })
+        assertEquals(1, waiting.count)
+
+        // Överhoppat för 30 dagar sedan: gäller inte längre.
+        val back = decisions(target = TestTargetPortfolio.target, rebalanceDismissedAt = LocalDate.now().minusDays(30).toEpochDay()) {
+            it.targetAdvice?.rebalance != null
+        }
+        assertTrue(back.targetAdvice!!.rebalanceWaiting)
+        assertEquals(1, back.count)
     }
 
     @Test

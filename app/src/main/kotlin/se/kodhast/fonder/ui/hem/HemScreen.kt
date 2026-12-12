@@ -441,7 +441,8 @@ private fun FlaggedFundRow(flagged: FlaggedHolding, onClick: () -> Unit) {
  * mot ditt mål" bara när riskkortet säger att portföljen ligger i linje med målet (HEM-7). Med en
  * målportfölj (SET-12) och inget sålt byte som väntar: målportföljens råd, samma ord som på Beslut. Utan målportfölj
  * och med bytesförslagen mot riskprofilen av (SET-14, förvalet) är rådet att sätta en (issue #352) – före billigare
- * alternativ, men efter ett sålt byte, vars pengar väntar.
+ * alternativ, men efter ett sålt byte, vars pengar väntar. Ett säljråd mot målet (ANA-17) har samma plats: före allt utom
+ * ett sålt byte, med Beslut-sidans rubrik och en kortare mening.
  */
 @Composable
 private fun NextAdviceCard(
@@ -453,15 +454,21 @@ private fun NextAdviceCard(
 ) {
     val row = decisions.switches.firstWaiting
     val targetAdvice = decisions.targetAdvice
-    if (targetAdvice?.noTarget == true && row !is SwitchRow.Sold) {
-        val text = targetAdviceText(targetAdvice)
-        val others = decisions.count
+    // Utan mål: sätt ett (#352). Utanför bandet: ställ tillbaka (ANA-17) – det rådet räknas själv i antalet.
+    val urgentAction = when {
+        targetAdvice?.noTarget == true -> AdviceAction(stringResource(R.string.target_set_action), onSetTargetPortfolio)
+        targetAdvice?.rebalanceWaiting == true -> AdviceAction(stringResource(R.string.hem_advice_show), onOpenBeslut)
+        else -> null
+    }
+    if (targetAdvice != null && urgentAction != null && row !is SwitchRow.Sold) {
+        val text = targetAdviceText(targetAdvice, summary = true)
+        val others = decisions.count - if (targetAdvice.rebalanceWaiting) 1 else 0
         AdviceCard(
             label = stringResource(R.string.hem_advice_label),
             title = text.title,
             body = text.body,
             tone = Tone.Copper,
-            action = AdviceAction(stringResource(R.string.target_set_action), onSetTargetPortfolio),
+            action = urgentAction,
             more = if (others > 0) AdviceAction(pluralStringResource(R.plurals.format_hem_advice_more, others, others), onOpenBeslut) else null
         )
         return

@@ -1,5 +1,6 @@
 package se.kodhast.fonder.domain.usecase
 
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlin.math.round
@@ -10,9 +11,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
+import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Holding
@@ -65,8 +68,8 @@ data class TargetPortfolioSnapshot(
     /** Fondens namn, null när fonden inte finns i appen. */
     fun nameOf(fundId: String): String? = funds.firstOrNull { it.fundId == fundId }?.name
 
-    /** Rådet på Beslut (NAV-9) – null utan mål. */
-    fun advice(): TargetAdvice? = if (target == null) null else TargetAdvice.of(this)
+    /** Rådet på Beslut (NAV-9) – null utan mål. [gate] avgör om ett säljråd får ges (ANA-17). */
+    fun advice(gate: RebalanceGate = RebalanceGate.OFF): TargetAdvice? = if (target == null) null else TargetAdvice.of(this, gate)
 
     companion object {
 
@@ -113,6 +116,80 @@ data class TargetPortfolioSnapshot(
 /** [TargetPortfolioSnapshot] och transaktionerna den räknades ur – se [TargetPortfolioSource.observeWithTransactions]. */
 data class TargetPortfolioReading(val snapshot: TargetPortfolioSnapshot, val transactions: List<Transaction>)
 
+/**
+ * Allt rådet mot målet räknas på, ur **en** läsning: ögonblicksbilden, flytten (HEM-19) och spärren för säljrådet
+ * (ANA-17) – se [TargetPortfolioSource.observeAdviceReading]. Målportfölj och Beslut läser samma, så de aldrig säger
+ * olika om en fond utanför bandet.
+ */
+data class TargetAdviceReading(val snapshot: TargetPortfolioSnapshot, val move: MoveProgressCalc.Result?, val gate: RebalanceGate) {
+    val advice: TargetAdvice? get() = snapshot.advice(gate)
+}
+
+/**
+ * Får ombalanseringsrådet (ANA-17) ges, och är det avstått? [allowed] är falskt utanför ISK/KF (SET-4) och medan
+ * flytten pågår (HEM-19); [dismissedAtEpochDay] är dagen användaren avstod, när det är inom [RebalanceCalc.DISMISS_DAYS]
+ * dagar – annars null.
+ */
+data class RebalanceGate(val allowed: Boolean, val dismissedAtEpochDay: Long? = null) {
+    companion object {
+        /** Inget säljråd – för de som bara behöver avvikelsen och nästa insättning. */
+        val OFF = RebalanceGate(allowed = false)
+    }
+}
+
+/**
+ * En fond utanför sitt band (ANA-17): vikten nu och målet (0..1) och bandets bredd åt varje håll i procentenheter.
+ */
+data class OutOfBandFund(val fundId: String, val fundName: String, val currentWeight: Double, val targetWeight: Double, val bandPp: Double) {
+    val bandLow: Double get() = (targetWeight - bandPp / 100.0).coerceAtLeast(0.0)
+    val bandHigh: Double get() = (targetWeight + bandPp / 100.0).coerceAtMost(1.0)
+}
+
+/** Ett ben i ombalanseringsrådet: sälj eller köp [amountKr] i [fundName]; [shares] hela andelar för en ETF, annars null. */
+data class RebalanceLeg(val fundId: String, val fundName: String, val sell: Boolean, val amountKr: Double, val shares: Long?)
+
+/**
+ * Ombalanseringsrådet (ANA-17, issue #351) ur [RebalanceCalc]: fonderna utanför bandet, den som ligger längst utanför
+ * först, och benen, säljen först. [redistributedToFundName] är fonden som fick ETF-resten när den köps (null annars);
+ * [leftoverKr] det som blir över när alla köp är ETF:er. [dismissedAtEpochDay]: dagen användaren avstod – rådet räknas
+ * då inte och visas bara längst ned på Beslut med Ångra.
+ */
+data class RebalanceAdvice(
+    val outOfBand: List<OutOfBandFund>,
+    val legs: List<RebalanceLeg>,
+    val redistributedKr: Double = 0.0,
+    val redistributedToFundName: String? = null,
+    val leftoverKr: Double = 0.0,
+    val dismissedAtEpochDay: Long? = null
+) {
+    val dismissed: Boolean get() = dismissedAtEpochDay != null
+
+    /** Dagen rådet visas igen om det fortfarande gäller; null när det inte är avstått. */
+    val dismissedUntilEpochDay: Long? get() = dismissedAtEpochDay?.plus(RebalanceCalc.DISMISS_DAYS)
+
+    val soldKr: Double get() = legs.filter { it.sell }.sumOf { it.amountKr }
+    val buyCount: Int get() = legs.count { !it.sell }
+
+    /** Antalet ETF:er som handlas – då tillkommer courtage (Mats beslut 8: en rad utan belopp). */
+    val etfCount: Int get() = legs.count { it.shares != null }
+
+    companion object {
+        fun of(advice: RebalanceCalc.Advice, names: Map<String, String>, dismissedAtEpochDay: Long?): RebalanceAdvice {
+            val recipientBought = advice.legs.any { !it.sell && it.fundId == advice.redistributedToFundId }
+            return RebalanceAdvice(
+                outOfBand = advice.outOfBand
+                    .sortedByDescending { kotlin.math.abs(it.deviationPp ?: 0.0) / RebalanceCalc.bandPp(it.targetWeight) }
+                    .map { OutOfBandFund(it.fundId, names.getValue(it.fundId), it.currentWeight ?: 0.0, it.targetWeight, RebalanceCalc.bandPp(it.targetWeight)) },
+                legs = advice.legs.map { RebalanceLeg(it.fundId, names.getValue(it.fundId), it.sell, it.amountKr, it.shares) },
+                redistributedKr = if (recipientBought) advice.redistributedKr else 0.0,
+                redistributedToFundName = if (recipientBought) advice.redistributedToFundId?.let(names::getValue) else null,
+                leftoverKr = advice.leftoverKr,
+                dismissedAtEpochDay = dismissedAtEpochDay
+            )
+        }
+    }
+}
+
 /** Åt vilket håll en fond avviker från målet (HEM-18). */
 enum class TargetSide {
     OVER,
@@ -150,6 +227,8 @@ data class TargetDeviation(val fundName: String, val deviationKr: Double, val ta
  * @param noFundsLeft ingen av målets fonder finns kvar i appen ([TargetPortfolioSnapshot.noFundsLeft]).
  * @param noTarget ingen målportfölj är satt, bytesförslagen mot riskprofilen är av (SET-14, förvalet) och det finns
  *   innehav: rådet är att sätta en (NAV-9, HEM-13, issue #352). Inget annat fält är satt.
+ * @param rebalance säljrådet när en fond ligger utanför sitt band (ANA-17, issue #351) och [RebalanceGate] tillåter
+ *   det – även avstått, då med [RebalanceAdvice.dismissed]. Null annars; då gäller nästa insättning som förut.
  */
 data class TargetAdvice(
     val nextFundName: String? = null,
@@ -158,8 +237,12 @@ data class TargetAdvice(
     val missingPriceFundNames: List<String> = emptyList(),
     val nothingInvested: Boolean = false,
     val noFundsLeft: Boolean = false,
-    val noTarget: Boolean = false
+    val noTarget: Boolean = false,
+    val rebalance: RebalanceAdvice? = null
 ) {
+    /** Ett säljråd som inte är avstått väntar på ett beslut – räknas i märket och notisen (ANA-17). */
+    val rebalanceWaiting: Boolean get() = rebalance?.dismissed == false
+
     /** Ingen fond ligger under målet och inget saknas – portföljen ligger på målet. */
     val onTarget: Boolean get() = nextFundName == null && missingPriceFundNames.isEmpty() && !nothingInvested && !noFundsLeft && !noTarget
 
@@ -168,7 +251,7 @@ data class TargetAdvice(
 
     companion object {
 
-        fun of(snapshot: TargetPortfolioSnapshot): TargetAdvice {
+        fun of(snapshot: TargetPortfolioSnapshot, gate: RebalanceGate = RebalanceGate.OFF): TargetAdvice {
             if (snapshot.noFundsLeft) return TargetAdvice(noFundsLeft = true)
             val names = snapshot.members.associate { it.fund.fundId to it.fund.name }
             return when (val status = snapshot.status()) {
@@ -179,10 +262,12 @@ data class TargetAdvice(
                     // Inget investerat än: ingen fond ligger "längst under" – första insättningen fördelas enligt målet.
                     if (status.totalValueKr <= 0.0) return TargetAdvice(deviations = deviations, nothingInvested = true)
                     val next = status.rows.filter { TargetSide.of(it.deviationKr) == TargetSide.UNDER }.minByOrNull { it.deviationKr }
+                    val rebalance = if (gate.allowed) RebalanceCalc.compute(snapshot.positions) as? RebalanceCalc.Advice else null
                     TargetAdvice(
                         nextFundName = next?.let { names[it.fundId] },
                         nextUnderKr = next?.let { round(abs(it.deviationKr)) },
-                        deviations = deviations
+                        deviations = deviations,
+                        rebalance = rebalance?.let { RebalanceAdvice.of(it, names, gate.dismissedAtEpochDay) }
                     )
                 }
             }
@@ -204,11 +289,20 @@ val NewMoneyCalc.Allocation.furthestBelowFundId: String?
  * som [CachedRiskBaseSource]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class TargetPortfolioSource @Inject constructor(
+class TargetPortfolioSource internal constructor(
     private val preferencesRepository: PreferencesRepository,
     private val transactionRepository: TransactionRepository,
-    private val fundPriceRepository: FundPriceRepository
+    private val fundPriceRepository: FundPriceRepository,
+    private val pendingProceedsSource: PendingProceedsSource,
+    private val today: () -> LocalDate
 ) {
+    @Inject
+    constructor(
+        preferencesRepository: PreferencesRepository,
+        transactionRepository: TransactionRepository,
+        fundPriceRepository: FundPriceRepository,
+        pendingProceedsSource: PendingProceedsSource
+    ) : this(preferencesRepository, transactionRepository, fundPriceRepository, pendingProceedsSource, LocalDate::now)
 
     fun observe(): Flow<TargetPortfolioSnapshot> = observeWithTransactions().map { it.snapshot }.distinctUntilChanged()
 
@@ -231,6 +325,36 @@ class TargetPortfolioSource @Inject constructor(
         .distinctUntilChanged()
 
     /**
+     * [TargetAdviceReading]: ögonblicksbilden, flytten med likviden på väg ([PendingProceedsSource], räknad på samma
+     * läsning av transaktionerna) och spärren för säljrådet – ISK/KF (SET-4), ingen pågående flytt (HEM-19) och avståendet
+     * ([PreferencesRepository.rebalanceDismissedAtEpochDay], [RebalanceCalc.DISMISS_DAYS] dagar).
+     */
+    fun observeAdviceReading(): Flow<TargetAdviceReading> = combine(
+        observeWithTransactions(),
+        pendingProceedsSource.observeContext(),
+        preferencesRepository.accountType,
+        preferencesRepository.rebalanceDismissedAtEpochDay
+    ) { reading, context, accountType, dismissedAt -> RebalanceInputs(reading, context, accountType, dismissedAt) }
+        .mapLatest { input ->
+            val snapshot = input.reading.snapshot
+            val pending = pendingProceedsSource.pendingFor(snapshot, input.reading.transactions, input.context)
+            val move = MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending)
+            val gate = RebalanceGate(
+                allowed = input.accountType == AccountType.ISK_KF && move?.inProgress != true,
+                dismissedAtEpochDay = input.dismissedAt?.takeIf { RebalanceCalc.isDismissed(it, today().toEpochDay()) }
+            )
+            TargetAdviceReading(snapshot, move, gate)
+        }
+        .distinctUntilChanged()
+
+    private data class RebalanceInputs(
+        val reading: TargetPortfolioReading,
+        val context: PortfolioRiskSource.Context?,
+        val accountType: AccountType?,
+        val dismissedAt: Long?
+    )
+
+    /**
      * Besluts råd (NAV-9). Utan mål läses varken fonder eller kurser: med bytesförslagen mot riskprofilen av (SET-14,
      * förvalet) är rådet att sätta en målportfölj ([TargetAdvice.noTarget], issue #352) när det finns innehav, med dem på null – då är
      * bytesplanen rådet, som före #352.
@@ -242,7 +366,7 @@ class TargetPortfolioSource @Inject constructor(
         .distinctUntilChanged()
         .flatMapLatest { (hasTarget, planEnabled) ->
             when {
-                hasTarget -> observe().map { it.advice() }
+                hasTarget -> observeAdviceReading().map { it.advice }
 
                 planEnabled -> flowOf(null)
 

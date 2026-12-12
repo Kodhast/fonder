@@ -230,7 +230,8 @@ service cloud.firestore {
         && nullOrBool(field('notificationsEnabled'))
         && nullOrShort(field('fundSearchChoice'))
         && nullOrShort(field('tradingPlatform'))
-        && nullOrBool(field('switchPlanEnabled'));
+        && nullOrBool(field('switchPlanEnabled'))
+        && nullOrInt(field('rebalanceDismissedAtEpochDay'));
     }
 
     // ---- Sökvägarna ----

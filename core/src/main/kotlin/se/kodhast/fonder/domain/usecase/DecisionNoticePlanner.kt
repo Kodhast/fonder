@@ -11,6 +11,8 @@ import se.kodhast.fonder.domain.model.DecisionNoticeLog
  * - Varje bevakning aviseras högst en gång per sort och varje förslag (fondpar) högst en gång
  *   ([DecisionNoticeLog.notifiedKeys]). Får en bevakning notisen "går snart ut" räknas
  *   "pengar väntar" som sagd för den, så den inte kommer dagen efter.
+ * - Ombalanseringsrådet (ANA-17) är ett förslag med nyckeln [REBALANCE_KEY]. Den släpps ur loggen när rådet inte
+ *   väntar (rättat eller avstått), så att ett råd som kommer tillbaka aviseras igen.
  * - Notisen bär bara antal och dagar, aldrig fondnamn eller belopp — den syns på låsskärmen.
  *
  * Ren funktion: läget kommer från samma källa som Beslut (`PendingDecisionsSource`), dagens datum
@@ -50,6 +52,9 @@ object DecisionNoticePlanner {
 
     data class Plan(val notice: Notice?, val log: DecisionNoticeLog)
 
+    /** Nyckeln för ombalanseringsrådet mot målportföljen (ANA-17, issue #351). */
+    const val REBALANCE_KEY = "rebalance"
+
     fun planKey(sellIsin: String, buyIsin: String): String = "plan:$sellIsin>$buyIsin"
 
     fun feeKey(sellIsin: String, buyIsin: String): String = "fee:$sellIsin>$buyIsin"
@@ -68,7 +73,9 @@ object DecisionNoticePlanner {
         // Bevakningar som stängts släpps ur loggen; förslagens nycklar behålls, så ett par som
         // försvinner och kommer tillbaka inte aviseras igen.
         val openWatchKeys = input.watches.flatMap { listOf(expiringKey(it.watchId), soldKey(it.watchId)) }.toSet()
-        val keys = log.notifiedKeys.filterTo(mutableSetOf()) { !isWatchKey(it) || it in openWatchKeys }
+        val keys = log.notifiedKeys.filterTo(mutableSetOf()) {
+            if (it == REBALANCE_KEY) it in input.proposalKeys else !isWatchKey(it) || it in openWatchKeys
+        }
         val pruned = log.copy(notifiedKeys = keys)
         if (log.lastNoticeEpochDay == todayEpochDay) return Plan(null, pruned)
 

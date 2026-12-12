@@ -500,7 +500,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
 
         /**
          * [DecisionNoticePlanner.Input] ur läget på Beslut. Förslagen är de rader listan "Byten" räknar
-         * som väntande ([SwitchRow.Suggested.waiting]) — ett pågående eller kvitterat förslag aviseras inte.
+         * som väntande ([SwitchRow.Suggested.waiting]) — ett pågående eller kvitterat förslag aviseras inte — och ett
+         * säljråd mot målportföljen som inte är avstått (ANA-17).
          */
         internal fun noticeInput(pending: PendingDecisions) = DecisionNoticePlanner.Input(
             proposalKeys = pending.switches.active
@@ -513,7 +514,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
                     } else {
                         DecisionNoticePlanner.planKey(suggestion.sellIsin, suggestion.buyIsin)
                     }
-                },
+                }
+                .apply { if (pending.targetAdvice?.rebalanceWaiting == true) add(DecisionNoticePlanner.REBALANCE_KEY) },
             waitingCount = pending.count,
             watches = pending.openWatches.map { DecisionNoticePlanner.Watch(it.watchId, it.daysWaiting) },
             ttlDays = pending.watchTtlDays

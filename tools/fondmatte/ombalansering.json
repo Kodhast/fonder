@@ -1,0 +1,74 @@
+{
+ "_kommentar": "Påhittade portföljer (issue #351): ombalansering mot en målportfölj per fond, 5/25-regeln. Samma positioner som nyapengar.json: value null = innehav utan kurs, 0 = inget innehav; share_price satt = ETF i hela andelar. Innehav utanför målet finns inte här.",
+ "rebalance": [
+  {"name": "utanfor_bandet", "positions": [
+   {"fund": "A", "value": 144300, "target": 0.70},
+   {"fund": "B", "value": 22200, "target": 0.15, "share_price": 570.0},
+   {"fund": "C", "value": 19900, "target": 0.15}
+  ]},
+  {"name": "inom_bandet_73_14_13", "positions": [
+   {"fund": "A", "value": 73000, "target": 0.70},
+   {"fund": "B", "value": 14000, "target": 0.15},
+   {"fund": "C", "value": 13000, "target": 0.15}
+  ]},
+  {"name": "acceptans_76_12_12", "positions": [
+   {"fund": "A", "value": 76000, "target": 0.70},
+   {"fund": "B", "value": 12000, "target": 0.15},
+   {"fund": "C", "value": 12000, "target": 0.15}
+  ]},
+  {"name": "precis_5_pp", "positions": [
+   {"fund": "A", "value": 75000, "target": 0.70},
+   {"fund": "B", "value": 12500, "target": 0.15},
+   {"fund": "C", "value": 12500, "target": 0.15}
+  ]},
+  {"name": "precis_3_75_pp", "positions": [
+   {"fund": "A", "value": 70000, "target": 0.70},
+   {"fund": "B", "value": 11250, "target": 0.15},
+   {"fund": "C", "value": 18750, "target": 0.15}
+  ]},
+  {"name": "strax_inom_3_75_pp", "positions": [
+   {"fund": "A", "value": 70000, "target": 0.70},
+   {"fund": "B", "value": 11260, "target": 0.15},
+   {"fund": "C", "value": 18740, "target": 0.15}
+  ]},
+  {"name": "under_bandet", "positions": [
+   {"fund": "A", "value": 60000, "target": 0.70},
+   {"fund": "B", "value": 20000, "target": 0.15},
+   {"fund": "C", "value": 20000, "target": 0.15}
+  ]},
+  {"name": "flera_utanfor", "positions": [
+   {"fund": "A", "value": 50000, "target": 0.50},
+   {"fund": "B", "value": 40000, "target": 0.30},
+   {"fund": "C", "value": 10000, "target": 0.20}
+  ]},
+  {"name": "etf_saljs_i_hela_andelar", "positions": [
+   {"fund": "A", "value": 40000, "target": 0.50},
+   {"fund": "B", "value": 60000, "target": 0.50, "share_price": 812.5}
+  ]},
+  {"name": "rest_i_sald_fond", "positions": [
+   {"fund": "A", "value": 80000, "target": 0.60},
+   {"fund": "B", "value": 20000, "target": 0.40, "share_price": 650.0}
+  ]},
+  {"name": "bara_etf_rest_over", "positions": [
+   {"fund": "A", "value": 60000, "target": 0.50, "share_price": 333.0},
+   {"fund": "B", "value": 40000, "target": 0.50, "share_price": 412.5}
+  ]},
+  {"name": "etf_andel_storre_an_overskottet", "positions": [
+   {"fund": "A", "value": 11200, "target": 0.50, "share_price": 2000.0},
+   {"fund": "B", "value": 8800, "target": 0.50}
+  ]},
+  {"name": "liten_andel_under_minsta_belopp", "positions": [
+   {"fund": "A", "value": 49000, "target": 0.49},
+   {"fund": "B", "value": 49000, "target": 0.49},
+   {"fund": "C", "value": 2600, "target": 0.02}
+  ]},
+  {"name": "kurs_saknas", "positions": [
+   {"fund": "A", "value": 80000, "target": 0.70},
+   {"fund": "B", "value": null, "target": 0.30}
+  ]},
+  {"name": "inget_investerat", "positions": [
+   {"fund": "A", "value": 0, "target": 0.70},
+   {"fund": "B", "value": 0, "target": 0.30}
+  ]}
+ ]
+}

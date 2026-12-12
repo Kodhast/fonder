@@ -29,7 +29,8 @@ fun BackupPayload.toUserData(): UserData = UserData(
         notificationsEnabled = notificationsEnabled,
         fundSearchChoice = fundSearchChoice,
         tradingPlatform = tradingPlatform,
-        switchPlanEnabled = switchPlanEnabled
+        switchPlanEnabled = switchPlanEnabled,
+        rebalanceDismissedAtEpochDay = rebalanceDismissedAtEpochDay
     )
 )
 
@@ -50,5 +51,6 @@ fun UserData.toBackupPayload(exportedAtEpochMillis: Long): BackupPayload = Backu
     notificationsEnabled = settings.notificationsEnabled,
     fundSearchChoice = settings.fundSearchChoice,
     tradingPlatform = settings.tradingPlatform,
-    switchPlanEnabled = settings.switchPlanEnabled
+    switchPlanEnabled = settings.switchPlanEnabled,
+    rebalanceDismissedAtEpochDay = settings.rebalanceDismissedAtEpochDay
 )

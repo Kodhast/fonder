@@ -37,6 +37,19 @@ class DecisionNoticePlannerTest {
     }
 
     @Test
+    fun `ombalanseringsradet aviseras igen nar det kommer tillbaka efter att ha slackts`() {
+        val rebalance = DecisionNoticePlanner.REBALANCE_KEY
+        val first = plan(input(proposals = setOf(rebalance)))
+        assertEquals(Notice.NewProposals(1), first.notice)
+        // Samma råd nästa dag: ingen ny notis.
+        assertNull(plan(input(proposals = setOf(rebalance)), first.log, today.plusDays(1)).notice)
+        // Rådet rättat eller avstått: nyckeln släpps, så att det aviseras igen när det kommer tillbaka.
+        val gone = plan(input(), first.log, today.plusDays(2))
+        assertEquals(emptySet<String>(), gone.log.notifiedKeys)
+        assertEquals(Notice.NewProposals(1), plan(input(proposals = setOf(rebalance)), gone.log, today.plusDays(40)).notice)
+    }
+
+    @Test
     fun `samma förslag aviseras inte två gånger`() {
         val first = plan(input(proposals = setOf(pair)))
         val second = plan(input(proposals = setOf(pair)), first.log, today.plusDays(1))

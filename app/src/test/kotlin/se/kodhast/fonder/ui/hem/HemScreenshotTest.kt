@@ -41,6 +41,7 @@ import se.kodhast.fonder.domain.usecase.RiskSummary
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.TargetAdvice
 import se.kodhast.fonder.domain.usecase.TaxCalc
+import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.isDrawn
 import se.kodhast.fonder.ui.components.RiskCard
@@ -324,6 +325,23 @@ class HemScreenshotTest {
 
         composeRule.onNodeWithText("GÖR NU").assertExists()
         composeRule.onNodeWithText("Bestäm hur du vill fördela ditt sparande.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `utanfor bandet ar radet att stalla tillbaka med summan att salja`() {
+        // ANA-17, mockup R3: samma rubrik som Beslut, en kortare mening.
+        var beslutOpened = 0
+        val advice = TargetAdvice(nextFundName = "Tillväxtmarknader Index", nextUnderKr = 8490.0, rebalance = TestTargetPortfolio.rebalance)
+        composeRule.setContent {
+            FonderTheme { HemContent(state = contentState(PendingDecisions(targetAdvice = advice)), onOpenBeslut = { beslutOpened++ }) }
+        }
+
+        composeRule.onNodeWithText("GÖR NU").assertExists()
+        composeRule.onNodeWithText("Ställ tillbaka portföljen till målet.").assertExists()
+        composeRule.onNodeWithText("Nordisk Global Index ligger utanför bandet 65–75 %. Sälj ${MoneyFormat.kr(13_800.0)} och köp i 2 andra fonder.").assertExists()
+        composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertDoesNotExist()
+        composeRule.onNodeWithText("Visa rådet").performScrollTo().performClick()
+        assertEquals(1, beslutOpened)
     }
 
     // --- Resultatkortet (HEM-1, mockup steg 3) ---

@@ -22,7 +22,6 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
-import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.SwitchWatchRepository
@@ -35,10 +34,9 @@ import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
-import se.kodhast.fonder.domain.usecase.PendingProceedsSource
-import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitItemSkipping
+import se.kodhast.fonder.testing.testPendingProceedsSource
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.fonder.testing.testTargetRiskSource
@@ -77,12 +75,12 @@ class MalportfoljViewModelTest {
         metadata: FakeFundMetadataRepository = FakeFundMetadataRepository(),
         watchRepository: SwitchWatchRepository = switchWatches
     ) = MalportfoljViewModel(
-        testTargetPortfolioSource(preferences, transactions, prices),
-        PendingProceedsSource(
-            metadata,
-            PortfolioRiskSource(preferences, watchRepository, FakeSuggestionRecordRepository()),
-            today = { LocalDate.ofEpochDay(TODAY) },
-            onError = { errors += it }
+        testTargetPortfolioSource(
+            preferences,
+            transactions,
+            prices,
+            testPendingProceedsSource(preferences, watchRepository, metadata, today = { LocalDate.ofEpochDay(TODAY) }, onError = { errors += it }),
+            today = { LocalDate.ofEpochDay(TODAY) }
         ),
         testTargetRiskSource(preferences, transactions, metadata)
     )

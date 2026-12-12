@@ -961,6 +961,39 @@
     <string name="target_set_title">Bestäm hur du vill fördela ditt sparande.</string>
     <string name="target_set_body">Ange hur stor del varje fond ska ha. Då säger appen vart nästa insättning ska. Andelarna börjar som dina innehav i dag.</string>
     <string name="target_set_action">Sätt målportfölj</string>
+    <!-- Ombalansering mot målportföljen (ANA-17, #351): säljrådet när en fond ligger utanför sitt 5/25-band. -->
+    <string name="rebalance_title">Ställ tillbaka portföljen till målet.</string>
+    <string name="format_rebalance_body">%1$s är %2$s mot målet %3$s och ligger utanför bandet %4$s. Nya pengar räcker inte för att rätta det.</string>
+    <plurals name="format_rebalance_more_out">
+        <item quantity="one">%1$d fond till ligger utanför sitt band.</item>
+        <item quantity="other">%1$d fonder till ligger utanför sina band.</item>
+    </plurals>
+    <string name="format_rebalance_summary">%1$s ligger utanför bandet %2$s. %3$s</string>
+    <plurals name="format_rebalance_summary_action">
+        <item quantity="one">Sälj %2$s och köp i en annan fond.</item>
+        <item quantity="other">Sälj %2$s och köp i %1$d andra fonder.</item>
+    </plurals>
+    <string name="format_rebalance_sell">Sälj i %1$s</string>
+    <string name="format_rebalance_buy">Köp i %1$s</string>
+    <plurals name="format_rebalance_sell_shares">
+        <item quantity="one">Sälj i %2$s, %1$d andel</item>
+        <item quantity="other">Sälj i %2$s, %1$d andelar</item>
+    </plurals>
+    <plurals name="format_rebalance_buy_shares">
+        <item quantity="one">Köp i %2$s, %1$d andel</item>
+        <item quantity="other">Köp i %2$s, %1$d andelar</item>
+    </plurals>
+    <plurals name="rebalance_courtage">
+        <item quantity="one">Courtage tillkommer för ETF:en.</item>
+        <item quantity="other">Courtage tillkommer för ETF:erna.</item>
+    </plurals>
+    <string name="format_rebalance_redistributed">Det som blir över när ETF:en köps i hela andelar, %1$s, ligger i köpet av %2$s.</string>
+    <string name="format_rebalance_leftover">%1$s blir över när ETF:erna handlas i hela andelar.</string>
+    <string name="rebalance_explain">Appen säljer aldrig åt dig – du gör det hos din bank. Hoppar du över rådet visas det igen om 30 dagar om fonden fortfarande ligger utanför bandet.</string>
+    <string name="rebalance_dismissed_title">Ombalanseringen är överhoppad</string>
+    <string name="format_rebalance_dismissed_body">Visas igen %1$s om en fond fortfarande ligger utanför bandet.</string>
+    <string name="rebalance_out_of_band">Utanför bandet</string>
+    <string name="format_malportfolj_explain_out_of_band">Strecket visar målet. %1$s ligger utanför bandet %2$s. Beslut visar hur du ställer tillbaka.</string>
 
     <!-- Före flikarna (ADR-002, #341 steg D): inloggningen, flytten från Room och spärrens banderoll. -->
     <string name="sign_in_welcome">Logga in med ditt Google-konto. Dina fonder och transaktioner sparas i ditt konto, så att de finns kvar om du byter telefon.</string>

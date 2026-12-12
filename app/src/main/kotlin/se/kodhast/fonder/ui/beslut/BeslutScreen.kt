@@ -33,6 +33,7 @@ import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.OpenSwitchWatch
 import se.kodhast.fonder.domain.usecase.SuggestionDismissals
+import se.kodhast.fonder.domain.usecase.SwedishDateFormat
 import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchRow
@@ -105,6 +106,7 @@ fun BeslutScreen(
         onOpenTargetPortfolio = onOpenTargetPortfolio,
         onEditTargetPortfolio = onEditTargetPortfolio,
         onOpenNewMoney = onOpenNewMoney,
+        onSkipRebalance = { skip -> viewModel.onEvent(if (skip) BeslutEvent.DismissRebalance else BeslutEvent.UndoRebalanceDismissal) },
         onRetry = { viewModel.onEvent(BeslutEvent.Retry) },
         modifier = modifier
     )
@@ -138,6 +140,7 @@ fun BeslutContent(
     onOpenTargetPortfolio: () -> Unit = {},
     onEditTargetPortfolio: () -> Unit = {},
     onOpenNewMoney: () -> Unit = {},
+    onSkipRebalance: (Boolean) -> Unit = {},
     onRetry: () -> Unit = {}
 ) {
     // Läsfel (NFR-6): bara felet med "Försök igen" – riskkortet och Facit-raden hade annars visat
@@ -148,7 +151,8 @@ fun BeslutContent(
         state.loading -> DetailUiState.Loading
         else -> DetailUiState.Content(state)
     }
-    val waiting = state.switches.waitingCount
+    // Samma antal som flikmärket: bytena och ett säljråd mot målet som inte är överhoppat (ANA-17).
+    val waiting = state.decisions.count
     EntityDetailScreen(
         state = frame,
         header = null,
@@ -173,7 +177,8 @@ fun BeslutContent(
             onOpenFacit = onOpenFacit,
             onOpenTargetPortfolio = onOpenTargetPortfolio,
             onEditTargetPortfolio = onEditTargetPortfolio,
-            onOpenNewMoney = onOpenNewMoney
+            onOpenNewMoney = onOpenNewMoney,
+            onSkipRebalance = onSkipRebalance
         )
     }
 
@@ -203,7 +208,8 @@ private fun ColumnScope.BeslutBody(
     onOpenFacit: () -> Unit,
     onOpenTargetPortfolio: () -> Unit,
     onEditTargetPortfolio: () -> Unit,
-    onOpenNewMoney: () -> Unit
+    onOpenNewMoney: () -> Unit,
+    onSkipRebalance: (Boolean) -> Unit
 ) {
     val switches = state.switches
     // Första planbytet som ännu inte gjorts — senare steg är räknade som om det är gjort.
@@ -220,10 +226,14 @@ private fun ColumnScope.BeslutBody(
             onOpenNewMoney = onOpenNewMoney,
             onOpenTargetPortfolio = onOpenTargetPortfolio,
             onEditTargetPortfolio = onEditTargetPortfolio,
-            secondaryAction = state.targetActionSecondary
+            secondaryAction = state.targetActionSecondary,
+            onDismissRebalance = { onSkipRebalance(true) }
         )
     }
     when {
+        // Säljrådet (ANA-17): att appen aldrig säljer och vad Hoppa över gör, i stället för raden om dolda byten.
+        advice?.rebalanceWaiting == true -> CaptionText(stringResource(R.string.rebalance_explain))
+
         advice?.hasTarget == true -> CaptionText(stringResource(R.string.beslut_target_switches_hidden))
 
         // Utan mål och utan riskprofil är målportföljen det enda rådet – "Sätt ett mål" för profilen vore ett andra.
@@ -265,6 +275,7 @@ private fun ColumnScope.BeslutBody(
 
     // Avslutade (bevakningstiden efter stängningen, SET-8) och överhoppade (HEM-14) — hopfällt; ångra-vägen är raden här.
     if (switches.closed.isNotEmpty()) ClosedSection(switches.closed, switches.watchTtlDays, onUndo = onUndoDismissal)
+    advice?.rebalance?.dismissedUntilEpochDay?.let { until -> SkippedRebalanceRow(until, onUndo = { onSkipRebalance(false) }) }
 
     SectionHeading(stringResource(R.string.beslut_outcome_title))
     FacitRow(followedCount = state.followedCount, followedExcessKr = state.followedExcessKr, onOpen = onOpenFacit)
@@ -309,6 +320,18 @@ private fun RiskHeader(state: BeslutUiState, onOpenRiskProfile: () -> Unit) {
     // Utan mål och med bytesförslagen av (#352) är det rådet ovan som säger vad som saknas, inte ISK/KF-spärren.
     val planOff = state.decisions.targetAdvice?.noTarget == true
     if (state.riskProfile != null && !state.canRecomputeSwitchPlan && !planOff) CaptionText(stringResource(R.string.beslut_gate_body))
+}
+
+/** Ett överhoppat säljråd mot målet (ANA-17): när det visas igen, och Ångra – samma knapp som för överhoppade byten. */
+@Composable
+private fun SkippedRebalanceRow(untilEpochDay: Long, onUndo: () -> Unit) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        ItemRow(
+            title = stringResource(R.string.rebalance_dismissed_title),
+            subtitle = stringResource(R.string.format_rebalance_dismissed_body, SwedishDateFormat.dayMonthLong(LocalDate.ofEpochDay(untilEpochDay))),
+            trailing = { AppButton(text = stringResource(R.string.beslut_undo_dismissal), onClick = onUndo, variant = ButtonVariant.Text) }
+        )
+    }
 }
 
 /** Avsnittsrubrik med ett antal i en rund pill – android-ui:s [SectionHeader], i linje med korten under. */

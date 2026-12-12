@@ -169,7 +169,8 @@ object FonderRules {
                 "notificationsEnabled" to Check.BoolField,
                 "fundSearchChoice" to Check.ShortText,
                 "tradingPlatform" to Check.ShortText,
-                "switchPlanEnabled" to Check.BoolField
+                "switchPlanEnabled" to Check.BoolField,
+                "rebalanceDismissedAtEpochDay" to Check.IntField
             ) + stamps
         ),
         required = mapOf(

@@ -117,8 +117,14 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
 - **Lämplighet** (MiFID II, ESMA35-43-3172) bedöms på hela portföljen och skiljer risktolerans från
   förmåga att bära förlust. Riskprofilens målfördelning (`RiskProfileCalc`) är ett förslag
   användaren äger.
-- **Ombalansering**, om den införs: 5/25-regeln – agera när en andel avviker mer än 5 pp absolut
-  eller 25 % relativt sitt mål, det som inträffar först.
+- **Ombalansering** (ANA-17, #351, `RebalanceCalc`): 5/25-regeln på Mål mot nulägets positioner (bara
+  målets fonder, S = deras summa). En fond ligger utanför när |vikt − mål| ≥ min(5 pp, 25 % av målet i procent),
+  gränsen inklusiv (70 % → 65–75 %, 15 % → 11,25–18,75 %). Någon utanför → **alla** fonder ställs tillbaka: sälj
+  v − w·S i varje fond över målet (ören; ETF hela andelar nedåt), och fördela likviden med Nya pengars regel på
+  värdena efter säljen (hela andelar, ETF-rest till kronfonden med störst kvarvarande underskott; hamnar resten i en
+  fond som säljs minskar säljet). Sälj = köp + rest. Inget råd när största benet < 1 000 kr, kurs saknas, inget är
+  investerat, utanför ISK/KF eller under pågående flytt (HEM-19). Avstått gäller 30 dagar. Golden: `rebalance` i
+  `fondmatte.py golden` (fixtur `ombalansering.json`), `RebalanceCalcTest`.
 
 ## Fondbyte och facit
 
