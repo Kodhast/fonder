@@ -70,6 +70,7 @@ import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.awaitRecoveryAfterRetry
 import se.kodhast.fonder.testing.buy
 import se.kodhast.fonder.testing.decliningPriceHistory
+import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.holdFundAWorth1200
 import se.kodhast.fonder.testing.holdOnly
 import se.kodhast.fonder.testing.holdRebought
@@ -160,7 +161,7 @@ class HemViewModelTest {
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("hem_test.preferences_pb") }
         )
-        preferencesRepository = testPreferences(dataStore)
+        preferencesRepository = testPreferences(dataStore).also { it.enableSwitchPlan() }
     }
 
     @After fun tearDown() = Dispatchers.resetMain()

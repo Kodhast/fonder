@@ -916,7 +916,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
          * byte i facit ([SuggestionRecordRepository]) — ren logik utan `CoroutineWorker`-
          * beroende, samma mönster som [refreshAll]/[scanComparisons]. Ingen plan alls utan
          * kontotyp ISK/KF (SET-4) eller utan satt riskprofil (SET-3/#71) — appen gissar aldrig
-         * någotdera — och ingen med en målportfölj (SET-12), då Beslut inte visar planförslag.
+         * någotdera — och ingen med en målportfölj (SET-12), då Beslut inte visar planförslag, eller med reglaget
+         * Bytesförslag mot riskprofilen av (SET-14, förvalet).
          *
          * Sedan issue #143 tas aktiva avståenden (HEM-14) ur kandidatmängden innan den giriga
          * loopen, och sedan issue #144 räknas **likvid som väntar på köp** (BYT-3,
@@ -973,7 +974,9 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             // spelas inte in i Facit (SET-5). Planen som spelades in före målet visas aldrig igen – den görs
             // inaktuell när målet tas bort (PreferencesRepository.clearTargetPortfolio) – men facit gallras
             // som vanligt, annars växte det obegränsat så länge målet finns.
-            if (preferencesRepository.targetPortfolio.first() != null) {
+            // Reglaget Bytesförslag mot riskprofilen (SET-14) av – förval: ingen plan räknas, inga kandidater söks och inget
+            // spelas in. Facit mäter redan inspelade rader vidare (scanOutcomeNavs) och gallras som vanligt.
+            if (preferencesRepository.targetPortfolio.first() != null || !preferencesRepository.switchPlanEnabled.first()) {
                 suggestionRecordRepository.prune(today)
                 return@withLock
             }

@@ -3,6 +3,7 @@ package se.kodhast.fonder.testing
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestDispatcher
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
@@ -24,3 +25,9 @@ fun testPreferencesRepository(
     ),
     data
 )
+
+/**
+ * Slår på bytesförslagen mot riskprofilen (SET-14, #352), som är av som förval – för tester av bytesplanen.
+ * Påslaget skriver bara i Firestore-faken (synkron), så det behöver ingen testdispatcher.
+ */
+fun PreferencesRepository.enableSwitchPlan() = runBlocking { setSwitchPlanEnabled(true) }

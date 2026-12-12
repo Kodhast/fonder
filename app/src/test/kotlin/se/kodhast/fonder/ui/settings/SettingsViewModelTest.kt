@@ -422,6 +422,28 @@ class SettingsViewModelTest {
         assertEquals(TradingPlatform.HANDELSBANKEN.name, preferencesRepository.tradingPlatformSetting.first())
     }
 
+    // --- Bytesförslag mot riskprofilen (SET-14, issue #352) ---
+
+    @Test
+    fun `reglaget for bytesforslag ar av som forval, pa sparas och ber om en skanning, av kostar ingen`() = runTest(dispatcher) {
+        val preferencesRepository = testPreferences(dataStore)
+        val vm = viewModel(preferencesRepository)
+
+        vm.uiState.test {
+            assertEquals(false, awaitItem().switchPlanEnabled)
+            vm.onEvent(SettingsEvent.SetSwitchPlanEnabled(true))
+            advanceUntilIdle()
+            assertEquals(true, expectMostRecentItem().switchPlanEnabled)
+        }
+        assertEquals(true, preferencesRepository.switchPlanEnabled.first())
+        assertEquals(1, fakeScheduler.switchPlanScans)
+
+        vm.onEvent(SettingsEvent.SetSwitchPlanEnabled(false))
+        advanceUntilIdle()
+        assertEquals(false, preferencesRepository.switchPlanEnabled.first())
+        assertEquals(1, fakeScheduler.switchPlanScans)
+    }
+
     // --- Notiser om väntande beslut (issue #311) ---
 
     @Test

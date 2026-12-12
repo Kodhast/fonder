@@ -81,10 +81,13 @@ class PendingDecisionsSourceTest {
         target: TargetPortfolio? = null,
         /** Målet tas bort igen innan källan läses – som "Ta bort" i Ändra andelar. */
         removeTarget: Boolean = false,
+        /** Reglaget Bytesförslag mot riskprofilen (SET-14) – på i testerna av planen, av som förval i appen. */
+        planEnabled: Boolean = true,
         until: (PendingDecisions) -> Boolean = { it.switchPlan.size + it.dismissedSuggestions.size == 2 }
     ): PendingDecisions {
         val preferences = testPreferencesRepository(dispatcher, tempFolder, "pending_${System.nanoTime()}")
         preferences.setAccountType(AccountType.ISK_KF)
+        if (planEnabled) preferences.setSwitchPlanEnabled(true)
         emptiedAt?.let { preferences.setSwitchPlanEmptiedAt(it) }
         target?.let { preferences.setTargetPortfolio(it) }
         if (removeTarget) preferences.clearTargetPortfolio()
@@ -105,6 +108,15 @@ class PendingDecisionsSourceTest {
         return source.observe().first(until)
     }
 
+    /** Planen (två rader, den andra avstådd), ett billigare alternativ och ett sålt byte ur planens första rad. */
+    private suspend fun seedPlanFeeDismissedAndSold() {
+        records.records.value = listOf(record(1, 0), record(2, 1), feeRecord(3))
+        dismissals.dismiss("SE_SALJ_2", "SE_KOP_2", SuggestionKind.RISK_PLAN, LocalDate.now())
+        watches.start(
+            SwitchWatch(sellIsin = "SE_SALJ_1", sellFundName = "Såld", soldAtEpochDay = LocalDate.now().toEpochDay(), sellTransactionId = 5, sourceRecordId = 1)
+        )
+    }
+
     @Test
     fun `utan malportfolj finns inget rad mot malet`() = runTest(dispatcher) {
         records.records.value = listOf(record(1, 0), record(2, 1))
@@ -113,13 +125,34 @@ class PendingDecisionsSourceTest {
     }
 
     @Test
+    fun `utan malportfolj och med bytesforslagen av ar radet att satta en, planen syns inte men resten star kvar`() = runTest(dispatcher) {
+        // Issue #352 A+B: planen (även den avstådda) försvinner; det billigare alternativet och det sålda bytet står kvar.
+        seedPlanFeeDismissedAndSold()
+
+        val decisions = decisions(planEnabled = false) { it.targetAdvice != null && it.openWatches.isNotEmpty() && it.cheaperAlternatives.isNotEmpty() }
+
+        assertEquals(TargetAdvice(noTarget = true), decisions.targetAdvice)
+        assertTrue(decisions.switchPlan.isEmpty())
+        assertTrue(decisions.dismissedSuggestions.isEmpty())
+        assertEquals(listOf("SE_BILLIG"), decisions.cheaperAlternatives.map { it.suggestion.buyIsin })
+        assertEquals(setOf(SwitchRowState.SOLD, SwitchRowState.FEE), decisions.switches.active.map { it.state }.toSet())
+        // Rådet att sätta ett mål räknas inte – bara det sålda bytet och det billigare alternativet.
+        assertEquals(2, decisions.count)
+    }
+
+    @Test
+    fun `varken riskprofil eller malportfolj ger radet att satta en malportfolj`() = runTest(dispatcher) {
+        // Issue #352, "kan gå sönder" 5: inget inspelat, ingen profil – rådet ändå.
+        val decisions = decisions(planEnabled = false) { it.targetAdvice != null }
+
+        assertTrue(decisions.targetAdvice!!.noTarget)
+        assertEquals(0, decisions.count)
+    }
+
+    @Test
     fun `med en malportfolj toms forslagen och radet raknas inte men en oppen bevakning star kvar`() = runTest(dispatcher) {
         // SET-12, NAV-9 (fråga 1 = a): planen, ett billigare alternativ och ett avstått byte – och ett sålt byte.
-        records.records.value = listOf(record(1, 0), record(2, 1), feeRecord(3))
-        dismissals.dismiss("SE_SALJ_2", "SE_KOP_2", SuggestionKind.RISK_PLAN, LocalDate.now())
-        watches.start(
-            SwitchWatch(sellIsin = "SE_SALJ_1", sellFundName = "Såld", soldAtEpochDay = LocalDate.now().toEpochDay(), sellTransactionId = 5, sourceRecordId = 1)
-        )
+        seedPlanFeeDismissedAndSold()
 
         val decisions = decisions(target = TestTargetPortfolio.target) { it.targetAdvice != null && it.openWatches.isNotEmpty() }
 

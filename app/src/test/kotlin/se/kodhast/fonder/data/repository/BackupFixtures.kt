@@ -39,6 +39,7 @@ internal fun fullBackupPayload() = BackupPayload(
     notificationsEnabled = true,
     fundSearchChoice = FundSearchChoice.Company("4711").encoded,
     tradingPlatform = TradingPlatform.AVANZA.name,
+    switchPlanEnabled = true,
     funds = listOf(
         Fund(fundId = "SHB0000442", name = "Fond A", currency = "SEK", isin = "SE0000582033", fondlistaFundId = "SHB0000442"),
         // Issue #304: en börshandlad fond med avgiften angiven av användaren (0,20 %). Fond A har

@@ -229,7 +229,8 @@ service cloud.firestore {
         && (field('targetPortfolio') == null || isTargetPortfolio(field('targetPortfolio')))
         && nullOrBool(field('notificationsEnabled'))
         && nullOrShort(field('fundSearchChoice'))
-        && nullOrShort(field('tradingPlatform'));
+        && nullOrShort(field('tradingPlatform'))
+        && nullOrBool(field('switchPlanEnabled'));
     }
 
     // ---- Sökvägarna ----

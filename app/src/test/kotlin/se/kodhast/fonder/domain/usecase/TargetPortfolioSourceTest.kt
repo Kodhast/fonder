@@ -181,7 +181,11 @@ class TargetPortfolioSourceTest {
         val preferences = testPreferencesRepository(dispatcher, tempFolder, "target_source")
         val source = testTargetPortfolioSource(preferences, transactions, prices)
 
-        assertNull(source.observeAdvice().first())
+        // Utan mål och med bytesförslagen av (förvalet, SET-14): rådet är att sätta en målportfölj (issue #352).
+        assertEquals(TargetAdvice(noTarget = true), source.observeAdvice().first())
+        // Med bytesförslagen på är planen rådet, som före #352.
+        preferences.setSwitchPlanEnabled(true)
+        assertNull(source.observeAdvice().first { it == null })
         preferences.setTargetPortfolio(TestTargetPortfolio.target)
 
         val snapshot = source.observe().first { it.target != null }
@@ -190,5 +194,19 @@ class TargetPortfolioSourceTest {
 
         preferences.clearTargetPortfolio()
         assertNull(source.observeAdvice().first { it == null })
+        preferences.setSwitchPlanEnabled(false)
+        assertTrue(source.observeAdvice().first { it != null }!!.noTarget)
+    }
+
+    @Test
+    fun `utan innehav ges inget rad att satta en malportfolj`() = runTest(dispatcher) {
+        // Issue #352: Ändra andelar börjar som innehaven – utan innehav finns inget att fördela, Beslut visar sitt tomma läge.
+        val preferences = testPreferencesRepository(dispatcher, tempFolder, "target_source_empty")
+        val empty = FakeTransactionRepository(MutableStateFlow(TestTargetPortfolio.funds), MutableStateFlow(emptyList()))
+        val source = testTargetPortfolioSource(preferences, empty, prices)
+
+        assertNull(source.observeAdvice().first())
+        empty.transactions.value = TestTargetPortfolio.transactions()
+        assertTrue(source.observeAdvice().first { it != null }!!.noTarget)
     }
 }

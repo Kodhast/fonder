@@ -60,6 +60,7 @@ fun HemScreen(
     onWatchFund: () -> Unit = {},
     onImportHoldings: () -> Unit = {},
     onOpenSwitchWatch: (Long) -> Unit = {},
+    onSetTargetPortfolio: () -> Unit = {},
     viewModel: HemViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -74,6 +75,7 @@ fun HemScreen(
         onWatchFund = onWatchFund,
         onImportHoldings = onImportHoldings,
         onOpenSwitchWatch = onOpenSwitchWatch,
+        onSetTargetPortfolio = onSetTargetPortfolio,
         modifier = modifier
     )
 }
@@ -95,7 +97,8 @@ fun HemContent(
     onRetry: () -> Unit = {},
     onWatchFund: () -> Unit = {},
     onImportHoldings: () -> Unit = {},
-    onOpenSwitchWatch: (Long) -> Unit = {}
+    onOpenSwitchWatch: (Long) -> Unit = {},
+    onSetTargetPortfolio: () -> Unit = {}
 ) {
     EntityDetailScreen(
         state = state.portfolio,
@@ -142,7 +145,8 @@ fun HemContent(
             decisions = state.decisions,
             inLineWithGoal = portfolio.risk?.effect?.direction == SwitchEffectCalc.Direction.IN_LINE,
             onOpenBeslut = onOpenBeslut,
-            onOpenSwitchWatch = onOpenSwitchWatch
+            onOpenSwitchWatch = onOpenSwitchWatch,
+            onSetTargetPortfolio = onSetTargetPortfolio
         )
         ReturnChartCard(portfolio = portfolio, fetchingBenchmark = state.benchmarkWorking)
         PerformanceCard(performance = portfolio.performance)
@@ -435,17 +439,33 @@ private fun FlaggedFundRow(flagged: FlaggedHolding, onClick: () -> Unit) {
  * ([se.kodhast.fonder.domain.usecase.SwitchRows.firstWaiting]: Sålt, planens förslag, billigare alternativ) –
  * med en knapp, och "N råd till i Beslut" när fler väntar. Väntar inget: "Gör ingenting", med "ligger rätt
  * mot ditt mål" bara när riskkortet säger att portföljen ligger i linje med målet (HEM-7). Med en
- * målportfölj (SET-12) och inget sålt byte som väntar: målportföljens råd, samma ord som på Beslut.
+ * målportfölj (SET-12) och inget sålt byte som väntar: målportföljens råd, samma ord som på Beslut. Utan målportfölj
+ * och med bytesförslagen mot riskprofilen av (SET-14, förvalet) är rådet att sätta en (issue #352) – före billigare
+ * alternativ, men efter ett sålt byte, vars pengar väntar.
  */
 @Composable
 private fun NextAdviceCard(
     decisions: PendingDecisions,
     inLineWithGoal: Boolean,
     onOpenBeslut: () -> Unit,
-    onOpenSwitchWatch: (Long) -> Unit
+    onOpenSwitchWatch: (Long) -> Unit,
+    onSetTargetPortfolio: () -> Unit
 ) {
     val row = decisions.switches.firstWaiting
     val targetAdvice = decisions.targetAdvice
+    if (targetAdvice?.noTarget == true && row !is SwitchRow.Sold) {
+        val text = targetAdviceText(targetAdvice)
+        val others = decisions.count
+        AdviceCard(
+            label = stringResource(R.string.hem_advice_label),
+            title = text.title,
+            body = text.body,
+            tone = Tone.Copper,
+            action = AdviceAction(stringResource(R.string.target_set_action), onSetTargetPortfolio),
+            more = if (others > 0) AdviceAction(pluralStringResource(R.plurals.format_hem_advice_more, others, others), onOpenBeslut) else null
+        )
+        return
+    }
     if (row == null && targetAdvice != null) {
         // Med en målportfölj (SET-12) är rådet stående: vart nästa insättning ska – lugn ton, ingen bock.
         val text = targetAdviceText(targetAdvice)

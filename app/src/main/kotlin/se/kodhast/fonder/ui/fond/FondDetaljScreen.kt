@@ -469,6 +469,7 @@ private fun noAdviceBody(reason: NoAdviceReason, state: FondDetaljUiState): Stri
     NoAdviceReason.FEE_UNAVAILABLE -> stringResource(R.string.fee_comparison_unavailable)
     NoAdviceReason.DISMISSED -> pluralStringResource(R.plurals.format_switch_dismissed, state.dismissedCount, state.dismissedCount)
     NoAdviceReason.PLAN_NONE -> stringResource(R.string.switch_none_plan_body)
+    NoAdviceReason.PLAN_OFF -> stringResource(R.string.fond_switch_plan_off)
     NoAdviceReason.TARGET -> stringResource(R.string.beslut_target_switches_hidden)
 }
 
@@ -484,6 +485,7 @@ private fun FondDetaljUiState.switchNote(): NoAdviceReason? = when {
     depa -> NoAdviceReason.DEPA
     hasTarget -> NoAdviceReason.TARGET
     !ownsFund -> NoAdviceReason.NOT_A_HOLDING
+    planOff -> NoAdviceReason.PLAN_OFF
     switchPlan.isEmpty() && feeComparison == null -> null
     switchPlan.isEmpty() && dismissedPlanCount == 0 -> NoAdviceReason.PLAN_NONE
     else -> null
@@ -577,6 +579,7 @@ private fun SwitchDetails(
                 NoAdviceReason.DEPA -> state.switchTax?.let { DepaSwitchTax(it) } ?: SwitchMessage(stringResource(R.string.switch_depa_no_plan))
                 NoAdviceReason.NOT_A_HOLDING -> SwitchMessage(stringResource(R.string.switch_none_not_a_holding))
                 NoAdviceReason.TARGET -> SwitchMessage(stringResource(R.string.beslut_target_switches_hidden))
+                NoAdviceReason.PLAN_OFF -> SwitchMessage(stringResource(R.string.fond_switch_plan_off))
                 else -> SwitchMessage(stringResource(R.string.switch_none_plan_body))
             }
         }

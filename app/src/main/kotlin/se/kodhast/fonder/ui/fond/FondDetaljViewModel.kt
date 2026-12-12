@@ -182,6 +182,8 @@ data class FondDetaljUiState(
     val feeDialog: FeeDialogState? = null,
     /** En målportfölj finns (SET-12): rådet säger att förslagen inte visas, som Beslut (ANA-10, NAV-9). */
     val hasTarget: Boolean = false,
+    /** Ingen målportfölj och bytesförslagen mot riskprofilen avslagna (SET-14, #352): rådet säger det, inte "planen föreslår inget". */
+    val planOff: Boolean = false,
     /**
      * Banken avgiftsjämförelsen räknades mot (SET-13, issue #308) — "verifierat köpbara hos …" (ANA-9). Inte den
      * aktuella inställningen: byts banken räknas jämförelsen om, och till dess står den gamla banken kvar bredvid
@@ -270,8 +272,13 @@ private data class PlanInput(
     /** Se [se.kodhast.fonder.data.datastore.PreferencesRepository.switchPlanEmptiedAtEpochMillis]. */
     val emptiedAtEpochMillis: Long? = null,
     /** En målportfölj finns (SET-12) – då visas inga planförslag eller billigare alternativ (ANA-10, NAV-9). */
-    val hasTarget: Boolean = false
-)
+    val hasTarget: Boolean = false,
+    /** Reglaget Bytesförslag mot riskprofilen (SET-14) – av: inga planförslag, men billigare alternativ som förut. */
+    val planEnabled: Boolean = false
+) {
+    /** Planförslag visas: inget mål och reglaget på – samma regel som Beslut (NAV-9). Annars bara pågående byten. */
+    val showsPlan: Boolean get() = !hasTarget && planEnabled
+}
 
 /**
  * Hur långt tillbaka en föreslagen fonds kurshistorik hämtas för jämförelsediagrammet (ANA-11).
@@ -484,6 +491,7 @@ class FondDetaljViewModel @AssistedInject constructor(
     }
         .combine(preferencesRepository.switchPlanEmptiedAtEpochMillis) { input, emptiedAt -> input.copy(emptiedAtEpochMillis = emptiedAt) }
         .combine(preferencesRepository.targetPortfolio) { input, target -> input.copy(hasTarget = target != null) }
+        .combine(preferencesRepository.switchPlanEnabled) { input, enabled -> input.copy(planEnabled = enabled) }
 
     /** Öppna bevakningar, de pågående raderna (BYT-1) och den nystartades id — hållna ihop så combinen nedan inte växer i onödan. */
     private class SwitchWatchState(val watchedSellIsins: Set<String>, val inProgress: InProgressSwitches.Keys, val startedWatchId: Long?)
@@ -531,13 +539,14 @@ class FondDetaljViewModel @AssistedInject constructor(
             feeComparison = visibleFeeComparison.takeUnless { plan.hasTarget },
             tradingPlatform = comparisonPlatform,
             riskLevel = state.content.isin?.let { plan.metadataByIsin[it]?.risk },
-            // Med en målportfölj bara pågående byten (sålda, väntar på köp) – samma som Beslut (NAV-9).
-            switchPlan = (if (plan.hasTarget) fundPlan.filter { it.inProgress } else fundPlan).toImmutableList(),
+            // Med en målportfölj eller reglaget av (SET-14) bara pågående byten (sålda, väntar på köp) – samma som Beslut (NAV-9).
+            switchPlan = (if (plan.showsPlan) fundPlan else fundPlan.filter { it.inProgress }).toImmutableList(),
             planSize = resolvedPlan.size,
-            // Med ett mål finns inga förslag att ha avstått från – samma som Beslut (NAV-9).
-            dismissedPlanCount = if (plan.hasTarget) 0 else dismissedPlan.size,
+            // Med ett mål eller reglaget av finns inga planförslag att ha avstått från – samma som Beslut (NAV-9).
+            dismissedPlanCount = if (plan.showsPlan) dismissedPlan.size else 0,
             dismissedFeeCount = if (plan.hasTarget) 0 else dismissedFeeCount,
             hasTarget = plan.hasTarget,
+            planOff = !plan.hasTarget && !plan.planEnabled,
             comparisons = comparisonsByIsin.toImmutableMap(),
             recordedFeeSwitches = recordedFee.toImmutableMap(),
             watchedSellIsins = watchState.watchedSellIsins.toImmutableSet(),

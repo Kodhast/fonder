@@ -351,6 +351,24 @@ class PreferencesRepository @Inject constructor(
     }
 
     /**
+     * Reglaget Bytesförslag mot riskprofilen (SET-14, issue #352): bytesplanen (HEM-8) räknas och visas bara när det
+     * är på. Av som förval – även för en befintlig användare, vars `settings/app` saknar fältet. Ett **val**, ingår i
+     * backup-kontraktet (NFR-1).
+     */
+    val switchPlanEnabled: Flow<Boolean> = settings.map { it.switchPlanEnabled }.distinctUntilChanged()
+
+    /**
+     * Sparar reglaget. Ingen markör ([switchPlanEmptiedAtEpochMillis]) skrivs: med reglaget av visas ingen plan ändå
+     * (PendingDecisionsSource, Fonddetalj, workern), och ett pågående byte ur planen (BYT-1) ska stå kvar. Slås det
+     * på igen gäller planens vanliga färskhetsgräns ([se.kodhast.fonder.domain.usecase.SwitchPlanCalc.PLAN_TTL_DAYS]),
+     * och anroparen begär en ny omräkning.
+     */
+    suspend fun setSwitchPlanEnabled(enabled: Boolean) {
+        if (!signedIn()) return
+        writeSetting(AppSettingsFields.SWITCH_PLAN_ENABLED, AppSettings(switchPlanEnabled = enabled))
+    }
+
+    /**
      * Var Fondsök letar, valet "Sök hos" (NAV-3, issue #327) i sin sparade strängform — null om
      * inget val gjorts. Rått värde, för backupen (NFR-1): ett val som aldrig gjorts ska inte skrivas
      * in i filen som ett val. Appen läser [fundSearchChoice].

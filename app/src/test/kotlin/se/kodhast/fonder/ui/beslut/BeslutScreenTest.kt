@@ -558,7 +558,7 @@ class BeslutScreenTest {
 
         composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertIsDisplayed()
         composeRule.onNodeWithText("Den ligger längst under målet. Du behöver inte sälja något.").assertIsDisplayed()
-        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den räknas de fram på nytt.").assertExists()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj.").assertExists()
         composeRule.onNodeWithText("Ändra mål").assertDoesNotExist()
         composeRule.onNodeWithText("Inga byten att besluta om").assertDoesNotExist()
         // Det sålda bytet står kvar.
@@ -622,6 +622,63 @@ class BeslutScreenTest {
         assertEquals(true, withTarget.targetActionSecondary)
         val noSold = withTarget.withDecisions(PendingDecisions(targetAdvice = advice).withSwitches(emptyList(), today))
         assertEquals(false, noSold.targetActionSecondary)
+    }
+
+    /**
+     * Issue #352 A: utan mål och med bytesförslagen av – rådet att sätta en målportfölj överst, riskkortet under (som
+     * i [full], men utan plan), ett billigare alternativ och ett sålt byte som förut.
+     */
+    private val noTarget: BeslutUiState = run {
+        val state = BeslutUiState(
+            riskProfile = balanced,
+            accountType = AccountType.ISK_KF,
+            followedCount = 7,
+            followedExcessKr = 4_210.0
+        ).withDecisions(
+            PendingDecisions(
+                openWatches = full.decisions.openWatches,
+                cheaperAlternatives = listOf(cheaper),
+                targetAdvice = TargetAdvice(noTarget = true)
+            ).withSwitches(emptyList(), today)
+        )
+        val base = PortfolioRiskSource.RiskBase(
+            riskProfile = balanced,
+            valueByLevelKr = mapOf(2 to 8_000.0, 3 to 26_000.0, 4 to 52_000.0, 5 to 14_000.0),
+            pendingProceedsByLevel = emptyMap()
+        )
+        state.copy(riskSummary = PortfolioRiskSource.summary(base, emptyList()))
+    }
+
+    @Test
+    fun `utan malportfolj ar radet att satta en och riskkortet star kvar under`() {
+        var edit = 0
+        composeRule.setContent { FonderTheme { BeslutContent(state = noTarget, onEditTargetPortfolio = { edit++ }) } }
+
+        composeRule.onNodeWithText("Bestäm hur du vill fördela ditt sparande.").assertIsDisplayed()
+        composeRule.onNodeWithText("Förslag på fondbyten visas inte när du har en målportfölj.").assertDoesNotExist()
+        composeRule.onNodeWithText("Ändra mål").performScrollTo().assertExists()
+        composeRule.onNodeWithText("Räkna på nya pengar").assertDoesNotExist()
+        composeRule.onNodeWithText("Byten föreslås när du satt ett mål och kontotypen ISK/KF.").assertDoesNotExist()
+        composeRule.onNodeWithText("Tillväxtmarknad Bred", substring = true).performScrollTo().assertExists()
+        composeRule.onNodeWithText("Sätt målportfölj").performScrollTo().performClick()
+        assertEquals(1, edit)
+        assertEquals(false, noTarget.canRecomputeSwitchPlan)
+    }
+
+    @Test
+    fun `utan malportfolj och utan riskprofil visas bara radet att satta en`() {
+        val noProfile = noTarget.copy(riskProfile = null, riskSummary = null)
+        composeRule.setContent { FonderTheme { BeslutContent(state = noProfile) } }
+
+        composeRule.onNodeWithText("Bestäm hur du vill fördela ditt sparande.").assertIsDisplayed()
+        composeRule.onNodeWithText("Sätt ett mål").assertDoesNotExist()
+        composeRule.onNodeWithText("Ändra mål").assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    @Test
+    fun `skärmdump utan målportfölj`() = composeRule.captureLightAndDark("BeslutScreen_noTarget") {
+        BeslutContent(state = noTarget)
     }
 
     @Config(qualifiers = "w390dp-h1400dp-xxhdpi")

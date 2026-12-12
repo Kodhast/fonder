@@ -316,6 +316,7 @@
     <string name="fond_advice_none_followed">Du har redan följt rådet för den här fonden.</string>
     <!-- Bytesbeslut på fondkortet (ANA-10/ANA-11, issue #85) -->
     <string name="switch_section_explain">Förslagen nedan kommer från din riskprofil (bytesplanen) och från avgiftsjämförelsen. Fäll ut ett förslag för att se motivering och kursjämförelse. Appen genomför aldrig ett byte åt dig.</string>
+    <string name="fond_switch_plan_off">Bytesförslag mot riskprofilen är avslagna. Du kan slå på dem i Inställningar.</string>
     <string name="switch_none_plan_body">Riskprofilens bytesplan föreslår inget byte för den här fonden just nu — den ges bara i ISK/KF och när någon risknivå avviker tillräckligt från din målfördelning.</string>
     <!-- Skatt på ett byte i depå/AF (ANA-15, issue #199) -->
     <string name="switch_depa_no_plan">Riskprofilens bytesplan ges bara i ISK/KF.</string>
@@ -502,6 +503,9 @@
     <string name="settings_switch_watch_ttl_body">Hur många dagar ett pågående byte bevakas efter säljdagen. Så länge räknas likviden som pengar på väg i bytesplanen. Sedan stängs bytet som utgånget.</string>
     <string name="settings_switch_watch_ttl_note">Väljer du en kortare tid stängs öppna byten som är äldre än så. Ett stängt byte öppnas inte igen.</string>
     <string name="format_settings_switch_watch_ttl_option">%1$d</string>
+    <!-- Bytesförslag mot riskprofilen (SET-14, issue #352) -->
+    <string name="settings_switch_plan_title">Bytesförslag mot riskprofilen</string>
+    <string name="settings_switch_plan_body">Appen föreslår byten mellan risknivåer utifrån fondernas avkastning senaste året. Bara utan målportfölj. Utfallet syns i Facit.</string>
     <!-- Notiser om väntande beslut (issue #311) — inga fondnamn eller belopp, notisen syns på låsskärmen. -->
     <string name="settings_notifications_title">Notiser</string>
     <string name="settings_notifications_body">Få en notis när något ska göras. Högst en per dag.</string>
@@ -909,7 +913,7 @@
     <string name="malportfolj_pick_close">Stäng</string>
     <string name="malportfolj_pick_empty">Alla fonder i appen finns redan i målet. Bevaka en fond först för att lägga till en ny.</string>
     <string name="malportfolj_delete_title">Ta bort målportföljen?</string>
-    <string name="malportfolj_delete_message">Förslag på fondbyten räknas fram på nytt och visas på Beslut.</string>
+    <string name="malportfolj_delete_message">Appen slutar då ge råd mot målet.</string>
     <string name="nya_pengar_title">Nya pengar</string>
     <string name="nya_pengar_amount_label">Belopp att sätta in</string>
     <string name="unit_kr">kr</string>
@@ -943,7 +947,10 @@
     <string name="target_no_funds_title">Fonderna i målet finns inte längre.</string>
     <string name="target_no_funds_body">Ändra andelarna och välj fonder som finns i appen.</string>
     <string name="target_no_funds_action">Ändra andelar</string>
-    <string name="beslut_target_switches_hidden">Förslag på fondbyten visas inte när du har en målportfölj. Tar du bort den räknas de fram på nytt.</string>
+    <string name="beslut_target_switches_hidden">Förslag på fondbyten visas inte när du har en målportfölj.</string>
+    <string name="target_set_title">Bestäm hur du vill fördela ditt sparande.</string>
+    <string name="target_set_body">Ange hur stor del varje fond ska ha. Då säger appen vart nästa insättning ska. Andelarna börjar som dina innehav i dag.</string>
+    <string name="target_set_action">Sätt målportfölj</string>
 
     <!-- Före flikarna (ADR-002, #341 steg D): inloggningen, flytten från Room och spärrens banderoll. -->
     <string name="sign_in_welcome">Logga in med ditt Google-konto. Dina fonder och transaktioner sparas i ditt konto, så att de finns kvar om du byter telefon.</string>

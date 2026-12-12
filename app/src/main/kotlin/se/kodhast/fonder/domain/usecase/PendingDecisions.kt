@@ -90,7 +90,8 @@ data class PendingDecisions(
      */
     val watchTtlDays: Long = SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS,
     /**
-     * Rådet mot målportföljen (SET-12, NAV-9) – null utan mål. Med ett mål satt är [switchPlan],
+     * Rådet mot målportföljen (SET-12, NAV-9). Utan mål är det [TargetAdvice.noTarget] ("sätt en målportfölj") när
+     * bytesförslagen mot riskprofilen är av (SET-14, förvalet) och null när de är på. Med ett mål satt är [switchPlan],
      * [dismissedSuggestions], [cheaperAlternatives] och [dismissedCheaperAlternatives] tomma: appen
      * föreslår inga byten bort från ett mål användaren valt. Öppna bevakningar och sålda byten står kvar.
      * Räknas **inte** i [count] – rådet är en riktning för nästa insättning, inget beslut som väntar.
@@ -158,7 +159,9 @@ class PendingDecisionsSource @Inject constructor(
             switchWatchRepository.observeClosedSince(closedSince),
             targetPortfolioSource.observeAdvice()
         ) { resolved, watches, closed, advice ->
-            val shown = if (advice != null) Resolved(emptyList(), emptyList(), emptyList(), emptyList()) else resolved
+            // Med ett mål ersätter rådet alla bytesförslag; utan mål (rådet "sätt en målportfölj") står de billigare
+            // alternativen kvar – planen är då redan tom, se suggestions().
+            val shown = if (advice?.hasTarget == true) Resolved(emptyList(), emptyList(), emptyList(), emptyList()) else resolved
             PendingDecisions(
                 switchPlan = watches.inProgress.mark(shown.plan),
                 dismissedSuggestions = shown.dismissedPlan,
@@ -193,14 +196,27 @@ class PendingDecisionsSource @Inject constructor(
     /** Bytesplanen och de billigare alternativen, resolvade mot samma metadatauppslag. */
     private fun suggestions(): Flow<Resolved> {
         val feeSince = LocalDate.now().minusDays(CheaperAlternatives.TTL_DAYS).toEpochDay()
-        val planGate = combine(preferencesRepository.accountType, preferencesRepository.switchPlanEmptiedAtEpochMillis) { type, emptied -> type to emptied }
+        val planGate = combine(
+            preferencesRepository.accountType,
+            preferencesRepository.switchPlanEmptiedAtEpochMillis,
+            preferencesRepository.switchPlanEnabled
+        ) { type, emptied, enabled -> Triple(type, emptied, enabled) }
         return combine(
             planGate,
             suggestionRecordRepository.observeLatestBatch(),
             suggestionRecordRepository.observeRecent(SuggestionKind.FEE, feeSince),
             dismissedPlanSource.observe()
-        ) { (accountType, emptiedAt), batch, feeRecords, dismissedPlan ->
-            SuggestionInput(accountType, emptiedAt, batch, feeRecords, dismissedPlan.suggestions, dismissedPlan.dismissals)
+        ) { (accountType, emptiedAt, planEnabled), batch, feeRecords, dismissedPlan ->
+            // Reglaget av (SET-14): ingen plan och inga avstådda planbyten – en plan inspelad före #352, eller innan
+            // reglaget slogs av, visas aldrig. Avståendena behövs ändå för de billigare alternativen.
+            SuggestionInput(
+                accountType,
+                emptiedAt,
+                if (planEnabled) batch else emptyList(),
+                feeRecords,
+                if (planEnabled) dismissedPlan.suggestions else emptyList(),
+                dismissedPlan.dismissals
+            )
         }
             .mapLatest { input ->
                 val today = LocalDate.now()

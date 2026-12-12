@@ -148,6 +148,8 @@ data class TargetDeviation(val fundName: String, val deviationKr: Double, val ta
  * @param nothingInvested fonderna i målet har inget värde än (S = 0): nästa insättning fördelas enligt
  *   målet, ingen fond är "längst under" och ingen rad är "på målet".
  * @param noFundsLeft ingen av målets fonder finns kvar i appen ([TargetPortfolioSnapshot.noFundsLeft]).
+ * @param noTarget ingen målportfölj är satt, bytesförslagen mot riskprofilen är av (SET-14, förvalet) och det finns
+ *   innehav: rådet är att sätta en (NAV-9, HEM-13, issue #352). Inget annat fält är satt.
  */
 data class TargetAdvice(
     val nextFundName: String? = null,
@@ -155,10 +157,14 @@ data class TargetAdvice(
     val deviations: List<TargetDeviation> = emptyList(),
     val missingPriceFundNames: List<String> = emptyList(),
     val nothingInvested: Boolean = false,
-    val noFundsLeft: Boolean = false
+    val noFundsLeft: Boolean = false,
+    val noTarget: Boolean = false
 ) {
     /** Ingen fond ligger under målet och inget saknas – portföljen ligger på målet. */
-    val onTarget: Boolean get() = nextFundName == null && missingPriceFundNames.isEmpty() && !nothingInvested && !noFundsLeft
+    val onTarget: Boolean get() = nextFundName == null && missingPriceFundNames.isEmpty() && !nothingInvested && !noFundsLeft && !noTarget
+
+    /** Det finns ett mål att ge råd mot – då ersätter rådet bytesförslagen (SET-12). Utan mål ([noTarget]) gör det inte det. */
+    val hasTarget: Boolean get() = !noTarget
 
     companion object {
 
@@ -224,10 +230,27 @@ class TargetPortfolioSource @Inject constructor(
         }
         .distinctUntilChanged()
 
-    /** Besluts råd (NAV-9): null utan mål – då läses varken fonder eller kurser. */
-    fun observeAdvice(): Flow<TargetAdvice?> = preferencesRepository.targetPortfolio
-        .map { it != null }
+    /**
+     * Besluts råd (NAV-9). Utan mål läses varken fonder eller kurser: med bytesförslagen mot riskprofilen av (SET-14,
+     * förvalet) är rådet att sätta en målportfölj ([TargetAdvice.noTarget], issue #352) när det finns innehav, med dem på null – då är
+     * bytesplanen rådet, som före #352.
+     */
+    fun observeAdvice(): Flow<TargetAdvice?> = combine(
+        preferencesRepository.targetPortfolio.map { it != null }.distinctUntilChanged(),
+        preferencesRepository.switchPlanEnabled
+    ) { hasTarget, planEnabled -> hasTarget to planEnabled }
         .distinctUntilChanged()
-        .flatMapLatest { hasTarget -> if (hasTarget) observe().map { it.advice() } else flowOf(null) }
+        .flatMapLatest { (hasTarget, planEnabled) ->
+            when {
+                hasTarget -> observe().map { it.advice() }
+
+                planEnabled -> flowOf(null)
+
+                // Utan innehav finns inget att fördela (Ändra andelar börjar som innehaven): då inget råd, Besluts tomma läge.
+                else -> combine(transactionRepository.observeFunds(), transactionRepository.observeTransactions()) { funds, transactions ->
+                    PortfolioCalc.computeHoldings(funds, transactions).isNotEmpty()
+                }.distinctUntilChanged().map { owns -> if (owns) TargetAdvice(noTarget = true) else null }
+            }
+        }
         .distinctUntilChanged()
 }

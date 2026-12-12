@@ -57,6 +57,7 @@ import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.testing.TestDays
+import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.testPreferences
 
 /**
@@ -83,6 +84,8 @@ class FundPriceUpdateWorkerTest {
     fun setUp() {
         dataStore = PreferenceDataStoreFactory.create(produceFile = { tempFolder.newFile("worker_test.preferences_pb") })
         preferencesRepository = testPreferences(dataStore)
+        // Bytesförslagen mot riskprofilen (SET-14) är av som förval; planens tester gäller reglaget på. Av testas för sig.
+        preferencesRepository.enableSwitchPlan()
     }
 
     private val funds = MutableStateFlow<List<Fund>>(emptyList())
@@ -876,6 +879,36 @@ class FundPriceUpdateWorkerTest {
         // Kandidatens kurs finns bara via ISIN-kedjan — precis som skarpt, där fonden saknar
         // Handelsbanken-FundId. Förseedas den i cachen döljs buggen i issue #75, punkt 2.
         isinChainPrices["SE_CAND"] = FundPrice(fundId = "SE_CAND", epochDay = testDay.toEpochDay(), nav = 50.0)
+    }
+
+    @Test
+    fun `scanSwitchPlan raknar ingen plan och soker inga kandidater med bytesforslagen av`() = runTest {
+        // Issue #352 B: reglaget av (förvalet) – ingen plan, inga kandidatanrop, ingen inspelning. Facit gallras ändå.
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setSwitchPlanEnabled(false)
+        val suggestionRepo = FakeSuggestionRecordRepository()
+
+        scanSwitchPlan(suggestionRepo)
+
+        assertTrue(suggestionRepo.recorded.isEmpty())
+        assertTrue(switchCandidateLevelsQueried.isEmpty())
+    }
+
+    @Test
+    fun `scanSwitchPlan raknar planen igen nar reglaget slas pa`() = runTest {
+        setUpOverweightedPortfolio()
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        preferencesRepository.setRiskProfile(RiskProfile(targetAllocation = mapOf(3 to 1.0)))
+        preferencesRepository.setSwitchPlanEnabled(false)
+        preferencesRepository.setSwitchPlanEnabled(true)
+        val suggestionRepo = FakeSuggestionRecordRepository()
+
+        scanSwitchPlan(suggestionRepo)
+
+        assertEquals("SE_CAND", suggestionRepo.recorded.single().buyIsin)
+        assertNull(preferencesRepository.switchPlanEmptiedAtEpochMillis.first())
     }
 
     @Test

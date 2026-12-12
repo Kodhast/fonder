@@ -127,7 +127,7 @@ class BackupSerializerTest {
                 "formatVersion", "exportedAtEpochMillis", "funds", "transactions",
                 "suggestionRecords", "switchWatches", "suggestionDismissals", "riskProfile", "accountType",
                 "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled", "targetPortfolio",
-                "fundSearchChoice", "tradingPlatform"
+                "fundSearchChoice", "tradingPlatform", "switchPlanEnabled"
             ),
             root.keys
         )
@@ -236,6 +236,19 @@ class BackupSerializerTest {
         assertFalse(utanVal.contains("notificationsEnabled"))
         val gammal = BackupSerializer.decode(utanVal).getOrThrow()
         assertFalse(gammal.notificationsEnabled)
+        assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
+    }
+
+    @Test
+    fun `reglaget for bytesforslag overlever och en aldre fil utan det lases som av`() {
+        // Issue #352: ett val, därför i kontraktet. En fil från före reglaget saknar nyckeln – samma formatversion, och
+        // reglaget läses som av (förvalet), aldrig en avvisad fil.
+        assertTrue(BackupSerializer.decode(BackupSerializer.encode(fullBackupPayload())).getOrThrow().switchPlanEnabled)
+
+        val utanVal = BackupSerializer.encode(fullBackupPayload()).replace(Regex(",\\s*\"switchPlanEnabled\": (true|false)"), "")
+        assertFalse(utanVal.contains("switchPlanEnabled"))
+        val gammal = BackupSerializer.decode(utanVal).getOrThrow()
+        assertFalse(gammal.switchPlanEnabled)
         assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
     }
 
@@ -517,7 +530,8 @@ class BackupSerializerTest {
             notificationsEnabled = false,
             targetPortfolio = null,
             fundSearchChoice = null,
-            tradingPlatform = null
+            tradingPlatform = null,
+            switchPlanEnabled = false
         )
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
@@ -538,6 +552,6 @@ class BackupSerializerTest {
         val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
 
         /** Toppnivåfält som tillkommit efter filen i testet ovan, alla med default. */
-        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform")
+        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform", "switchPlanEnabled")
     }
 }
