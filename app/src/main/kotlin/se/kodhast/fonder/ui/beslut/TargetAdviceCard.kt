@@ -23,7 +23,8 @@ import se.kodhast.ui.theme.AppTheme
  * Nya pengar (ANA-16) och Målportfölj (HEM-18). Ligger ingen under målet säger kortet att portföljen
  * ligger på målet; saknas en kurs säger det vilken. Är inget investerat i målets fonder säger det att nästa
  * insättning fördelas enligt målet och visar målet per fond; finns ingen av målets fonder kvar leder det
- * till Ändra andelar i stället för till Nya pengar.
+ * till Ändra andelar i stället för till Nya pengar. Utan mål (bytesförslagen mot riskprofilen av, SET-14) är rådet att
+ * sätta en målportfölj, med en knapp till Ändra andelar (issue #352).
  *
  * @param secondaryAction kortets knapp i sekundär stil – när en såld rad väntar på köp och dess "Välj
  *   köpfond" är det brådskande (D-3: en primärknapp per skärm). Annars primär.
@@ -38,6 +39,18 @@ fun TargetAdviceCard(
     secondaryAction: Boolean = false
 ) {
     SectionCard(title = stringResource(R.string.beslut_target_title), modifier = modifier.fillMaxWidth()) {
+        if (advice.noTarget) {
+            // Utan mål (issue #352): rådet är att sätta ett – Ändra andelar förifylls med innehaven (SET-12).
+            val text = targetAdviceText(advice)
+            AdviceText(text.title, text.body)
+            AppButton(
+                text = stringResource(R.string.target_set_action),
+                onClick = onEditTargetPortfolio,
+                variant = if (secondaryAction) ButtonVariant.Outlined else ButtonVariant.Primary,
+                modifier = Modifier.fillMaxWidth()
+            )
+            return@SectionCard
+        }
         if (advice.missingPriceFundNames.isNotEmpty()) {
             Text(targetAdviceText(advice).body, style = AppTheme.typography.body)
         } else {
@@ -80,6 +93,8 @@ data class TargetAdviceText(val title: String, val body: String)
 fun targetAdviceText(advice: TargetAdvice): TargetAdviceText {
     val next = advice.nextFundName
     return when {
+        advice.noTarget -> TargetAdviceText(stringResource(R.string.target_set_title), stringResource(R.string.target_set_body))
+
         advice.noFundsLeft -> TargetAdviceText(stringResource(R.string.target_no_funds_title), stringResource(R.string.target_no_funds_body))
 
         advice.missingPriceFundNames.isNotEmpty() -> TargetAdviceText(

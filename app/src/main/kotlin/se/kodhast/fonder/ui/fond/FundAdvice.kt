@@ -52,6 +52,9 @@ enum class NoAdviceReason {
     /** En målportfölj finns (SET-12): planens förslag och billigare alternativ visas inte, som på Beslut (NAV-9). */
     TARGET,
 
+    /** Ingen målportfölj och bytesförslagen mot riskprofilen avslagna (SET-14, #352): planen räknas inte. */
+    PLAN_OFF,
+
     /** Planen föreslår inget för fonden och jämförelsen har inget att säga. */
     PLAN_NONE
 }
@@ -106,6 +109,8 @@ fun FondDetaljUiState.fundAdvice(): FundAdvice {
 
         // Innan jämförelsen ens startat är frågan obesvarad, inte besvarad med "nej".
         feeComparison == null -> FundAdvice.Hidden
+
+        planOff -> FundAdvice.None(NoAdviceReason.PLAN_OFF)
 
         else -> FundAdvice.None(NoAdviceReason.PLAN_NONE)
     }

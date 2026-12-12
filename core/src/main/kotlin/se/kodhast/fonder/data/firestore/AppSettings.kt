@@ -26,6 +26,8 @@ data class AppSettings(
     val notificationsEnabled: Boolean = false,
     val fundSearchChoice: String? = null,
     val tradingPlatform: String? = null,
+    /** Bytesförslag mot riskprofilen (SET-14, #352) – saknat fält = av, som för en befintlig användare. */
+    val switchPlanEnabled: Boolean = false,
     val unknownAccountType: String? = null,
     val unknownThemeMode: String? = null
 ) {

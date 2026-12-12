@@ -26,6 +26,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -73,6 +74,7 @@ import se.kodhast.fonder.testing.FailingUntilRetry
 import se.kodhast.fonder.testing.TestDays
 import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.awaitRecoveryAfterRetry
+import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.price
 import se.kodhast.fonder.testing.testFundMetadata
 import se.kodhast.fonder.testing.testPreferences
@@ -238,7 +240,7 @@ class FondDetaljViewModelTest {
             scope = CoroutineScope(dispatcher + SupervisorJob()),
             produceFile = { tempFolder.newFile("fond_test.preferences_pb") }
         )
-        preferencesRepository = testPreferences(dataStore)
+        preferencesRepository = testPreferences(dataStore).also { it.enableSwitchPlan() }
     }
 
     @After fun tearDown() = Dispatchers.resetMain()
@@ -913,6 +915,34 @@ class FondDetaljViewModelTest {
             assertTrue(state.hasTarget)
             assertEquals(0, state.dismissedPlanCount)
             assertEquals(0, state.dismissedCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `med bytesforslagen av visas inga planforslag eller avstadda men billigare alternativ star kvar`() = runTest(dispatcher) {
+        // SET-14 (#352): reglaget av döljer bara bytesplanen mot riskprofilen – billigare alternativ är kvar.
+        setUpSwitchPlan()
+        fakeDismissalRepo.dismiss("SE0004297927", "SE0000581434", SuggestionKind.RISK_PLAN, LocalDate.now())
+        suggestCheaperAlternativesReturn = listOf(
+            FeeComparisonCalc.Alternative(
+                candidate = testFundMetadata(isin = "SE0000581434", name = "Fond B", orderbookId = "12345", totalFee = 0.21, managementFee = 0.2, category = "Sverige", fundType = "EQUITY_FUND", companyName = "Bolag", indexFund = true),
+                candidateFeePercent = 0.21,
+                annualSavingsKr = 1560.0
+            )
+        )
+        preferencesRepository.setSwitchPlanEnabled(false)
+
+        val vm = viewModel()
+        vm.uiState.test {
+            awaitItemSkipping { it.loading }
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertTrue(state.switchPlan.isEmpty())
+            assertEquals(0, state.dismissedPlanCount)
+            assertFalse(state.hasTarget)
+            assertNotNull(state.feeComparison)
             cancelAndIgnoreRemainingEvents()
         }
         advanceUntilIdle()

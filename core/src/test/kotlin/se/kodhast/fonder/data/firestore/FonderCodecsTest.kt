@@ -164,6 +164,14 @@ class FonderCodecsTest {
     }
 
     @Test
+    fun `bytesforslagen mot riskprofilen ar av nar faltet saknas, som for en aldre app eller en befintlig anvandare`() {
+        val (id, data) = FirestoreFixture.document(FonderDb.SETTINGS.name)
+        assertTrue(AppSettingsCodec.decode(id, data).value.switchPlanEnabled)
+        assertFalse(AppSettingsCodec.decode(id, data - "switchPlanEnabled").value.switchPlanEnabled)
+        assertEquals(false, AppSettingsCodec.encode(AppSettingsCodec.decode(id, data - "switchPlanEnabled"))["switchPlanEnabled"])
+    }
+
+    @Test
     fun `riskprofilens svar med ett okant eller saknat varde laser som inga svar, resten av profilen star kvar`() {
         val (id, data) = FirestoreFixture.document(FonderDb.SETTINGS.name)
         val profile = data.getValue("riskProfile") as Doc
@@ -271,7 +279,8 @@ class FonderCodecsTest {
             targetPortfolio = TargetPortfolio(listOf(TargetWeight("SE0000000001", 0.7), TargetWeight("SE0000000009", 0.3))),
             notificationsEnabled = true,
             fundSearchChoice = "company:4711",
-            tradingPlatform = "NYBANKEN"
+            tradingPlatform = "NYBANKEN",
+            switchPlanEnabled = true
         )
     }
 }

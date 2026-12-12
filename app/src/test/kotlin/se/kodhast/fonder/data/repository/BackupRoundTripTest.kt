@@ -211,6 +211,8 @@ class BackupRoundTripTest {
         preferences.setFundSearchChoice(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID))
         // Banken användaren handlar hos (SET-13, issue #308) — ett val, och Avanza i stället för förvalet.
         preferences.setTradingPlatform(TradingPlatform.AVANZA)
+        // Reglaget Bytesförslag mot riskprofilen (SET-14, issue #352) — ett val, och på i stället för förvalet.
+        preferences.setSwitchPlanEnabled(true)
     }
 
     @Test
@@ -226,6 +228,7 @@ class BackupRoundTripTest {
         preferences.setNotificationsEnabled(false)
         preferences.setFundSearchChoice(FundSearchChoice.AllCompanies)
         preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
+        preferences.setSwitchPlanEnabled(false)
 
         val summary = backup.restore(json).getOrThrow()
 
@@ -339,6 +342,7 @@ class BackupRoundTripTest {
         assertTrue(preferences.notificationsEnabled.first())
         assertEquals(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID), preferences.fundSearchChoice.first())
         assertEquals(TradingPlatform.AVANZA, preferences.tradingPlatform.first())
+        assertTrue(preferences.switchPlanEnabled.first())
         val target = preferences.targetPortfolio.first()
         assertEquals(TARGET, target)
         assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })
@@ -439,6 +443,19 @@ class BackupRoundTripTest {
         backup.restore(utanVal).getOrThrow()
 
         assertFalse(preferences.notificationsEnabled.first())
+    }
+
+    @Test
+    fun en_fil_utan_reglaget_for_bytesforslag_ger_av() = runTest {
+        // En fil från före issue #352 saknar valet: samma formatversion, och återställningen ersätter (SET-6).
+        seed()
+        val utanVal = backup.export().getOrThrow().replace(Regex(",\\s*\"switchPlanEnabled\": (true|false)"), "")
+        assertFalse(utanVal.contains("switchPlanEnabled"))
+        preferences.setSwitchPlanEnabled(true)
+
+        backup.restore(utanVal).getOrThrow()
+
+        assertFalse(preferences.switchPlanEnabled.first())
     }
 
     @Test

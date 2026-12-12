@@ -51,6 +51,7 @@ import se.kodhast.fonder.domain.usecase.SwitchDecision
 import se.kodhast.fonder.domain.usecase.SwitchOption
 import se.kodhast.fonder.testing.TestDays
 import se.kodhast.fonder.testing.awaitItemSkipping
+import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.testFundMetadata
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testSwitchChoicesSource
@@ -110,7 +111,7 @@ class ImportOrdersViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        preferences = testPreferencesRepository(dispatcher, tempFolder, "import_orders_test")
+        preferences = testPreferencesRepository(dispatcher, tempFolder, "import_orders_test").also { it.enableSwitchPlan() }
     }
 
     @After fun tearDown() = Dispatchers.resetMain()

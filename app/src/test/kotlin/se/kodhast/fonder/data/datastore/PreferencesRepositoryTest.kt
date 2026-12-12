@@ -355,6 +355,25 @@ class PreferencesRepositoryTest {
         assertEquals(SwitchWatchCalc.DEFAULT_WATCH_TTL_DAYS, repository.switchWatchTtlDays.first())
     }
 
+    // --- Bytesförslag mot riskprofilen (SET-14, issue #352) ---
+
+    @Test
+    fun `bytesforslagen ar av innan nagot val gjorts`() = runTest {
+        assertFalse(repository.switchPlanEnabled.first())
+    }
+
+    @Test
+    fun `reglaget sparas av och pa utan att rora markoren for planen`() = runTest {
+        // Med reglaget av döljs planen av sig själv; ett pågående byte ur den (BYT-1) ska stå kvar (#352).
+        repository.setSwitchPlanEmptiedAt(1_000L)
+        repository.setSwitchPlanEnabled(true)
+        assertTrue(repository.switchPlanEnabled.first())
+
+        repository.setSwitchPlanEnabled(false)
+        assertFalse(repository.switchPlanEnabled.first())
+        assertEquals(1_000L, repository.switchPlanEmptiedAtEpochMillis.first())
+    }
+
     // --- Notiser om väntande beslut (issue #311) ---
 
     @Test

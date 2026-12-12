@@ -23,6 +23,7 @@ import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCandidate
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
 import se.kodhast.fonder.domain.model.TransactionType
+import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 
@@ -266,7 +267,7 @@ class SwitchTransitionsTest {
                 )
             }
         )
-        val preferences = testPreferencesRepository(dispatcher, tempFolder, "choices_${System.nanoTime()}")
+        val preferences = testPreferencesRepository(dispatcher, tempFolder, "choices_${System.nanoTime()}").also { it.enableSwitchPlan() }
         preferences.setAccountType(AccountType.ISK_KF)
         records.records.value = listOf(
             SuggestionRecord(id = 1, suggestedAtEpochDay = LocalDate.now().toEpochDay(), planIndex = 0, sellIsin = "SE_SALJ", buyIsin = "SE_KOP", sellNavAtSuggestion = 100.0, buyNavAtSuggestion = 50.0, batchEpochMillis = 1_000),

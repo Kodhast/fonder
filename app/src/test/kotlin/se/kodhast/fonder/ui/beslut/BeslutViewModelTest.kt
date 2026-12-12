@@ -67,6 +67,7 @@ import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 import se.kodhast.fonder.testing.FailingUntilRetry
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitRecoveryAfterRetry
+import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetLevelPreselection
 import se.kodhast.fonder.testing.testTargetPortfolioSource
@@ -127,7 +128,7 @@ class BeslutViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        preferencesRepository = testPreferencesRepository(dispatcher, tempFolder, "beslut_test")
+        preferencesRepository = testPreferencesRepository(dispatcher, tempFolder, "beslut_test").also { it.enableSwitchPlan() }
     }
 
     @After fun tearDown() = Dispatchers.resetMain()

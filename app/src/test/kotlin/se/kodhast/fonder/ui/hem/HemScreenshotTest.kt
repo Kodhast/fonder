@@ -293,6 +293,39 @@ class HemScreenshotTest {
         composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertDoesNotExist()
     }
 
+    @Test
+    fun `utan malportfolj och bytesforslag ar radet att satta en malportfolj`() {
+        var setOpened = 0
+        composeRule.setContent {
+            FonderTheme {
+                HemContent(
+                    state = contentState(PendingDecisions(targetAdvice = TargetAdvice(noTarget = true))),
+                    onSetTargetPortfolio = { setOpened++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("GÖR NU").assertExists()
+        composeRule.onNodeWithText("Bestäm hur du vill fördela ditt sparande.").assertExists()
+        composeRule.onNodeWithText("Gör ingenting").assertDoesNotExist()
+        composeRule.onNodeWithText("Sätt målportfölj").performScrollTo().performClick()
+        assertEquals(1, setOpened)
+    }
+
+    @Test
+    fun `skarmdump av radet att satta en malportfolj`() = composeRule.captureLightAndDark("HemScreen_noTarget") {
+        HemContent(state = contentState(PendingDecisions(targetAdvice = TargetAdvice(noTarget = true))))
+    }
+
+    @Test
+    fun `ett salt byte gar fore radet att satta en malportfolj`() {
+        val sold = rows(PendingDecisions(openWatches = decisions.openWatches, targetAdvice = TargetAdvice(noTarget = true)))
+        composeRule.setContent { FonderTheme { HemContent(state = contentState(sold)) } }
+
+        composeRule.onNodeWithText("GÖR NU").assertExists()
+        composeRule.onNodeWithText("Bestäm hur du vill fördela ditt sparande.").assertDoesNotExist()
+    }
+
     // --- Resultatkortet (HEM-1, mockup steg 3) ---
 
     private fun resultState(value: Double, netDeposits: Double, gain: Double?, partial: Boolean = false) = HemUiState(

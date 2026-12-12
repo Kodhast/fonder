@@ -36,11 +36,12 @@ object AppSettingsFields {
     const val NOTIFICATIONS_ENABLED = "notificationsEnabled"
     const val FUND_SEARCH_CHOICE = "fundSearchChoice"
     const val TRADING_PLATFORM = "tradingPlatform"
+    const val SWITCH_PLAN_ENABLED = "switchPlanEnabled"
 
     /** Alla fält codecen skriver – en återställning ersätter dem alla. */
     val ALL = setOf(
         RISK_PROFILE, ACCOUNT_TYPE, THEME_MODE, CHOSEN_BENCHMARK_ISIN, SWITCH_WATCH_TTL_DAYS, TARGET_PORTFOLIO,
-        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM
+        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM, SWITCH_PLAN_ENABLED
     )
 }
 
@@ -57,7 +58,8 @@ object AppSettingsCodec : KeyedCodec<AppSettings>() {
         AppSettingsFields.TARGET_PORTFOLIO to TargetPortfolioCodec.encode(value.targetPortfolio),
         AppSettingsFields.NOTIFICATIONS_ENABLED to value.notificationsEnabled,
         AppSettingsFields.FUND_SEARCH_CHOICE to value.fundSearchChoice,
-        AppSettingsFields.TRADING_PLATFORM to value.tradingPlatform
+        AppSettingsFields.TRADING_PLATFORM to value.tradingPlatform,
+        AppSettingsFields.SWITCH_PLAN_ENABLED to value.switchPlanEnabled
     )
 
     override fun decodeValue(id: String, doc: Doc): AppSettings = AppSettings(
@@ -70,6 +72,7 @@ object AppSettingsCodec : KeyedCodec<AppSettings>() {
         notificationsEnabled = doc.bool(AppSettingsFields.NOTIFICATIONS_ENABLED),
         fundSearchChoice = doc.stringOrNull(AppSettingsFields.FUND_SEARCH_CHOICE),
         tradingPlatform = doc.stringOrNull(AppSettingsFields.TRADING_PLATFORM),
+        switchPlanEnabled = doc.bool(AppSettingsFields.SWITCH_PLAN_ENABLED),
         unknownAccountType = doc.unknownWire<AccountType>(AppSettingsFields.ACCOUNT_TYPE),
         unknownThemeMode = doc.unknownWire<ThemeMode>(AppSettingsFields.THEME_MODE)
     )

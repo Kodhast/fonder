@@ -293,6 +293,7 @@ fun fonderEntries(
             onWatchFund = { backStack.push(FundSearchKey) },
             onImportHoldings = { backStack.push(ImportHoldingsKey) },
             onOpenSwitchWatch = { watchId -> backStack.push(SwitchWatchKey(watchId)) },
+            onSetTargetPortfolio = { backStack.push(EditTargetPortfolioKey) },
             viewModel = hiltViewModel(tabOwner)
         )
     }

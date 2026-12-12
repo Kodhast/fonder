@@ -168,7 +168,8 @@ object FonderRules {
                 "targetPortfolio" to Check.Nested(targetPortfolio),
                 "notificationsEnabled" to Check.BoolField,
                 "fundSearchChoice" to Check.ShortText,
-                "tradingPlatform" to Check.ShortText
+                "tradingPlatform" to Check.ShortText,
+                "switchPlanEnabled" to Check.BoolField
             ) + stamps
         ),
         required = mapOf(

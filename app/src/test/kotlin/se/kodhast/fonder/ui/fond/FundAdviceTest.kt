@@ -45,7 +45,8 @@ class FundAdviceTest {
         dismissedPlan: Int = 0,
         dismissedFee: Int = 0,
         depa: Boolean = false,
-        hasTarget: Boolean = false
+        hasTarget: Boolean = false,
+        planOff: Boolean = false
     ) = FondDetaljUiState(
         fund = DetailUiState.Content(detail),
         switchPlan = persistentListOf(*planRows.toTypedArray()),
@@ -55,7 +56,8 @@ class FundAdviceTest {
         dismissedPlanCount = dismissedPlan,
         dismissedFeeCount = dismissedFee,
         depa = depa,
-        hasTarget = hasTarget
+        hasTarget = hasTarget,
+        planOff = planOff
     )
 
     private val found = FeeComparisonUiState.Found(persistentListOf(alternative))
@@ -134,6 +136,18 @@ class FundAdviceTest {
         assertEquals(FundAdvice.None(NoAdviceReason.FOLLOWED), state(planRows = listOf(plan(0, inProgress = true)), hasTarget = true).fundAdvice())
         // Depå/AF säger skatten som förut – planen ges inte där oavsett mål.
         assertEquals(FundAdvice.None(NoAdviceReason.DEPA), state(depa = true, hasTarget = true).fundAdvice())
+    }
+
+    @Test
+    fun `med bytesforslagen av sags det i stallet for att planen inte foreslar nagot (SET-14)`() {
+        // Issue #352: utan mål och med reglaget av räknas ingen plan – "planen föreslår inget" vore fel skäl.
+        assertEquals(
+            FundAdvice.None(NoAdviceReason.PLAN_OFF),
+            state(detail = holding.copy(analysis = testAnalysis(status = FundAnalysisCalc.SignalLevel.ROD)), fee = FeeComparisonUiState.NoCheaperAlternative, planOff = true).fundAdvice()
+        )
+        // Ett billigare alternativ står kvar med reglaget av, och "Behåll" gäller fortfarande jämförelsen.
+        assertEquals(FundAdvice.Fee(alternative, null), state(fee = found, planOff = true).fundAdvice())
+        assertEquals(FundAdvice.Keep, state(fee = FeeComparisonUiState.NoCheaperAlternative, planOff = true).fundAdvice())
     }
 
     @Test

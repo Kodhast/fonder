@@ -162,6 +162,7 @@ fun SettingsScreen(
         onAccountTypeSelect = { viewModel.onEvent(SettingsEvent.SetAccountType(it)) },
         onSwitchWatchTtlSelect = { viewModel.onEvent(SettingsEvent.SetSwitchWatchTtl(it)) },
         onTradingPlatformSelect = { viewModel.onEvent(SettingsEvent.SetTradingPlatform(it)) },
+        onSwitchPlanToggle = { viewModel.onEvent(SettingsEvent.SetSwitchPlanEnabled(it)) },
         onNotificationsToggle = onNotificationsToggle,
         onExportBackup = { exportPicker.launch("fonder-backup-${LocalDate.now()}.json") },
         onRestoreBackup = { restorePicker.launch(BACKUP_MIME_TYPES) },
@@ -195,6 +196,7 @@ fun SettingsContent(
     onAccountTypeSelect: (AccountType) -> Unit = {},
     onSwitchWatchTtlSelect: (Long) -> Unit = {},
     onTradingPlatformSelect: (TradingPlatform) -> Unit = {},
+    onSwitchPlanToggle: (Boolean) -> Unit = {},
     onNotificationsToggle: (Boolean) -> Unit = {},
     onExportBackup: () -> Unit = {},
     onRestoreBackup: () -> Unit = {},
@@ -252,6 +254,14 @@ fun SettingsContent(
                     subtitle = stringResource(R.string.settings_target_portfolio_body),
                     onClick = onOpenTargetPortfolio,
                     navigates = true
+                )
+                AppDivider()
+                // Bytesförslag mot riskprofilen (SET-14, issue #352), av som förval — samma reglagerad som Notiser.
+                SwitchRow(
+                    title = stringResource(R.string.settings_switch_plan_title),
+                    checked = state.switchPlanEnabled,
+                    onCheckedChange = onSwitchPlanToggle,
+                    subtitle = stringResource(R.string.settings_switch_plan_body)
                 )
                 AppDivider()
                 ItemRow(

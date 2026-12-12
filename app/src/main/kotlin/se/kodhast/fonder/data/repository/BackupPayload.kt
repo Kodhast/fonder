@@ -117,7 +117,13 @@ data class BackupPayload(
      * med. Default null, så en fil från före valet läses som förvalet (Handelsbanken) utan att
      * [FORMAT_VERSION] höjs; ett okänt värde (en nyare app) blir också förvalet vid återställning.
      */
-    val tradingPlatform: String? = null
+    val tradingPlatform: String? = null,
+    /**
+     * Reglaget Bytesförslag mot riskprofilen (SET-14, issue #352) — ett **val**, därför med. Default falskt,
+     * så en fil från före reglaget läses som "av" (appens förval) utan att [FORMAT_VERSION] höjs. Markören som
+     * gör en plan inaktuell när reglaget slås av (`switchPlanEmptiedAtEpochMillis`) är driftstatus och ligger utanför.
+     */
+    val switchPlanEnabled: Boolean = false
 ) {
     companion object {
         /**

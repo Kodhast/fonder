@@ -21,7 +21,7 @@
     ["suggestionDismissals", "dismissedAtEpochDay", { "$missing": true }], ["suggestionDismissals", "kind", "RISK"], ["suggestionDismissals", "buyIsin", { "$missing": true }],
     ["suggestionDismissals", "sellIsin", 3],
     ["settings", "accountType", "IPS"], ["settings", "themeMode", "SVART"], ["settings", "switchWatchTtlDays", 0],
-    ["settings", "switchWatchTtlDays", 3651], ["settings", "notificationsEnabled", "på"], ["settings", "tradingPlatform", { "$text": 501 }],
+    ["settings", "switchWatchTtlDays", 3651], ["settings", "notificationsEnabled", "på"], ["settings", "tradingPlatform", { "$text": 501 }], ["settings", "switchPlanEnabled", "ja"],
     ["settings", "chosenBenchmarkIsin", 1], ["settings", "fundSearchChoice", { "$text": 501 }],
     ["settings", "riskProfile", { "targetAllocation": { "8": 1 } }], ["settings", "riskProfile", { "targetRiskLevel": 9 }],
     ["settings", "riskProfile", { "answers": { "horizon": "ALLTID" } }], ["settings", "riskProfile", "hög"],

@@ -89,7 +89,9 @@ data class SettingsUiState(
      */
     val notificationsOn: Boolean = false,
     /** Användaren nekade behörigheten — raden säger hur man tillåter notiser i systemet. */
-    val notificationsBlocked: Boolean = false
+    val notificationsBlocked: Boolean = false,
+    /** Reglaget Bytesförslag mot riskprofilen (SET-14, issue #352), av som förval. */
+    val switchPlanEnabled: Boolean = false
 )
 
 /** Referensvalets del av tillståndet — se [SettingsViewModel.uiState] för varför den combine:as in separat. */
@@ -124,6 +126,9 @@ sealed interface SettingsEvent {
 
     /** Banken användaren handlar hos (SET-13). */
     data class SetTradingPlatform(val platform: TradingPlatform) : SettingsEvent
+
+    /** Reglaget Bytesförslag mot riskprofilen (SET-14). */
+    data class SetSwitchPlanEnabled(val enabled: Boolean) : SettingsEvent
 
     /** Tömmer hela databasen (SET-1). */
     data object ClearDatabase : SettingsEvent
@@ -209,8 +214,8 @@ class SettingsViewModel @Inject constructor(
                 backupMessage = backup.message,
                 lastBackup = backup.lastBackup
             )
-        }.combine(combine(preferences.switchWatchTtlDays, preferences.tradingPlatform, ::Pair)) { state, (ttlDays, platform) ->
-            state.copy(switchWatchTtlDays = ttlDays, tradingPlatform = platform)
+        }.combine(combine(preferences.switchWatchTtlDays, preferences.tradingPlatform, preferences.switchPlanEnabled, ::Triple)) { state, (ttlDays, platform, planEnabled) ->
+            state.copy(switchWatchTtlDays = ttlDays, tradingPlatform = platform, switchPlanEnabled = planEnabled)
         }.combine(benchmarkState) { state, benchmark ->
             state.copy(
                 chosenBenchmarkName = benchmark.chosenName,
@@ -235,6 +240,7 @@ class SettingsViewModel @Inject constructor(
             is SettingsEvent.SetAccountType -> setAccountType(event.type)
             is SettingsEvent.SetSwitchWatchTtl -> setSwitchWatchTtl(event.days)
             is SettingsEvent.SetTradingPlatform -> setTradingPlatform(event.platform)
+            is SettingsEvent.SetSwitchPlanEnabled -> setSwitchPlanEnabled(event.enabled)
             SettingsEvent.ClearDatabase -> clearDatabase()
             SettingsEvent.ClearedMessageDismissed -> onClearedMessageDismissed()
             is SettingsEvent.Export -> export(event.write)
@@ -370,6 +376,22 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             withContext(NonCancellable) {
                 if (tradingPlatformSwitch.switchTo(platform)) fundPriceRefreshScheduler.triggerSwitchPlanScan()
+            }
+        }
+    }
+
+    /**
+     * Sparar reglaget Bytesförslag mot riskprofilen (SET-14, issue #352) och begär en omräkning: på räknas planen fram
+     * direkt; av döljer planen överallt utan omräkning. [NonCancellable] som
+     * bankvalet – lämnar användaren skärmen mitt i ska valet och omräkningen ändå följas åt.
+     */
+    private fun setSwitchPlanEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                suspendRunCatching {
+                    preferences.setSwitchPlanEnabled(enabled)
+                    if (enabled) fundPriceRefreshScheduler.triggerSwitchPlanScan()
+                }
             }
         }
     }

@@ -212,6 +212,7 @@ private fun ColumnScope.BeslutBody(
         .filter { it.cheaper == null && !it.suggestion.followed }
         .minOfOrNull { it.suggestion.planIndex }
     // Med en målportfölj (SET-12) ersätter rådet mot målet riskkortet och bytesförslagen (NAV-9).
+    // Utan mål och med bytesförslagen av (SET-14) är rådet att sätta ett (issue #352) – riskkortet står kvar under.
     val advice = state.decisions.targetAdvice
     if (advice != null) {
         TargetAdviceCard(
@@ -221,13 +222,18 @@ private fun ColumnScope.BeslutBody(
             onEditTargetPortfolio = onEditTargetPortfolio,
             secondaryAction = state.targetActionSecondary
         )
-        CaptionText(stringResource(R.string.beslut_target_switches_hidden))
-    } else {
-        RiskHeader(state, onOpenRiskProfile)
+    }
+    when {
+        advice?.hasTarget == true -> CaptionText(stringResource(R.string.beslut_target_switches_hidden))
+
+        // Utan mål och utan riskprofil är målportföljen det enda rådet – "Sätt ett mål" för profilen vore ett andra.
+        advice?.noTarget == true && state.riskProfile == null -> Unit
+
+        else -> RiskHeader(state, onOpenRiskProfile)
     }
 
     if (state.isEmpty) {
-        // Med ett mål är målkortet beskedet – inget tomt läge under det; sålda byten och facit står kvar nedan.
+        // Med ett råd mot målet är kortet beskedet – inget tomt läge under det; sålda byten och facit står kvar nedan.
         if (advice == null) {
             EmptyState(
                 icon = UiR.drawable.ic_decisions,
@@ -300,7 +306,9 @@ private fun RiskHeader(state: BeslutUiState, onOpenRiskProfile: () -> Unit) {
             )
         }
     }
-    if (state.riskProfile != null && !state.canRecomputeSwitchPlan) CaptionText(stringResource(R.string.beslut_gate_body))
+    // Utan mål och med bytesförslagen av (#352) är det rådet ovan som säger vad som saknas, inte ISK/KF-spärren.
+    val planOff = state.decisions.targetAdvice?.noTarget == true
+    if (state.riskProfile != null && !state.canRecomputeSwitchPlan && !planOff) CaptionText(stringResource(R.string.beslut_gate_body))
 }
 
 /** Avsnittsrubrik med ett antal i en rund pill – android-ui:s [SectionHeader], i linje med korten under. */
