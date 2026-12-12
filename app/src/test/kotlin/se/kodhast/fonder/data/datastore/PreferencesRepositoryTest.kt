@@ -374,6 +374,31 @@ class PreferencesRepositoryTest {
         assertEquals(1_000L, repository.switchPlanEmptiedAtEpochMillis.first())
     }
 
+    // --- Avstått ombalanseringsråd (ANA-17, issue #351) ---
+
+    @Test
+    fun `ombalanseringsradet ar inte avstatt innan nagot val gjorts`() = runTest {
+        assertNull(repository.rebalanceDismissedAtEpochDay.first())
+    }
+
+    @Test
+    fun `avstatt ombalanseringsrad nollstalls nar malet andras eller tas bort`() = runTest {
+        repository.setTargetPortfolio(target)
+        repository.setRebalanceDismissedAtEpochDay(20_790L)
+        assertEquals(20_790L, repository.rebalanceDismissedAtEpochDay.first())
+
+        // Samma mål sparat igen (Spara utan ändring): överhoppningen gäller fortfarande.
+        repository.setTargetPortfolio(target)
+        assertEquals(20_790L, repository.rebalanceDismissedAtEpochDay.first())
+
+        repository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("FOND4", 1.0))))
+        assertNull(repository.rebalanceDismissedAtEpochDay.first())
+
+        repository.setRebalanceDismissedAtEpochDay(20_791L)
+        repository.clearTargetPortfolio()
+        assertNull(repository.rebalanceDismissedAtEpochDay.first())
+    }
+
     // --- Notiser om väntande beslut (issue #311) ---
 
     @Test

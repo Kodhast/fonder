@@ -5,17 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import se.kodhast.fonder.data.common.AppErrors
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
-import se.kodhast.fonder.domain.usecase.PendingProceedsSource
+import se.kodhast.fonder.domain.usecase.RebalanceAdvice
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
 import se.kodhast.fonder.domain.usecase.TargetRiskCalc
@@ -35,12 +33,20 @@ data class TargetPortfolioView(
     val status: NewMoneyCalc.StatusResult?,
     val move: MoveProgressCalc.Result? = null,
     /** Målet mot riskprofilen (HEM-20, #352 C) – null utan mål eller utan riskprofil; då uteblir kortet. */
-    val targetRisk: TargetRiskReview? = null
+    val targetRisk: TargetRiskReview? = null,
+    /**
+     * Säljrådet utanför bandet (ANA-17), samma som Beslut – null när inget ges eller rådet är överhoppat;
+     * fonderna utanför märks bara när rådet väntar, så att skärmen inte pekar till ett råd Beslut inte visar.
+     */
+    val rebalance: RebalanceAdvice? = null
 ) {
     val hasTarget: Boolean get() = snapshot.target != null
 
     /** Kortet Flytten visas bara när något är kvar att sälja eller på väg (HEM-19). */
     val showMove: Boolean get() = move?.inProgress == true
+
+    /** Fonderna utanför bandet, märkta i raden (ANA-17). */
+    fun isOutOfBand(fundId: String): Boolean = rebalance?.outOfBand?.any { it.fundId == fundId } == true
 }
 
 /** Granskningen av målet ([TargetRiskCalc]) med riskprofilen den gjordes mot, för kortets text och staplar. */
@@ -59,14 +65,12 @@ sealed interface MalportfoljEvent {
 
 /**
  * **Målportfölj** (SET-12, HEM-18, HEM-19): varje fonds vikt nu mot målet, ur [TargetPortfolioSource] – samma
- * underlag som Nya pengar och Beslut – och flytten, med likviden på väg ur [PendingProceedsSource]. Läser
- * bara cachen; skärmen hämtar ingenting.
+ * underlag som Nya pengar och Beslut – flytten, med likviden på väg, och säljrådet utanför bandet (ANA-17), alla ur
+ * samma [se.kodhast.fonder.domain.usecase.TargetAdviceReading]. Läser bara cachen; skärmen hämtar ingenting.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MalportfoljViewModel @Inject constructor(
     targetPortfolioSource: TargetPortfolioSource,
-    pendingProceedsSource: PendingProceedsSource,
     targetRiskSource: TargetRiskSource
 ) : ViewModel() {
 
@@ -74,21 +78,18 @@ class MalportfoljViewModel @Inject constructor(
 
     // Likviden räknas på samma läsning av transaktionerna som innehaven, så ett nytt köp aldrig står både som flyttat och på väg.
     val uiState: StateFlow<MalportfoljUiState> = combine(
-        targetPortfolioSource.observeWithTransactions(),
-        pendingProceedsSource.observeContext(),
+        targetPortfolioSource.observeAdviceReading(),
         targetRiskSource.observeContext()
-    ) { reading, context, risk ->
-        Triple(reading, context, risk)
-    }.mapLatest { (reading, context, risk) ->
+    ) { reading, risk ->
         val snapshot = reading.snapshot
-        val pending = pendingProceedsSource.pendingFor(snapshot, reading.transactions, context)
         val view = TargetPortfolioView(
             snapshot = snapshot,
             status = snapshot.target?.let { snapshot.status() },
-            move = MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending),
+            move = reading.move,
             targetRisk = snapshot.target?.let { target ->
                 risk?.let { ctx -> ctx.review(target)?.let { TargetRiskReview(ctx.riskProfile, it) } }
-            }
+            },
+            rebalance = reading.advice?.rebalance?.takeUnless { it.dismissed }
         )
         MalportfoljUiState(DetailUiState.Content(view))
     }

@@ -11,6 +11,10 @@ import se.kodhast.fonder.domain.model.DecisionNoticeLog
  * - Varje bevakning aviseras högst en gång per sort och varje förslag (fondpar) högst en gång
  *   ([DecisionNoticeLog.notifiedKeys]). Får en bevakning notisen "går snart ut" räknas
  *   "pengar väntar" som sagd för den, så den inte kommer dagen efter.
+ * - Ombalanseringsrådet (ANA-17) är ett förslag med nyckeln [REBALANCE_KEY]. I loggen står det med notisdagen
+ *   (`rebalance@<dag>`) och aviseras högst en gång per [RebalanceCalc.DISMISS_DAYS] dagar: en fond som pendlar
+ *   kring bandets kant, eller en kurs som saknas en dag, ger ingen ny notis. Nyckeln släpps först när rådet inte
+ *   väntar och notisen är äldre än så, så att ett råd som kommer tillbaka senare aviseras igen.
  * - Notisen bär bara antal och dagar, aldrig fondnamn eller belopp — den syns på låsskärmen.
  *
  * Ren funktion: läget kommer från samma källa som Beslut (`PendingDecisionsSource`), dagens datum
@@ -50,6 +54,9 @@ object DecisionNoticePlanner {
 
     data class Plan(val notice: Notice?, val log: DecisionNoticeLog)
 
+    /** Nyckeln för ombalanseringsrådet mot målportföljen (ANA-17, issue #351). */
+    const val REBALANCE_KEY = "rebalance"
+
     fun planKey(sellIsin: String, buyIsin: String): String = "plan:$sellIsin>$buyIsin"
 
     fun feeKey(sellIsin: String, buyIsin: String): String = "fee:$sellIsin>$buyIsin"
@@ -60,6 +67,11 @@ object DecisionNoticePlanner {
 
     private fun isWatchKey(key: String) = key.startsWith("expiring:") || key.startsWith("sold:")
 
+    private fun rebalanceKey(epochDay: Long) = "$REBALANCE_KEY@$epochDay"
+
+    /** Notisdagen ur en loggad ombalanseringsnyckel, eller null för alla andra nycklar. */
+    private fun rebalanceDay(key: String): Long? = key.takeIf { it.startsWith("$REBALANCE_KEY@") }?.substringAfter('@')?.toLongOrNull()
+
     /** Dagar kvar av bevakningen med i dag inräknad: sista dagen innan den går ut ([SwitchWatchCalc.isExpiredSoldAt]) ger 1. */
     fun daysLeft(watch: Watch, ttlDays: Long): Long = ttlDays - watch.daysWaiting + 1
 
@@ -68,7 +80,17 @@ object DecisionNoticePlanner {
         // Bevakningar som stängts släpps ur loggen; förslagens nycklar behålls, så ett par som
         // försvinner och kommer tillbaka inte aviseras igen.
         val openWatchKeys = input.watches.flatMap { listOf(expiringKey(it.watchId), soldKey(it.watchId)) }.toSet()
-        val keys = log.notifiedKeys.filterTo(mutableSetOf()) { !isWatchKey(it) || it in openWatchKeys }
+        val rebalanceWaiting = REBALANCE_KEY in input.proposalKeys
+        val keys = log.notifiedKeys.filterTo(mutableSetOf()) { key ->
+            val rebalanceDay = rebalanceDay(key)
+            when {
+                rebalanceDay != null -> rebalanceWaiting || todayEpochDay - rebalanceDay < RebalanceCalc.DISMISS_DAYS
+                else -> !isWatchKey(key) || key in openWatchKeys
+            }
+        }
+        // Rådet räknas som aviserat medan en notis om det finns kvar i loggen.
+        val loggedRebalance = keys.firstOrNull { rebalanceDay(it) != null }
+        val logged = { key: String -> if (key == REBALANCE_KEY) loggedRebalance ?: rebalanceKey(todayEpochDay) else key }
         val pruned = log.copy(notifiedKeys = keys)
         if (log.lastNoticeEpochDay == todayEpochDay) return Plan(null, pruned)
 
@@ -89,8 +111,8 @@ object DecisionNoticePlanner {
             return Plan(Notice.SoldWaiting(sold.daysWaiting), DecisionNoticeLog(todayEpochDay, keys + soldKey(sold.watchId)))
         }
 
-        if (input.proposalKeys.any { it !in keys }) {
-            return Plan(Notice.NewProposals(input.waitingCount.coerceAtLeast(1)), DecisionNoticeLog(todayEpochDay, keys + input.proposalKeys))
+        if (input.proposalKeys.any { logged(it) !in keys }) {
+            return Plan(Notice.NewProposals(input.waitingCount.coerceAtLeast(1)), DecisionNoticeLog(todayEpochDay, keys + input.proposalKeys.map(logged)))
         }
         return Plan(null, pruned)
     }

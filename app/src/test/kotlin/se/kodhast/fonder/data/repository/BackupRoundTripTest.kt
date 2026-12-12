@@ -213,6 +213,8 @@ class BackupRoundTripTest {
         preferences.setTradingPlatform(TradingPlatform.AVANZA)
         // Reglaget Bytesförslag mot riskprofilen (SET-14, issue #352) — ett val, och på i stället för förvalet.
         preferences.setSwitchPlanEnabled(true)
+        // Avstått ombalanseringsråd (ANA-17, issue #351) — ett val, efter målet (som nollställer det).
+        preferences.setRebalanceDismissedAtEpochDay(20_790L)
     }
 
     @Test
@@ -229,6 +231,7 @@ class BackupRoundTripTest {
         preferences.setFundSearchChoice(FundSearchChoice.AllCompanies)
         preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
         preferences.setSwitchPlanEnabled(false)
+        preferences.setRebalanceDismissedAtEpochDay(null)
 
         val summary = backup.restore(json).getOrThrow()
 
@@ -343,6 +346,7 @@ class BackupRoundTripTest {
         assertEquals(FundSearchChoice.Company(FundCompany.HANDELSBANKEN_ID), preferences.fundSearchChoice.first())
         assertEquals(TradingPlatform.AVANZA, preferences.tradingPlatform.first())
         assertTrue(preferences.switchPlanEnabled.first())
+        assertEquals(20_790L, preferences.rebalanceDismissedAtEpochDay.first())
         val target = preferences.targetPortfolio.first()
         assertEquals(TARGET, target)
         assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })

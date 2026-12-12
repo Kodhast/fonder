@@ -127,7 +127,7 @@ class BackupSerializerTest {
                 "formatVersion", "exportedAtEpochMillis", "funds", "transactions",
                 "suggestionRecords", "switchWatches", "suggestionDismissals", "riskProfile", "accountType",
                 "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled", "targetPortfolio",
-                "fundSearchChoice", "tradingPlatform", "switchPlanEnabled"
+                "fundSearchChoice", "tradingPlatform", "switchPlanEnabled", "rebalanceDismissedAtEpochDay"
             ),
             root.keys
         )
@@ -236,6 +236,18 @@ class BackupSerializerTest {
         assertFalse(utanVal.contains("notificationsEnabled"))
         val gammal = BackupSerializer.decode(utanVal).getOrThrow()
         assertFalse(gammal.notificationsEnabled)
+        assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
+    }
+
+    @Test
+    fun `avstatt ombalanseringsrad overlever och en aldre fil utan det lases som inte avstatt`() {
+        // Issue #351: ett val (avstå i 30 dagar), därför i kontraktet; saknad nyckel = inte avstått, samma formatversion.
+        assertEquals(20_790L, BackupSerializer.decode(BackupSerializer.encode(fullBackupPayload())).getOrThrow().rebalanceDismissedAtEpochDay)
+
+        val utanVal = BackupSerializer.encode(fullBackupPayload()).replace(Regex(",\\s*\"rebalanceDismissedAtEpochDay\": \\d+"), "")
+        assertFalse(utanVal.contains("rebalanceDismissedAtEpochDay"))
+        val gammal = BackupSerializer.decode(utanVal).getOrThrow()
+        assertNull(gammal.rebalanceDismissedAtEpochDay)
         assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
     }
 
@@ -531,7 +543,8 @@ class BackupSerializerTest {
             targetPortfolio = null,
             fundSearchChoice = null,
             tradingPlatform = null,
-            switchPlanEnabled = false
+            switchPlanEnabled = false,
+            rebalanceDismissedAtEpochDay = null
         )
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
@@ -552,6 +565,6 @@ class BackupSerializerTest {
         val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
 
         /** Toppnivåfält som tillkommit efter filen i testet ovan, alla med default. */
-        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform", "switchPlanEnabled")
+        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform", "switchPlanEnabled", "rebalanceDismissedAtEpochDay")
     }
 }

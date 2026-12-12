@@ -70,6 +70,13 @@ class MoneyFormatTest {
     }
 
     @Test
+    fun `percentRange visar hogst tva decimaler utan avslutande nollor (ANA-17)`() {
+        assertEquals("65–75 %", MoneyFormat.percentRange(0.65, 0.75))
+        assertEquals("11,25–18,75 %", MoneyFormat.percentRange(0.1125, 0.1875))
+        assertEquals("0–2,5 %", MoneyFormat.percentRange(0.0, 0.025))
+    }
+
+    @Test
     fun `decimal ger tva decimaler och akta minustecken`() {
         assertTrue("fick: ${MoneyFormat.decimal(0.8)}", MoneyFormat.decimal(0.8).contains("0,80"))
         assertTrue(MoneyFormat.decimal(-0.4).startsWith("−"))

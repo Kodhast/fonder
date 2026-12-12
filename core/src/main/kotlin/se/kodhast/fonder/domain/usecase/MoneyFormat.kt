@@ -72,10 +72,9 @@ object MoneyFormat {
      * Formaterar en skattesats eller ränta med högst två decimaler och utan avslutande nollor, t.ex.
      * 0.0355 → "3,55 %", 0.004 → "0,4 %", 0.3 → "30 %" (issue #199).
      */
-    fun rate(fraction: Double): String {
-        val text = java.math.BigDecimal.valueOf(fraction * 100.0).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-        return text.replace('.', ',') + " %"
-    }
+    fun rate(fraction: Double): String = rateNumber(fraction) + " %"
+
+    private fun rateNumber(fraction: Double): String = java.math.BigDecimal.valueOf(fraction * 100.0).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString().replace('.', ',')
 
     /** Formaterar en avkastning med tecken, t.ex. 0.1234 → "+12,3 %", -0.05 → "−5,0 %". */
     fun percentSigned(fraction: Double): String {
@@ -92,6 +91,9 @@ object MoneyFormat {
      * för andelar där en decimal är falsk precision: genomlysningens länder, branscher och överlapp (POR-13, POR-14).
      */
     fun percentWhole(fraction: Double): String = java.math.BigDecimal.valueOf(fraction * 100.0).setScale(0, java.math.RoundingMode.HALF_UP).toPlainString() + " %"
+
+    /** Ett intervall av två andelar som [rate], t.ex. 0.65 och 0.75 → "65–75 %" – ombalanseringens band (ANA-17). */
+    fun percentRange(lowFraction: Double, highFraction: Double): String = "${rateNumber(lowFraction)}–${rate(highFraction)}"
 
     /** Formaterar ett rent decimaltal med två decimaler och äkta minustecken, t.ex. 0.83 → "0,83", -0.4 → "−0,40" (Sharpe-kvot). */
     fun decimal(value: Double): String {

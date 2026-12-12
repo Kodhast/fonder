@@ -94,7 +94,8 @@ data class PendingDecisions(
      * bytesförslagen mot riskprofilen är av (SET-14, förvalet) och null när de är på. Med ett mål satt är [switchPlan],
      * [dismissedSuggestions], [cheaperAlternatives] och [dismissedCheaperAlternatives] tomma: appen
      * föreslår inga byten bort från ett mål användaren valt. Öppna bevakningar och sålda byten står kvar.
-     * Räknas **inte** i [count] – rådet är en riktning för nästa insättning, inget beslut som väntar.
+     * Rådet om nästa insättning räknas **inte** i [count] – det är en riktning, inget beslut som väntar. Ett säljråd
+     * utanför bandet som inte är avstått ([TargetAdvice.rebalanceWaiting], ANA-17) räknas däremot som ett.
      */
     val targetAdvice: TargetAdvice? = null
 ) {
@@ -107,8 +108,8 @@ data class PendingDecisions(
     /** Sålda byten som väntar på köp — se [SwitchRows.soldCount]. */
     val soldCount: Int get() = switches.soldCount
 
-    /** Antalet på Beslut-flikens märke och i Översiktens råd: Föreslaget + Avgift + Sålt. */
-    val count: Int get() = switches.waitingCount
+    /** Antalet på Beslut-flikens märke och i Översiktens råd: Föreslaget + Avgift + Sålt + ett väntande säljråd (ANA-17). */
+    val count: Int get() = switches.waitingCount + if (targetAdvice?.rebalanceWaiting == true) 1 else 0
 
     /** Ingenting väntar på Beslut — listan "Byten" är tom (den hopfällda sektionen kan ha rader). */
     val isEmpty: Boolean get() = switches.isEmpty

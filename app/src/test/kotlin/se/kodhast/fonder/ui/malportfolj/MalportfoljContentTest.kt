@@ -25,6 +25,7 @@ import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
+import se.kodhast.fonder.domain.usecase.RebalanceGate
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.domain.usecase.TargetRiskCalc
@@ -281,6 +282,27 @@ class MalportfoljContentTest {
     @Test
     fun `skärmdump med målet mot riskprofilen`() = composeRule.captureLightAndDark("Malportfolj_targetRisk") {
         MalportfoljContent(state = state(view().copy(targetRisk = review)))
+    }
+
+    /** Mockupens portfölj med säljrådet (ANA-17): Nordisk Global Index och Tillväxtmarknader Index utanför bandet. */
+    private fun outOfBandView() = view().let { it.copy(rebalance = it.snapshot.advice(RebalanceGate(allowed = true))!!.rebalance) }
+
+    @Test
+    fun `utanfor bandet marks fonden och texten leder till Beslut`() {
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(outOfBandView())) } }
+
+        composeRule.onAllNodesWithText("Utanför bandet", useUnmergedTree = true).assertCountEquals(2)
+        composeRule.onNodeWithText(
+            "Strecket visar målet. Tillväxtmarknader Index ligger utanför bandet 11,25–18,75 %. Beslut visar hur du ställer tillbaka."
+        ).performScrollTo().assertExists()
+        composeRule.onNodeWithText("Strecket visar målet. Fonderna i målet behöver du inte sälja: nästa insättning kan gå till dem som ligger under.")
+            .assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w390dp-h1000dp-xxhdpi")
+    @Test
+    fun `skärmdump med en fond utanför bandet`() = composeRule.captureLightAndDark("Malportfolj_outOfBand") {
+        MalportfoljContent(state = state(outOfBandView()))
     }
 
     @Config(qualifiers = "w390dp-h1000dp-xxhdpi")

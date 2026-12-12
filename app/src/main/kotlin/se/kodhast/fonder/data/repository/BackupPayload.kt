@@ -123,7 +123,13 @@ data class BackupPayload(
      * så en fil från före reglaget läses som "av" (appens förval) utan att [FORMAT_VERSION] höjs. Markören som
      * gör en plan inaktuell när reglaget slås av (`switchPlanEmptiedAtEpochMillis`) är driftstatus och ligger utanför.
      */
-    val switchPlanEnabled: Boolean = false
+    val switchPlanEnabled: Boolean = false,
+    /**
+     * Dagen användaren avstod ombalanseringsrådet (ANA-17, issue #351), null om inte avstått — ett **val**
+     * (gäller i 30 dagar), därför med. Default null, så en fil från före rådet läses som "inte avstått" utan att
+     * [FORMAT_VERSION] höjs.
+     */
+    val rebalanceDismissedAtEpochDay: Long? = null
 ) {
     companion object {
         /**

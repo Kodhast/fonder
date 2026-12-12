@@ -120,8 +120,11 @@ class PreferencesRepository @Inject constructor(
      * Skriver bara [field] ur [value] i `settings/app` (merge, ingen läsning). Utloggad sparas valet inte: det finns
      * ingen användare att spara det hos, och inloggningen (steg D) står före alla skärmar som gör val.
      */
-    private suspend fun writeSetting(field: String, value: AppSettings) {
-        if (signedIn()) store.settings.merge(value, setOf(listOf(field)))
+    private suspend fun writeSetting(field: String, value: AppSettings) = writeSettings(setOf(field), value)
+
+    /** Som [writeSetting], för flera fält i samma skrivning. */
+    private suspend fun writeSettings(fields: Set<String>, value: AppSettings) {
+        if (signedIn()) store.settings.merge(value, fields.mapTo(mutableSetOf()) { listOf(it) })
     }
 
     /** Om någon är inloggad; annars loggas att valet inte sparades. */
@@ -259,10 +262,15 @@ class PreferencesRepository @Inject constructor(
      */
     val targetPortfolio: Flow<TargetPortfolio?> = settings.map { it.targetPortfolio?.takeIf(TargetPortfolio::isValid) }.distinctUntilChanged()
 
-    /** Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. */
+    /**
+     * Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. Ett avstått
+     * ombalanseringsråd ([rebalanceDismissedAtEpochDay], ANA-17) gällde det gamla målet och nollställs i samma skrivning –
+     * men inte när samma mål sparas igen (Spara utan ändring i Ändra andelar), för då gäller överhoppningen fortfarande.
+     */
     suspend fun setTargetPortfolio(portfolio: TargetPortfolio) {
         require(portfolio.isValid) { "Ogiltig målportfölj" }
-        writeSetting(AppSettingsFields.TARGET_PORTFOLIO, AppSettings(targetPortfolio = portfolio))
+        val fields = if (targetPortfolio.first() == portfolio) setOf(AppSettingsFields.TARGET_PORTFOLIO) else TARGET_AND_DISMISSAL
+        writeSettings(fields, AppSettings(targetPortfolio = portfolio))
     }
 
     /**
@@ -282,7 +290,18 @@ class PreferencesRepository @Inject constructor(
         if (userScope.uid.value == null) return
         if (store.settings.get(AppSettings.ID)?.targetPortfolio == null) return
         dataStore.edit { it[switchPlanEmptiedAtKey] = System.currentTimeMillis() }
-        writeSetting(AppSettingsFields.TARGET_PORTFOLIO, AppSettings(targetPortfolio = null))
+        writeSettings(TARGET_AND_DISMISSAL, AppSettings(targetPortfolio = null))
+    }
+
+    /**
+     * Dagen användaren avstod ombalanseringsrådet (ANA-17, issue #351), null om inte avstått. Rådet döljs i
+     * [se.kodhast.fonder.domain.usecase.RebalanceCalc.DISMISS_DAYS] dagar därefter. Ett **val**, ingår i
+     * backup-kontraktet (NFR-1); nollställs när målportföljen ändras eller tas bort.
+     */
+    val rebalanceDismissedAtEpochDay: Flow<Long?> = settings.map { it.rebalanceDismissedAtEpochDay }.distinctUntilChanged()
+
+    suspend fun setRebalanceDismissedAtEpochDay(epochDay: Long?) {
+        writeSetting(AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY, AppSettings(rebalanceDismissedAtEpochDay = epochDay))
     }
 
     /**
@@ -534,6 +553,7 @@ class PreferencesRepository @Inject constructor(
     private companion object {
         const val TAG = "PreferencesRepository"
         const val RETIRED_DRIVE_TARGET = "DRIVE"
+        val TARGET_AND_DISMISSAL = setOf(AppSettingsFields.TARGET_PORTFOLIO, AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY)
     }
 }
 

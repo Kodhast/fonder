@@ -52,8 +52,10 @@ av `FundSearchChoice`, null = inget val → Avanza; saknad i filen ger förvalet
 (`tradingPlatform`, #308: `TradingPlatform.name`, null = inget val → Handelsbanken; saknad i filen ger förvalet, okänt
 värde likaså; byter en återställning bank töms cachens sparade jämförelser via `TradingPlatformSwitch.switchTo`, där
 ett fel i den härledda cachen loggas och inte fäller återställningen) och reglaget Bytesförslag mot riskprofilen
-(`switchPlanEnabled`, #352, SET-14 – default falskt, alltid skrivet vid återställning; markören som gör planen
-inaktuell när reglaget slås av är driftstatus och ingår inte).
+(`switchPlanEnabled`, #352, SET-14 – default falskt, alltid skrivet vid återställning; planmarkören
+`switchPlanEmptiedAtEpochMillis` är driftstatus och ingår inte) och dagen ombalanseringsrådet avstods
+(`rebalanceDismissedAtEpochDay`, #351, ANA-17 – null = inte avstått; nollställs när målportföljen sparas eller tas
+bort).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata` och fondernas innehavsdata
 `fund_exposures`/`fund_exposure_fetches` (bolag, länder och branscher ur Avanza, #307). Härledd cache som

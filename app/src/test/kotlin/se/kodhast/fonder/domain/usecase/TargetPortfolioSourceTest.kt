@@ -171,6 +171,66 @@ class TargetPortfolioSourceTest {
     }
 
     @Test
+    fun `saljradet staller tillbaka mockupens portfolj och namner fonden langst utanfor bandet forst (ANA-17)`() {
+        // S = 202 600: Nordisk Global Index 75,2 % (band 65–75 %), Tillväxtmarknader Index 10,8 % (band 11,25–18,75 %).
+        val rebalance = snapshot().advice(RebalanceGate(allowed = true))!!.rebalance!!
+
+        assertEquals(listOf("TMI", "NGI"), rebalance.outOfBand.map { it.fundId })
+        assertEquals(0.1125, rebalance.outOfBand.first().bandLow, 1e-12)
+        assertEquals(
+            listOf(
+                RebalanceLeg("NGI", "Nordisk Global Index", sell = true, amountKr = 10_464.60, shares = null),
+                RebalanceLeg("TMI", "Tillväxtmarknader Index", sell = false, amountKr = 8_490.0, shares = null),
+                RebalanceLeg("NTE", "Nordisk Teknik 100 UCITS ETF", sell = false, amountKr = 1_974.60, shares = 3)
+            ),
+            rebalance.legs
+        )
+        // ETF-resten 115,40 kr: efter köpen ligger båda kronfonderna på målet, och vid lika vinner den första – den sålda.
+        // Säljet minskar då i stället för att köpet växer, så ingen mening om resten behövs.
+        assertEquals(0.0, rebalance.redistributedKr, 1e-9)
+        assertNull(rebalance.redistributedToFundName)
+        assertEquals(1, rebalance.etfCount)
+        // Spärren stängd: inget säljråd, nästa insättning som förut.
+        assertNull(snapshot().advice(RebalanceGate.OFF)!!.rebalance)
+    }
+
+    @Test
+    fun `saljradets sparrar - kontotyp, pagaende flytt, saknad kurs och overhoppat (ANA-17)`() = runTest(dispatcher) {
+        val day = 20_700L
+        var today = day
+        val preferences = testPreferencesRepository(dispatcher, tempFolder, "target_rebalance")
+        val inTarget = FakeTransactionRepository(MutableStateFlow(TestTargetPortfolio.funds), MutableStateFlow(TestTargetPortfolio.transactions()))
+        val source = testTargetPortfolioSource(preferences, inTarget, prices, today = { java.time.LocalDate.ofEpochDay(today) })
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        suspend fun advice() = source.observeAdviceReading().first { it.snapshot.target != null }.advice!!
+
+        // Ingen kontotyp vald: aldrig ett säljråd (SET-4).
+        assertNull(advice().rebalance)
+        preferences.setAccountType(se.kodhast.fonder.domain.model.AccountType.DEPA_AF)
+        assertNull(advice().rebalance)
+        preferences.setAccountType(se.kodhast.fonder.domain.model.AccountType.ISK_KF)
+        assertTrue(advice().rebalanceWaiting)
+
+        // Överhoppat i dag: gäller dag 29, inte dag 30.
+        preferences.setRebalanceDismissedAtEpochDay(day)
+        today = day + 29
+        assertEquals(day, advice().rebalance!!.dismissedAtEpochDay)
+        today = day + 30
+        assertTrue(advice().rebalanceWaiting)
+
+        // Kurs saknas: inget säljråd.
+        prices.latestPrices.value = TestTargetPortfolio.prices(without = setOf("TMI"))
+        assertNull(advice().rebalance)
+        prices.latestPrices.value = TestTargetPortfolio.prices()
+
+        // Flytten pågår (ett innehav utanför målet är kvar att sälja, HEM-19): inget säljråd.
+        inTarget.funds.value = TestTargetPortfolio.funds + TestTargetPortfolio.outside
+        inTarget.transactions.value = TestTargetPortfolio.transactions(withOutside = true)
+        val reading = source.observeAdviceReading().first { it.move?.inProgress == true }
+        assertNull(reading.advice!!.rebalance)
+    }
+
+    @Test
     fun `utan mal finns inget rad`() {
         assertNull(snapshot(null).advice())
         assertTrue(snapshot(null).positions.isEmpty())

@@ -53,9 +53,11 @@ import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
 import se.kodhast.fonder.domain.usecase.IndexBenchmarkSelector
 import se.kodhast.fonder.domain.usecase.OpenSwitchWatch
 import se.kodhast.fonder.domain.usecase.PendingDecisions
+import se.kodhast.fonder.domain.usecase.RebalanceAdvice
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanResolver
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
+import se.kodhast.fonder.domain.usecase.TargetAdvice
 import se.kodhast.fonder.testing.TestDays
 import se.kodhast.fonder.testing.enableSwitchPlan
 import se.kodhast.fonder.testing.testPreferences
@@ -1287,6 +1289,20 @@ class FundPriceUpdateWorkerTest {
         assertEquals(pending.count, input.waitingCount)
         assertEquals(listOf(DecisionNoticePlanner.Watch(7, 3)), input.watches)
         assertEquals(30L, input.ttlDays)
+    }
+
+    @Test
+    fun `notisens indata - ett saljrad mot malet som inte ar overhoppat ar ett forslag`() {
+        // ANA-17: rådet räknas i antalet och har en egen nyckel; ett överhoppat råd aviseras inte.
+        val rebalance = RebalanceAdvice(outOfBand = emptyList(), legs = emptyList())
+        val waiting = PendingDecisions(targetAdvice = TargetAdvice(rebalance = rebalance)).withSwitches(emptyList(), testDay)
+        val skipped = PendingDecisions(targetAdvice = TargetAdvice(rebalance = rebalance.copy(dismissedAtEpochDay = testDay.toEpochDay())))
+            .withSwitches(emptyList(), testDay)
+
+        assertEquals(setOf(DecisionNoticePlanner.REBALANCE_KEY), FundPriceUpdateWorker.noticeInput(waiting).proposalKeys)
+        assertEquals(1, FundPriceUpdateWorker.noticeInput(waiting).waitingCount)
+        assertEquals(emptySet<String>(), FundPriceUpdateWorker.noticeInput(skipped).proposalKeys)
+        assertEquals(0, FundPriceUpdateWorker.noticeInput(skipped).waitingCount)
     }
 
     @Test

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -754,13 +755,44 @@ class BeslutViewModelTest {
             while (state.decisions.targetAdvice == null) state = awaitItem()
             assertTrue(state.decisions.switchPlan.isEmpty())
             assertTrue(state.isEmpty)
-            assertEquals(0, state.decisions.count)
+            // Fixturen ligger utanför bandet (ANA-17): säljrådet är det enda som väntar – inga byten.
+            assertEquals(1, state.decisions.count)
+            assertTrue(state.decisions.targetAdvice!!.rebalanceWaiting)
             assertEquals("Tillväxtmarknader Index", state.decisions.targetAdvice!!.nextFundName)
             assertFalse(state.canRecomputeSwitchPlan)
             vm.onEvent(BeslutEvent.Refresh)
             cancelAndIgnoreRemainingEvents()
         }
         assertEquals(0, scheduler.switchPlanScans)
+    }
+
+    @Test
+    fun `hoppa over saljradet doljer det i 30 dagar och angra tar tillbaka det`() = runTest(dispatcher) {
+        // ANA-17: fixturen ligger utanför bandet. Hoppa över sparar dagen; rådet räknas inte men står kvar som överhoppat.
+        preferencesRepository.setAccountType(AccountType.ISK_KF)
+        transactionRepo.funds.value = TestTargetPortfolio.funds
+        transactionRepo.transactions.value = TestTargetPortfolio.transactions()
+        priceRepo.latestPrices.value = TestTargetPortfolio.prices()
+        preferencesRepository.setTargetPortfolio(TestTargetPortfolio.target)
+        val vm = viewModel()
+        vm.uiState.test {
+            var state = awaitItem()
+            while (state.decisions.targetAdvice?.rebalanceWaiting != true) state = awaitItem()
+            assertEquals(1, state.decisions.count)
+
+            // VM:en sätter dagens datum; före och efter som gränser håller även över midnatt.
+            val before = LocalDate.now().toEpochDay()
+            vm.onEvent(BeslutEvent.DismissRebalance)
+            while (state.decisions.targetAdvice?.rebalance?.dismissed != true) state = awaitItem()
+            assertEquals(0, state.decisions.count)
+            val dismissedAt = preferencesRepository.rebalanceDismissedAtEpochDay.first()!!
+            assertTrue(dismissedAt in before..LocalDate.now().toEpochDay())
+
+            vm.onEvent(BeslutEvent.UndoRebalanceDismissal)
+            while (state.decisions.targetAdvice?.rebalanceWaiting != true) state = awaitItem()
+            assertEquals(1, state.decisions.count)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     // --- Riskkortet och effekten per råd (HEM-17, issue #240) ---

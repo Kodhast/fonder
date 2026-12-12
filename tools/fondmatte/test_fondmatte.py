@@ -741,6 +741,21 @@ class NewMoneyTest(unittest.TestCase):
 
 
 
+class RebalanceTest(unittest.TestCase):
+    def test_band_and_inclusive_edge(self):
+        self.assertEqual((fm.band_pp(0.70), fm.band_pp(0.15)), (5.0, 3.75))
+        r = fm.rebalance([{"fund": "A", "value": 75000, "target": 0.70}, {"fund": "B", "value": 25000, "target": 0.30}])
+        self.assertEqual(r["out_of_band"], ["A", "B"])  # båda exakt 5 pp från målet
+
+    def test_golden_fixture_balances(self):
+        out = fm.golden(json.loads(Path(__file__).with_name("ombalansering.json").read_text(encoding="utf-8")))["rebalance"]
+        for name, r in out.items():
+            if r["status"] != "advice":
+                continue
+            self.assertAlmostEqual(r["sold"], r["bought"] + r["leftover_kr"], places=9, msg=name)
+            self.assertTrue(max(leg["kr"] for leg in r["legs"]) >= fm.MIN_LEG_KR, name)
+
+
 class LookThroughTest(unittest.TestCase):
     """Genomlysning (issue #307), räknat för hand."""
 

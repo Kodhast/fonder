@@ -28,6 +28,8 @@ data class AppSettings(
     val tradingPlatform: String? = null,
     /** Bytesförslag mot riskprofilen (SET-14, #352) – saknat fält = av, som för en befintlig användare. */
     val switchPlanEnabled: Boolean = false,
+    /** Dagen användaren avstod ombalanseringsrådet (ANA-17, #351); `null` = inte avstått. Gäller i 30 dagar. */
+    val rebalanceDismissedAtEpochDay: Long? = null,
     val unknownAccountType: String? = null,
     val unknownThemeMode: String? = null
 ) {

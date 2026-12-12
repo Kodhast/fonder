@@ -906,6 +906,84 @@ def new_money_golden(fixture: dict) -> dict:
         raise FixtureError(f"fältet {e} saknas (se README: new_money med name, amount, positions med fund, value, target, share_price)") from None
 
 
+# --- Ombalansering mot en målportfölj (issue #351) --------------------------------------------
+
+BAND_MAX_PP = 5.0  # RebalanceCalc.BAND_MAX_PP
+BAND_RELATIVE = 0.25  # RebalanceCalc.BAND_RELATIVE
+MIN_LEG_KR = 1000.0  # RebalanceCalc.MIN_LEG_KR
+
+
+def band_pp(target: float) -> float:
+    """5/25-regeln: bandets bredd åt varje håll i procentenheter, min(5, 25 % av målet i procent)."""
+    return min(BAND_MAX_PP, BAND_RELATIVE * target * 100)
+
+
+def rebalance(positions: list[dict], min_leg: float = MIN_LEG_KR) -> dict:
+    """Ombalansering (skill `fondmatematik` → Ombalansering). Samma positioner som `new_money`. Utanför bandet när
+    |avvikelse i pp| ≥ bandet (inklusivt). Någon utanför → sälj överskottet i varje fond över målet (ETF: hela andelar
+    nedåt) och fördela likviden med `new_money` på värdena efter säljen; en rest som hamnar i en såld fond dras från
+    säljet. Största benet under `min_leg` → inget råd."""
+    if not positions:
+        return {"status": "no_funds"}
+    missing = _missing_price(positions, check_share_price=True)
+    if missing:
+        return {"status": "missing_price", "funds": missing}
+    status = target_vs_current(positions)
+    if status["total"] <= 0:
+        return {"status": "nothing_invested"}
+    out = [r["fund"] for r in status["rows"] if abs(r["deviation_pp"]) >= band_pp(r["target"]) - EPSILON]
+    bands = {r["fund"]: band_pp(r["target"]) for r in status["rows"]}
+    if not out:
+        return {"status": "in_band", "bands_pp": bands}
+    sells, sell_units = [], []
+    for p, r in zip(positions, status["rows"]):
+        excess = r["deviation_kr"]
+        if excess <= 0:
+            sells.append(0.0)
+            sell_units.append(None)
+            continue
+        kr = round_ore(excess)
+        if p.get("whole_shares", p.get("share_price") is not None):
+            units = math.floor(kr / float(p["share_price"]) + EPSILON)
+            sells.append(round_ore(units * float(p["share_price"])))
+            sell_units.append(units)
+        else:
+            sells.append(kr)
+            sell_units.append(None)
+    proceeds = round_ore(sum(sells))
+    after = [dict(p, value=r["value"] - s) for p, r, s in zip(positions, status["rows"], sells)]
+    alloc = new_money(after, proceeds)
+    legs = []
+    for row, s, u in zip(alloc["rows"], sells, sell_units):
+        net = round_ore(row["buy"] - s)
+        if net < 0:
+            legs.append({"fund": row["fund"], "side": "sell", "kr": -net, "units": u})
+        elif net > 0:
+            legs.append({"fund": row["fund"], "side": "buy", "kr": net, "units": row["units"]})
+    largest = max((leg["kr"] for leg in legs), default=0.0)
+    if largest < min_leg:
+        return {"status": "below_minimum", "out_of_band": out, "largest_leg_kr": largest}
+    legs.sort(key=lambda leg: (leg["side"] != "sell", -leg["kr"]))
+    return {
+        "status": "advice",
+        "out_of_band": out,
+        "bands_pp": bands,
+        "legs": legs,
+        "sold": round_ore(sum(leg["kr"] for leg in legs if leg["side"] == "sell")),
+        "bought": round_ore(sum(leg["kr"] for leg in legs if leg["side"] == "buy")),
+        "moved_kr": alloc["moved_kr"],
+        "moved_to": alloc["moved_to"],
+        "leftover_kr": alloc["leftover_kr"],
+    }
+
+
+def rebalance_golden(fixture: dict) -> dict:
+    try:
+        return {c["name"]: rebalance(c["positions"]) for c in fixture["rebalance"]}
+    except KeyError as e:
+        raise FixtureError(f"fältet {e} saknas (se README: rebalance med name, positions med fund, value, target, share_price)") from None
+
+
 # --- Genomlysning (issue #307) --------------------------------------------------------------
 
 LOOK_THROUGH_TOP = 5  # PortfolioLookThroughCalc.TOP_COUNT: länder och branscher visas som topp 5 + Övriga
@@ -1043,6 +1121,8 @@ def parse_fixture(fixture: dict) -> tuple[list[Transaction], Prices, date]:
 def golden(fixture: dict) -> dict:
     if "look_through" in fixture:
         return finite_or_none({"conventions": {"top_count": LOOK_THROUGH_TOP, "stale_after_days": LOOK_THROUGH_STALE_DAYS}, "look_through": look_through_golden(fixture)})
+    if "rebalance" in fixture:
+        return finite_or_none({"conventions": {"band_max_pp": BAND_MAX_PP, "band_relative": BAND_RELATIVE, "min_leg_kr": MIN_LEG_KR}, "rebalance": rebalance_golden(fixture)})
     if "new_money" in fixture:
         return finite_or_none({"new_money": new_money_golden(fixture)})
     if "level_values" in fixture:

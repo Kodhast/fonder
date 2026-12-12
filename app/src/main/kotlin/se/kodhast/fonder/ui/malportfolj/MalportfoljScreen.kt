@@ -33,6 +33,7 @@ import se.kodhast.fonder.ui.components.RiskCard
 import se.kodhast.fonder.ui.components.RiskCardSubject
 import se.kodhast.fonder.ui.components.TargetShareBar
 import se.kodhast.fonder.ui.components.copyableFundName
+import se.kodhast.fonder.ui.theme.Copper
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
 import se.kodhast.ui.common.DetailUiState
 import se.kodhast.ui.components.AppButton
@@ -41,6 +42,7 @@ import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.EmptyAction
 import se.kodhast.ui.components.EmptyState
 import se.kodhast.ui.components.EntityDetailScreen
+import se.kodhast.ui.components.InfoPill
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.R as UiR
@@ -48,6 +50,7 @@ import se.kodhast.ui.components.SectionCard
 import se.kodhast.ui.components.ShareBar
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
+import se.kodhast.ui.theme.Tone
 
 @Composable
 fun MalportfoljScreen(
@@ -124,7 +127,11 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
             is NewMoneyCalc.Status -> snapshot.members.forEachIndexed { index, member ->
                 if (index > 0) AppDivider()
                 // Inget investerat än (S = 0): ingen avvikelse – "På målet" på varje rad vore fel; stapeln visar målet.
-                TargetFundRow(member, status.rows.firstOrNull { it.fundId == member.fund.fundId }?.takeIf { status.totalValueKr > 0.0 })
+                TargetFundRow(
+                    member,
+                    status.rows.firstOrNull { it.fundId == member.fund.fundId }?.takeIf { status.totalValueKr > 0.0 },
+                    outOfBand = view.isOutOfBand(member.fund.fundId)
+                )
             }
 
             is NewMoneyCalc.MissingPrice -> {
@@ -151,7 +158,16 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
             )
         }
     }
-    ItemRowText(title = null, subtitle = stringResource(R.string.malportfolj_explain))
+    // Utanför bandet (ANA-17) säger texten inte längre att inget behöver säljas – Beslut har rådet.
+    val outside = view.rebalance?.outOfBand?.firstOrNull()
+    ItemRowText(
+        title = null,
+        subtitle = if (outside == null) {
+            stringResource(R.string.malportfolj_explain)
+        } else {
+            stringResource(R.string.format_malportfolj_explain_out_of_band, outside.fundName, MoneyFormat.percentRange(outside.bandLow, outside.bandHigh))
+        }
+    )
 
     view.move?.takeIf { view.showMove }?.let { move ->
         MoveCard(move)
@@ -246,10 +262,11 @@ private fun MoveCard(move: MoveProgressCalc.Result) {
 
 /**
  * En fond mot sitt mål (HEM-18): namnet med ETF-märket, stapeln "Nu" med målstreck ([TargetShareBar]) och
- * avvikelsen i kronor – läses i ett svep.
+ * avvikelsen i kronor – läses i ett svep. [outOfBand]: fonden ligger utanför sitt band (ANA-17) – märket
+ * "Utanför bandet" och stapeln i koppar.
  */
 @Composable
-private fun TargetFundRow(member: TargetMember, row: NewMoneyCalc.StatusRow?) {
+private fun TargetFundRow(member: TargetMember, row: NewMoneyCalc.StatusRow?, outOfBand: Boolean = false) {
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.copyableFundName(member.fund.name)
@@ -257,11 +274,13 @@ private fun TargetFundRow(member: TargetMember, row: NewMoneyCalc.StatusRow?) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             Text(member.fund.name, style = AppTheme.typography.itemTitle, modifier = Modifier.weight(1f, fill = false))
             if (member.fund.instrumentType == InstrumentType.ETF) EtfBadge()
+            if (outOfBand) InfoPill(text = stringResource(R.string.rebalance_out_of_band), tone = Tone.Copper)
         }
         TargetShareBar(
             label = stringResource(R.string.malportfolj_bar_label),
             fraction = row?.currentWeight ?: 0.0,
-            target = member.targetWeight
+            target = member.targetWeight,
+            emphasized = outOfBand
         )
         row?.let {
             Text(

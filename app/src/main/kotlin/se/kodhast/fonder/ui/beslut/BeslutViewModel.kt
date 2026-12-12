@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -139,6 +140,12 @@ sealed interface BeslutEvent {
     /** Ångrar ett avstående (HEM-14). */
     data class UndoDismissal(val suggestion: SwitchPlanResolver.Suggestion) : BeslutEvent
 
+    /** Hoppar över säljrådet mot målportföljen i [se.kodhast.fonder.domain.usecase.RebalanceCalc.DISMISS_DAYS] dagar (ANA-17). */
+    data object DismissRebalance : BeslutEvent
+
+    /** Ångrar att säljrådet hoppats över (ANA-17). */
+    data object UndoRebalanceDismissal : BeslutEvent
+
     /** Startar en bevakning ur ett kvitterat förslag (ANA-12). */
     data class StartSwitchWatch(val suggestion: SwitchPlanResolver.Suggestion) : BeslutEvent
 
@@ -174,7 +181,7 @@ sealed interface BeslutEvent {
 class BeslutViewModel @Inject constructor(
     pendingDecisionsSource: PendingDecisionsSource,
     facitSummary: FacitSummary,
-    preferencesRepository: PreferencesRepository,
+    private val preferencesRepository: PreferencesRepository,
     private val recordTransaction: RecordTransaction,
     private val suggestionDismissalRepository: SuggestionDismissalRepository,
     private val fundPriceRefreshScheduler: FundPriceRefreshScheduler,
@@ -233,6 +240,8 @@ class BeslutViewModel @Inject constructor(
         when (event) {
             is BeslutEvent.DismissSuggestion -> dismissSuggestion(event.suggestion)
             is BeslutEvent.UndoDismissal -> undoDismissal(event.suggestion)
+            BeslutEvent.DismissRebalance -> setRebalanceDismissed(LocalDate.now().toEpochDay())
+            BeslutEvent.UndoRebalanceDismissal -> setRebalanceDismissed(null)
             is BeslutEvent.StartSwitchWatch -> startSwitchWatch(event.suggestion)
             BeslutEvent.Retry -> retry()
             BeslutEvent.SwitchWatchOpened -> onSwitchWatchOpened()
@@ -265,6 +274,14 @@ class BeslutViewModel @Inject constructor(
             suggestionDismissalRepository.undoDismissal(suggestion.sellIsin, suggestion.buyIsin, suggestion.kind)
             if (suggestion.kind == SuggestionKind.RISK_PLAN) fundPriceRefreshScheduler.triggerSwitchPlanScan()
         }
+    }
+
+    /**
+     * Hoppar över säljrådet (ANA-17) med dagens datum, eller ångrar med null. Rådet räknas då inte i märket och visas bara
+     * längst ned; det kommer tillbaka efter 30 dagar om en fond fortfarande ligger utanför bandet. Ingenting spelas in i Facit.
+     */
+    private fun setRebalanceDismissed(epochDay: Long?) {
+        viewModelScope.launch { preferencesRepository.setRebalanceDismissedAtEpochDay(epochDay) }
     }
 
     /** Startar en bevakning ur ett kvitterat förslag (ANA-12) — se [RecordTransaction.startWatchFromSuggestion]. */

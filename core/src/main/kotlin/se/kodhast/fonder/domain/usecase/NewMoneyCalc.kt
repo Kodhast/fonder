@@ -102,6 +102,15 @@ object NewMoneyCalc {
 
     private const val SHARE_EPSILON = 1e-9
 
+    /**
+     * Hela andelar för högst [amountKr] till kursen [price], avrundat nedåt, och vad de kostar i ören – samma
+     * avrundning för köpen här och för säljen i [RebalanceCalc].
+     */
+    internal fun wholeShares(amountKr: Double, price: Double): Pair<Long, Double> {
+        val whole = floor(amountKr / price + SHARE_EPSILON).toLong()
+        return whole to roundOre(whole * price)
+    }
+
     /** Mål mot nuläge per fond, utan belopp. */
     fun targetVsCurrent(positions: List<Position>): StatusResult {
         val missing = positions.filter { it.valueOrNull() == null }.map { it.fundId }
@@ -150,9 +159,7 @@ object NewMoneyCalc {
         var rest = 0.0
         positions.forEachIndexed { i, p ->
             if (p.wholeSharesOnly) {
-                val price = p.sharePriceOrNull()!!
-                val whole = floor(buys[i] / price + SHARE_EPSILON).toLong()
-                val cost = roundOre(whole * price)
+                val (whole, cost) = wholeShares(buys[i], p.sharePriceOrNull()!!)
                 shares[i] = whole
                 rest += buys[i] - cost
                 buys[i] = cost
@@ -209,11 +216,11 @@ object NewMoneyCalc {
     }
 
     /** Till hela ören, halva uppåt (samma som `round_ore` i `fondmatte.py`). */
-    private fun roundOre(x: Double): Double = (x * 100.0).roundToLong() / 100.0
+    internal fun roundOre(x: Double): Double = (x * 100.0).roundToLong() / 100.0
 
     private fun Position.valueOrNull(): Double? = value?.takeIf { it.isFinite() }?.let { max(0.0, it) }
 
-    private fun Position.sharePriceOrNull(): Double? = wholeSharePrice?.takeIf { it.isFinite() && it > 0 }
+    internal fun Position.sharePriceOrNull(): Double? = wholeSharePrice?.takeIf { it.isFinite() && it > 0 }
 
     private fun normalizedWeights(positions: List<Position>): List<Double> {
         val raw = positions.map { w -> w.targetWeight.takeIf { it.isFinite() }?.let { max(0.0, it) } ?: 0.0 }

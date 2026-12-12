@@ -22,10 +22,10 @@ import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
-import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.SwitchWatchRepository
+import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
@@ -35,10 +35,9 @@ import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
-import se.kodhast.fonder.domain.usecase.PendingProceedsSource
-import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitItemSkipping
+import se.kodhast.fonder.testing.testPendingProceedsSource
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
 import se.kodhast.fonder.testing.testTargetRiskSource
@@ -77,12 +76,12 @@ class MalportfoljViewModelTest {
         metadata: FakeFundMetadataRepository = FakeFundMetadataRepository(),
         watchRepository: SwitchWatchRepository = switchWatches
     ) = MalportfoljViewModel(
-        testTargetPortfolioSource(preferences, transactions, prices),
-        PendingProceedsSource(
-            metadata,
-            PortfolioRiskSource(preferences, watchRepository, FakeSuggestionRecordRepository()),
-            today = { LocalDate.ofEpochDay(TODAY) },
-            onError = { errors += it }
+        testTargetPortfolioSource(
+            preferences,
+            transactions,
+            prices,
+            testPendingProceedsSource(preferences, watchRepository, metadata, today = { LocalDate.ofEpochDay(TODAY) }, onError = { errors += it }),
+            today = { LocalDate.ofEpochDay(TODAY) }
         ),
         testTargetRiskSource(preferences, transactions, metadata)
     )
@@ -198,6 +197,22 @@ class MalportfoljViewModelTest {
             assertEquals(97, move.movedPercent)
             assertEquals(listOf("Svensk Räntefond"), move.left.map { it.fund.name })
             assertTrue(move.onTheWay.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en fond utanfor bandet marks bara medan saljradet vantar, inte nar det ar overhoppat (ANA-17)`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = false)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        preferences.setAccountType(AccountType.ISK_KF)
+        viewModel().uiState.test {
+            val waiting = awaitItemSkipping { it.content()?.rebalance == null }.content()!!
+            assertTrue(waiting.isOutOfBand(waiting.rebalance!!.outOfBand.first().fundId))
+
+            preferences.setRebalanceDismissedAtEpochDay(TODAY)
+            val skipped = awaitItemSkipping { it.content()?.rebalance != null }.content()!!
+            assertFalse(skipped.isOutOfBand(waiting.rebalance!!.outOfBand.first().fundId))
             cancelAndIgnoreRemainingEvents()
         }
     }
