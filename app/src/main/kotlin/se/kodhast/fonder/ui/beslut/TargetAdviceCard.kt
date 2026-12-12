@@ -146,7 +146,12 @@ private fun rebalanceText(rebalance: RebalanceAdvice, summary: Boolean): String 
     val first = rebalance.outOfBand.first()
     val band = MoneyFormat.percentRange(first.bandLow, first.bandHigh)
     if (summary) {
-        val action = pluralStringResource(R.plurals.format_rebalance_summary_action, rebalance.buyCount, rebalance.buyCount, MoneyFormat.kr(rebalance.soldKr))
+        val sold = MoneyFormat.kr(rebalance.soldKr)
+        val action = if (rebalance.buyCount == 0) {
+            stringResource(R.string.format_rebalance_summary_sell_only, sold)
+        } else {
+            pluralStringResource(R.plurals.format_rebalance_summary_action, rebalance.buyCount, rebalance.buyCount, sold)
+        }
         return stringResource(R.string.format_rebalance_summary, first.fundName, band, action)
     }
     val body = stringResource(

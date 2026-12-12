@@ -25,6 +25,7 @@ import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.SwitchWatchRepository
+import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.SwitchWatchCloseReason
@@ -196,6 +197,22 @@ class MalportfoljViewModelTest {
             assertEquals(97, move.movedPercent)
             assertEquals(listOf("Svensk Räntefond"), move.left.map { it.fund.name })
             assertTrue(move.onTheWay.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `en fond utanfor bandet marks bara medan saljradet vantar, inte nar det ar overhoppat (ANA-17)`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = false)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        preferences.setAccountType(AccountType.ISK_KF)
+        viewModel().uiState.test {
+            val waiting = awaitItemSkipping { it.content()?.rebalance == null }.content()!!
+            assertTrue(waiting.isOutOfBand(waiting.rebalance!!.outOfBand.first().fundId))
+
+            preferences.setRebalanceDismissedAtEpochDay(TODAY)
+            val skipped = awaitItemSkipping { it.content()?.rebalance != null }.content()!!
+            assertFalse(skipped.isOutOfBand(waiting.rebalance!!.outOfBand.first().fundId))
             cancelAndIgnoreRemainingEvents()
         }
     }

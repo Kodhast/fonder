@@ -780,10 +780,13 @@ class BeslutViewModelTest {
             while (state.decisions.targetAdvice?.rebalanceWaiting != true) state = awaitItem()
             assertEquals(1, state.decisions.count)
 
+            // VM:en sätter dagens datum; före och efter som gränser håller även över midnatt.
+            val before = LocalDate.now().toEpochDay()
             vm.onEvent(BeslutEvent.DismissRebalance)
             while (state.decisions.targetAdvice?.rebalance?.dismissed != true) state = awaitItem()
             assertEquals(0, state.decisions.count)
-            assertEquals(LocalDate.now().toEpochDay(), preferencesRepository.rebalanceDismissedAtEpochDay.first())
+            val dismissedAt = preferencesRepository.rebalanceDismissedAtEpochDay.first()!!
+            assertTrue(dismissedAt in before..LocalDate.now().toEpochDay())
 
             vm.onEvent(BeslutEvent.UndoRebalanceDismissal)
             while (state.decisions.targetAdvice?.rebalanceWaiting != true) state = awaitItem()

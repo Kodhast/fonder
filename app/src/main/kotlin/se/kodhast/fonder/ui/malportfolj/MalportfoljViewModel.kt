@@ -34,7 +34,10 @@ data class TargetPortfolioView(
     val move: MoveProgressCalc.Result? = null,
     /** Målet mot riskprofilen (HEM-20, #352 C) – null utan mål eller utan riskprofil; då uteblir kortet. */
     val targetRisk: TargetRiskReview? = null,
-    /** Säljrådet utanför bandet (ANA-17), samma som Beslut – null när inget ges; fonderna utanför märks då. */
+    /**
+     * Säljrådet utanför bandet (ANA-17), samma som Beslut – null när inget ges eller rådet är överhoppat;
+     * fonderna utanför märks bara när rådet väntar, så att skärmen inte pekar till ett råd Beslut inte visar.
+     */
     val rebalance: RebalanceAdvice? = null
 ) {
     val hasTarget: Boolean get() = snapshot.target != null
@@ -86,7 +89,7 @@ class MalportfoljViewModel @Inject constructor(
             targetRisk = snapshot.target?.let { target ->
                 risk?.let { ctx -> ctx.review(target)?.let { TargetRiskReview(ctx.riskProfile, it) } }
             },
-            rebalance = reading.advice?.rebalance
+            rebalance = reading.advice?.rebalance?.takeUnless { it.dismissed }
         )
         MalportfoljUiState(DetailUiState.Content(view))
     }

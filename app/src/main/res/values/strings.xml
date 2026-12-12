@@ -973,6 +973,8 @@
         <item quantity="one">Sälj %2$s och köp i en annan fond.</item>
         <item quantity="other">Sälj %2$s och köp i %1$d andra fonder.</item>
     </plurals>
+    <!-- Bara ETF:er att köpa och ingen hel andel ryms: inget köp i sammanfattningen. -->
+    <string name="format_rebalance_summary_sell_only">Sälj %1$s.</string>
     <string name="format_rebalance_sell">Sälj i %1$s</string>
     <string name="format_rebalance_buy">Köp i %1$s</string>
     <plurals name="format_rebalance_sell_shares">
