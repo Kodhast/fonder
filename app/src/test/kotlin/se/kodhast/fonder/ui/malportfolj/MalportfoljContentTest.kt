@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
+import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.SwitchWatch
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
@@ -26,6 +27,7 @@ import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.SwitchPlanCalc
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
+import se.kodhast.fonder.domain.usecase.TargetRiskCalc
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.contracts
@@ -221,6 +223,64 @@ class MalportfoljContentTest {
         composeRule.setContent { FonderTheme { MalportfoljContent(state = state(view(withoutPrice = setOf("TMI")))) } }
 
         composeRule.onNodeWithText("Kurs saknas för Tillväxtmarknader Index", substring = true).assertExists()
+    }
+
+    // --- Målet mot riskprofilen (HEM-20, #352 C) ---
+
+    /** Mockupens granskning: nivå 4 70 %, nivå 5 15 %, nivå 6 15 % mot profilen 10/50/30/10 på nivå 3–6. */
+    private val review = TargetRiskReview(
+        RiskProfile(targetAllocation = mapOf(3 to 0.10, 4 to 0.50, 5 to 0.30, 6 to 0.10)),
+        TargetRiskCalc.compute(mapOf("NGI" to 0.70, "NTE" to 0.15, "TMI" to 0.15), mapOf("NGI" to 4, "NTE" to 6, "TMI" to 5), mapOf(3 to 0.10, 4 to 0.50, 5 to 0.30, 6 to 0.10))!!
+    )
+
+    @Test
+    fun `malet mot riskprofilen visar staplarna mot profilen meningen och Andra riskprofil`() {
+        var opened = 0
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(view().copy(targetRisk = review)), onOpenRiskProfile = { opened++ }) } }
+
+        composeRule.onNodeWithText("Målet mot riskprofilen").performScrollTo().assertExists()
+        composeRule.onNodeWithText("Målet har pengarna på andra risknivåer än din riskprofil.").assertExists()
+        composeRule.onNodeWithText("70,0 % · profil 50,0 %", substring = true, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Ändra riskprofil").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun `i linje med profilen star ingen mening och en okand andel sags ut`() {
+        val inLine = TargetRiskReview(
+            RiskProfile(targetAllocation = mapOf(4 to 1.0)),
+            TargetRiskCalc.compute(mapOf("NGI" to 0.85, "NTE" to 0.15), mapOf("NGI" to 4), mapOf(4 to 1.0))!!
+        )
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(view().copy(targetRisk = inLine))) } }
+
+        composeRule.onNodeWithText("Målet mot riskprofilen").performScrollTo().assertExists()
+        composeRule.onNodeWithText("Målet har", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("15,0 % av målet ligger i fonder utan känd risknivå och räknas inte.").assertExists()
+    }
+
+    @Test
+    fun `har ingen fond i malet kand niva ritas inga staplar, bara den okanda andelen`() {
+        val unknown = TargetRiskReview(
+            RiskProfile(targetAllocation = mapOf(4 to 1.0)),
+            TargetRiskCalc.compute(mapOf("NGI" to 1.0), emptyMap(), mapOf(4 to 1.0))!!
+        )
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(view().copy(targetRisk = unknown))) } }
+
+        composeRule.onNodeWithText("100,0 % av målet ligger i fonder utan känd risknivå och räknas inte.").performScrollTo().assertExists()
+        composeRule.onNodeWithText("Nivå 4").assertDoesNotExist()
+    }
+
+    @Test
+    fun `utan granskning finns inget kort`() {
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state()) } }
+
+        composeRule.onNodeWithText("Målet mot riskprofilen").assertDoesNotExist()
+    }
+
+    @Config(qualifiers = "w390dp-h1400dp-xxhdpi")
+    @Test
+    fun `skärmdump med målet mot riskprofilen`() = composeRule.captureLightAndDark("Malportfolj_targetRisk") {
+        MalportfoljContent(state = state(view().copy(targetRisk = review)))
     }
 
     @Config(qualifiers = "w390dp-h1000dp-xxhdpi")

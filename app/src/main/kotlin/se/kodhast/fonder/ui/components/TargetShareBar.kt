@@ -3,6 +3,8 @@ package se.kodhast.fonder.ui.components
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.ui.components.ShareBar
 
@@ -14,6 +16,8 @@ import se.kodhast.ui.components.ShareBar
  *
  * @param fraction andelen nu, 0..1.
  * @param target målet, 0..1.
+ * @param targetName vad strecket är när det inte är ett mål – "profil" i Målet mot riskprofilen (HEM-20): då står
+ *   "70,0 % · profil 50,0 %" och läses så. Null = "mål".
  * @param emphasized ritar stapeln i koppar och strecket i blått – riskkortets nivå som ligger för högt
  *   (planen säljer där). Standard är blå stapel med kopparstreck.
  */
@@ -23,15 +27,18 @@ fun TargetShareBar(
     fraction: Double,
     target: Double,
     modifier: Modifier = Modifier,
-    emphasized: Boolean = false
+    emphasized: Boolean = false,
+    targetName: String? = null
 ) {
     ShareBar(
         label = label,
         fraction = fraction.toFloat(),
-        value = MoneyFormat.percent(fraction),
+        // android-ui:s text säger alltid "mål"; ett annat namn på strecket skrivs i värdet, och strecket ritas ändå.
+        value = targetName?.let { stringResource(R.string.format_share_named_target, MoneyFormat.percent(fraction), it, MoneyFormat.percent(target)) }
+            ?: MoneyFormat.percent(fraction),
         modifier = modifier,
         target = target.toFloat(),
-        targetValue = MoneyFormat.percent(target),
+        targetValue = if (targetName == null) MoneyFormat.percent(target) else null,
         color = if (emphasized) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
         targetColor = if (emphasized) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
     )

@@ -6,12 +6,14 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -20,6 +22,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
+import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
@@ -27,6 +30,7 @@ import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
+import se.kodhast.fonder.testing.testTargetRiskSource
 import se.kodhast.fonder.worker.FakeFundPriceRefreshScheduler
 
 /**
@@ -59,7 +63,7 @@ class AndraMalportfoljViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel() = AndraMalportfoljViewModel(preferences, testTargetPortfolioSource(preferences, transactions, prices), scheduler)
+    private fun viewModel(metadata: FakeFundMetadataRepository = FakeFundMetadataRepository()) = AndraMalportfoljViewModel(preferences, testTargetPortfolioSource(preferences, transactions, prices), scheduler, testTargetRiskSource(preferences, transactions, metadata))
 
     @Test
     fun `forsta gangen forifylls raderna med innehaven utan vikter`() = runTest(dispatcher) {
@@ -75,6 +79,30 @@ class AndraMalportfoljViewModelTest {
             assertFalse(state.hasSavedTarget)
             // Den bevakade fonden utan innehav kan läggas till.
             assertEquals(listOf(watched.fundId), state.addableFunds.map { it.fundId })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `meningen om riskprofilen star under summan bara nar malet avviker och summan gar ihop (HEM-20)`() = runTest(dispatcher) {
+        transactions.funds.value = TestTargetPortfolio.withIsins(transactions.funds.value)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        preferences.setRiskProfile(TestTargetPortfolio.riskProfile)
+        val vm = viewModel(TestTargetPortfolio.riskMetadata())
+        vm.uiState.test {
+            assertNotNull(awaitItemSkipping { it.editor.loading || it.riskDeviation == null }.riskDeviation)
+            // Summan går inte ihop: summans fel står där, inte riskmeningen.
+            vm.onEvent(AndraMalportfoljEvent.PercentChanged("NGI", "60"))
+            assertNull(awaitItemSkipping { it.valid }.riskDeviation)
+            // 50/50 på nivå 4 och 5 (ETF:en utan nivå räknas inte): i linje, ingen mening.
+            vm.onEvent(AndraMalportfoljEvent.PercentChanged("NGI", "45"))
+            vm.onEvent(AndraMalportfoljEvent.PercentChanged("NTE", "10"))
+            vm.onEvent(AndraMalportfoljEvent.PercentChanged("TMI", "45"))
+            advanceUntilIdle()
+            val inLine = expectMostRecentItem()
+            assertEquals(100, inLine.sumPercent)
+            assertTrue(inLine.valid)
+            assertNull(inLine.riskDeviation)
             cancelAndIgnoreRemainingEvents()
         }
     }

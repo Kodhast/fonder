@@ -23,11 +23,14 @@ import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
+import se.kodhast.fonder.domain.usecase.RiskSummary
 import se.kodhast.fonder.domain.usecase.SwedishDateFormat
 import se.kodhast.fonder.domain.usecase.TargetMember
 import se.kodhast.fonder.domain.usecase.TargetSide
 import se.kodhast.fonder.ui.components.EtfBadge
 import se.kodhast.fonder.ui.components.PeriodRow
+import se.kodhast.fonder.ui.components.RiskCard
+import se.kodhast.fonder.ui.components.RiskCardSubject
 import se.kodhast.fonder.ui.components.TargetShareBar
 import se.kodhast.fonder.ui.components.copyableFundName
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
@@ -52,6 +55,7 @@ fun MalportfoljScreen(
     onEdit: () -> Unit,
     onNewMoney: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRiskProfile: () -> Unit = {},
     viewModel: MalportfoljViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -60,6 +64,7 @@ fun MalportfoljScreen(
         onBack = onBack,
         onEdit = onEdit,
         onNewMoney = onNewMoney,
+        onOpenRiskProfile = onOpenRiskProfile,
         onRetry = { viewModel.onEvent(MalportfoljEvent.Retry) },
         modifier = modifier
     )
@@ -81,6 +86,7 @@ fun MalportfoljContent(
     onBack: () -> Unit = {},
     onEdit: () -> Unit = {},
     onNewMoney: () -> Unit = {},
+    onOpenRiskProfile: () -> Unit = {},
     onRetry: () -> Unit = {}
 ) {
     val hasTarget = (state.view as? DetailUiState.Content)?.value?.hasTarget == true
@@ -98,7 +104,7 @@ fun MalportfoljContent(
         if (view.snapshot.noFundsLeft) {
             TargetNoFundsLeftState(onEdit = onEdit)
         } else if (view.hasTarget) {
-            TargetBody(view, onNewMoney)
+            TargetBody(view, onNewMoney, onOpenRiskProfile)
         } else {
             EmptyState(
                 icon = UiR.drawable.ic_chart,
@@ -111,7 +117,7 @@ fun MalportfoljContent(
 }
 
 @Composable
-private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> Unit) {
+private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> Unit, onOpenRiskProfile: () -> Unit) {
     val snapshot = view.snapshot
     SectionCard(title = stringResource(R.string.malportfolj_card_title), modifier = Modifier.fillMaxWidth()) {
         when (val status = view.status) {
@@ -150,6 +156,20 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
     view.move?.takeIf { view.showMove }?.let { move ->
         MoveCard(move)
         ItemRowText(title = null, subtitle = stringResource(R.string.move_explain))
+    }
+
+    // Målet mot riskprofilen (HEM-20): riskkortet med målet i stället för innehaven – en upplysning, inget förslag.
+    view.targetRisk?.let { review ->
+        RiskCard(
+            risk = RiskSummary(review.riskProfile, review.result.effect),
+            subject = RiskCardSubject.TARGET,
+            unknownWeight = review.result.unknownWeight,
+            footer = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    AppButton(text = stringResource(R.string.target_risk_change_profile), onClick = onOpenRiskProfile, variant = ButtonVariant.Text)
+                }
+            }
+        )
     }
 
     AppButton(

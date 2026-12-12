@@ -25,6 +25,7 @@ import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.ui.components.EtfBadge
+import se.kodhast.fonder.ui.components.RiskCardSubject
 import se.kodhast.fonder.ui.theme.MonoAmountStyle
 import se.kodhast.ui.common.EditorEvents
 import se.kodhast.ui.components.AppBottomSheet
@@ -184,6 +185,10 @@ private fun SumRow(state: AndraMalportfoljUiState) {
                 else -> stringResource(R.string.malportfolj_sum_error)
             }
             Text(text, style = AppTheme.typography.itemSubtitle, color = MaterialTheme.colorScheme.error)
+        }
+        // Samma mening som kortet Målet mot riskprofilen (HEM-20), så att den syns när man väljer.
+        state.riskDeviation?.let { RiskCardSubject.TARGET.headlineRes(it) }?.let { headline ->
+            Text(stringResource(headline), style = AppTheme.typography.itemSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

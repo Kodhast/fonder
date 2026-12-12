@@ -24,8 +24,11 @@ import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
+import se.kodhast.fonder.domain.usecase.SwitchEffectCalc
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSnapshot
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
+import se.kodhast.fonder.domain.usecase.TargetRiskCalc
+import se.kodhast.fonder.domain.usecase.TargetRiskSource
 import se.kodhast.fonder.worker.FundPriceRefreshScheduler
 import se.kodhast.ui.common.EditorEvents
 import se.kodhast.ui.common.EditorLoader
@@ -69,13 +72,18 @@ internal val targetPortfolioValidator = Validator<TargetPortfolioForm> { form ->
 data class AndraMalportfoljUiState(
     val editor: EditorUiState<TargetPortfolioForm> = EditorUiState(TargetPortfolioForm(), loading = true),
     val funds: ImmutableList<Fund> = persistentListOf(),
-    val hasSavedTarget: Boolean = false
+    val hasSavedTarget: Boolean = false,
+    /** Andelarna mot riskprofilen (HEM-20, #352 C) – null utan riskprofil eller utan andelar. */
+    val targetRisk: TargetRiskCalc.Result? = null
 ) {
     val rows: ImmutableList<TargetWeightRow> get() = editor.value.rows
     val sumPercent: Int get() = editor.value.sumPercent
 
     /** Andelarna går ihop till 100 % – summaraden och dess förklaring följer den, inte sparningens läge. */
     val valid: Boolean get() = editor.value.toTargetPortfolio().isValid
+
+    /** Målet avviker från riskprofilen och summan går ihop – då står meningen under summan, där man väljer. */
+    val riskDeviation: SwitchEffectCalc.Direction? get() = targetRisk?.takeIf { valid && it.deviates }?.effect?.direction
 
     /** Fonder i appen som inte redan finns i målet – fondväljarens val. */
     val addableFunds: ImmutableList<Fund> get() = funds.filter { fund -> rows.none { it.fundId == fund.fundId } }.toImmutableList()
@@ -111,7 +119,8 @@ sealed interface AndraMalportfoljEvent {
 class AndraMalportfoljViewModel @Inject constructor(
     private val preferences: PreferencesRepository,
     targetPortfolioSource: TargetPortfolioSource,
-    private val scheduler: FundPriceRefreshScheduler
+    private val scheduler: FundPriceRefreshScheduler,
+    targetRiskSource: TargetRiskSource
 ) : ViewModel() {
 
     private val editor = EditorState(
@@ -129,9 +138,15 @@ class AndraMalportfoljViewModel @Inject constructor(
     val uiState: StateFlow<AndraMalportfoljUiState> = combine(
         editor.state,
         targetPortfolioSource.observe().onStart { emit(TargetPortfolioSnapshot()) }.catch { emit(TargetPortfolioSnapshot()) },
-        preferences.targetPortfolio.catch { emit(null) }
-    ) { form, snapshot, saved ->
-        AndraMalportfoljUiState(editor = form, funds = snapshot.funds.toImmutableList(), hasSavedTarget = saved != null)
+        preferences.targetPortfolio.catch { emit(null) },
+        targetRiskSource.observeContext()
+    ) { form, snapshot, saved, risk ->
+        AndraMalportfoljUiState(
+            editor = form,
+            funds = snapshot.funds.toImmutableList(),
+            hasSavedTarget = saved != null,
+            targetRisk = risk?.review(form.value.toTargetPortfolio())
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AndraMalportfoljUiState())
 
     fun onEvent(event: AndraMalportfoljEvent) {

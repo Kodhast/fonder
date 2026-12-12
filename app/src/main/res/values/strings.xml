@@ -648,6 +648,16 @@
 
     <!-- Riskprofil på Hem (HEM-7, issue #68, mål-mot-faktisk per nivå i issue #71) -->
     <string name="hem_risk_title">Riskprofil</string>
+    <!-- Målet mot riskprofilen (HEM-20, issue #352 C) -->
+    <string name="target_risk_title">Målet mot riskprofilen</string>
+    <string name="target_risk_scale">Risknivå 1 är lägst och 7 högst. Stapeln är målportföljen, strecket riskprofilen. Upplysning, inget du måste ändra.</string>
+    <string name="target_risk_profile_mark">profil</string>
+    <string name="target_risk_too_much">Målet har mer på hög risk än din riskprofil.</string>
+    <string name="target_risk_too_little">Målet har mer på låg risk än din riskprofil.</string>
+    <string name="target_risk_mixed">Målet har pengarna på andra risknivåer än din riskprofil.</string>
+    <string name="format_target_risk_unknown">%1$s av målet ligger i fonder utan känd risknivå och räknas inte.</string>
+    <string name="target_risk_change_profile">Ändra riskprofil</string>
+    <string name="format_share_named_target">%1$s · %2$s %3$s</string>
     <string name="hem_risk_target_label">Målnivå</string>
     <string name="hem_risk_actual_label">Innehavens snittnivå</string>
     <string name="hem_risk_explain">Innehavens genomsnittliga risknivå, viktad på aktuellt värde — inte portföljens samlade risk (korrelation och riskspridning räknas inte in).</string>

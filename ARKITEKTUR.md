@@ -285,8 +285,10 @@ domain/
                   PortfolioRiskCalc (innehavens värdeviktade risknivå, HEM-7, #68) ·
                   SwitchEffectCalc (riskkortets läge, andel per nivå mot målet och bytesplanens effekt per
                   nivå, kumulativt, HEM-7/HEM-17, #238) ·
+                  TargetRiskCalc (målportföljen summerad per risknivå mot riskprofilen, HEM-20, #352 C) ·
                   PortfolioRiskSource (riskkortets underlag: profilen, likviden på väg och planen lagd på —
                   en källa för Hem och Beslut, HEM-7/HEM-17, #238) ·
+                  TargetRiskSource (riskprofilen och fondernas cachade risknivå för granskningen, HEM-20) ·
                   CachedRiskBaseSource (riskkortets portföljdel för Beslut ur kurscachen och den cachade
                   metadatan, aldrig nätet — NAV-9, #240) ·
                   NewMoneyCalc + NewMoneyAmount (målportföljen: mål mot nuläge och hur nya pengar fördelas utan
@@ -472,6 +474,11 @@ i katalogen verifierad mot ISIN) så även de når fondlistas färskare kurser �
 transaktionernas koppling följer fortfarande `fundId`. Avanzas svar filtreras dessutom på
 handelsdag: källan levererar ibland helgdaterade kurser, som både är påhittade och gör
 staleness-gaten (`isPriceStale`) falskt negativ.
+
+**Riskprofilens roll (#352).** Målportföljen (SET-12) är appens mål: Beslut och Översikten ger råd mot den, och
+utan den är rådet att sätta en. Riskprofilen (SET-3) **granskar** målet (HEM-20, `TargetRiskCalc` med samma
+jämförelse och 5 pp-gräns som riskkortet) och visar innehavens risk (HEM-7), men föreslår inga byten. Bytesplanen
+mot riskprofilen (HEM-8) finns kvar bakom valet SET-14, av som förval.
 
 ---
 

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -19,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.domain.usecase.TargetRiskCalc
 import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.captureLightAndDark
 import se.kodhast.fonder.testing.contracts
@@ -134,6 +136,14 @@ class AndraMalportfoljContentTest {
     @Test
     fun `skärmdump när summan inte är 100`() = composeRule.captureLightAndDark("AndraMalportfolj_fel") {
         AndraMalportfoljContent(state(tooLittle), EditorEvents.None, onClose = {})
+    }
+
+    @Test
+    fun `avviker malet fran riskprofilen star meningen under summan`() {
+        val review = TargetRiskCalc.compute(mapOf("NGI" to 0.70, "NTE" to 0.15, "TMI" to 0.15), mapOf("NGI" to 6, "NTE" to 6, "TMI" to 5), mapOf(4 to 1.0))
+        composeRule.setContent { FonderTheme { AndraMalportfoljContent(state(ok).copy(targetRisk = review), EditorEvents.None, onClose = {}) } }
+
+        composeRule.onNodeWithText("Målet har mer på hög risk än din riskprofil.").performScrollTo().assertExists()
     }
 
     @Test
