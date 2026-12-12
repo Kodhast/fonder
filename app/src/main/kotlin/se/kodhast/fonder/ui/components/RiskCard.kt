@@ -33,6 +33,11 @@ import se.kodhast.ui.theme.Spacing
  * @param goal målets namn ("Balanserad tillväxt") — inleder skalförklaringen med "Ditt mål är …".
  *   Null = bara skalförklaringen, som på Översikt.
  * @param footer något under kortets innehåll, t.ex. Besluts "Ändra mål".
+ * @param subject vad kortet jämför med riskprofilen: innehaven (förval) eller målportföljen ([RiskCardSubject.TARGET],
+ *   HEM-20, #352 C) – då heter kortet "Målet mot riskprofilen", strecket är profilen och meningen står bara när en
+ *   nivå avviker.
+ * @param unknownWeight målets andel (0–1) som saknar känd risknivå och inte räknas in – sägs under staplarna med
+ *   [RiskCardSubject.TARGET]. Har ingen fond i målet känd nivå ritas inga staplar, bara den meningen.
  */
 @Composable
 fun RiskCard(
@@ -40,26 +45,41 @@ fun RiskCard(
     modifier: Modifier = Modifier,
     portfolioRisk: PortfolioRiskCalc.Result? = null,
     goal: String? = null,
+    subject: RiskCardSubject = RiskCardSubject.HOLDINGS,
+    unknownWeight: Double = 0.0,
     footer: (@Composable () -> Unit)? = null
 ) {
     val effect = risk.effect
-    SectionCard(title = stringResource(R.string.hem_risk_title), modifier = modifier.fillMaxWidth()) {
-        effect.direction?.let { direction ->
-            Text(stringResource(direction.headlineRes()), style = AppTheme.typography.itemTitle)
+    val target = subject == RiskCardSubject.TARGET
+    SectionCard(title = stringResource(if (target) R.string.target_risk_title else R.string.hem_risk_title), modifier = modifier.fillMaxWidth()) {
+        effect.direction?.let { direction -> subject.headlineRes(direction) }?.let { headline ->
+            Text(stringResource(headline), style = AppTheme.typography.itemTitle)
         }
-        val scale = stringResource(R.string.hem_risk_scale)
+        val scale = stringResource(if (target) R.string.target_risk_scale else R.string.hem_risk_scale)
         Text(
             goal?.let { stringResource(R.string.format_risk_card_goal, it) + " " + scale } ?: scale,
             style = AppTheme.typography.itemSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.xs)
         )
-        effect.levels.forEach { level ->
-            TargetShareBar(
-                label = stringResource(R.string.format_hem_risk_level, level.level),
-                fraction = level.actualFraction,
-                target = level.targetFraction,
-                emphasized = level.isOverweight
+        // Utan någon känd nivå i målet vore varje stapel "0,0 %" – då står bara meningen om den okända andelen.
+        if (!target || effect.direction != null) {
+            effect.levels.forEach { level ->
+                TargetShareBar(
+                    label = stringResource(R.string.format_hem_risk_level, level.level),
+                    fraction = level.actualFraction,
+                    target = level.targetFraction,
+                    emphasized = level.isOverweight,
+                    targetName = if (target) stringResource(R.string.target_risk_profile_mark) else null
+                )
+            }
+        }
+        if (target && unknownWeight > 0.0) {
+            Text(
+                stringResource(R.string.format_target_risk_unknown, MoneyFormat.percent(unknownWeight)),
+                style = AppTheme.typography.itemSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs)
             )
         }
         val toMove = effect.totalToMoveKr
@@ -111,10 +131,28 @@ private fun AverageRows(effect: SwitchEffectCalc.Result, portfolioRisk: Portfoli
     }
 }
 
-/** Riskkortets rubrikmening för läget (HEM-7). */
-private fun SwitchEffectCalc.Direction.headlineRes(): Int = when (this) {
-    SwitchEffectCalc.Direction.TOO_MUCH_RISK -> R.string.hem_risk_direction_too_much
-    SwitchEffectCalc.Direction.TOO_LITTLE_RISK -> R.string.hem_risk_direction_too_little
-    SwitchEffectCalc.Direction.MIXED -> R.string.hem_risk_direction_mixed
-    SwitchEffectCalc.Direction.IN_LINE -> R.string.hem_risk_direction_in_line
+/** Vad [RiskCard] jämför med riskprofilen. */
+enum class RiskCardSubject {
+    /** Innehaven (HEM-7). */
+    HOLDINGS,
+
+    /** Målportföljen (HEM-20): riskprofilen granskar målet. */
+    TARGET;
+
+    /** Meningen för läget – för målet bara när en nivå avviker (null i linje), så att kortet inte uppmanar till något. */
+    fun headlineRes(direction: SwitchEffectCalc.Direction): Int? = when (this) {
+        HOLDINGS -> when (direction) {
+            SwitchEffectCalc.Direction.TOO_MUCH_RISK -> R.string.hem_risk_direction_too_much
+            SwitchEffectCalc.Direction.TOO_LITTLE_RISK -> R.string.hem_risk_direction_too_little
+            SwitchEffectCalc.Direction.MIXED -> R.string.hem_risk_direction_mixed
+            SwitchEffectCalc.Direction.IN_LINE -> R.string.hem_risk_direction_in_line
+        }
+
+        TARGET -> when (direction) {
+            SwitchEffectCalc.Direction.TOO_MUCH_RISK -> R.string.target_risk_too_much
+            SwitchEffectCalc.Direction.TOO_LITTLE_RISK -> R.string.target_risk_too_little
+            SwitchEffectCalc.Direction.MIXED -> R.string.target_risk_mixed
+            SwitchEffectCalc.Direction.IN_LINE -> null
+        }
+    }
 }

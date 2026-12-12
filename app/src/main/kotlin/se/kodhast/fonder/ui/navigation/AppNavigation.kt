@@ -380,7 +380,8 @@ fun fonderEntries(
         MalportfoljScreen(
             onBack = { backStack.popIfTop(key) },
             onEdit = { backStack.push(EditTargetPortfolioKey) },
-            onNewMoney = { backStack.push(NewMoneyKey) }
+            onNewMoney = { backStack.push(NewMoneyKey) },
+            onOpenRiskProfile = { backStack.push(RiskProfileKey) }
         )
     }
     entry<EditTargetPortfolioKey> { key ->

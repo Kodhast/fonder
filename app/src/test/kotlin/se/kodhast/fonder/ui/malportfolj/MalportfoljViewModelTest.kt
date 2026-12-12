@@ -41,6 +41,7 @@ import se.kodhast.fonder.testing.TestTargetPortfolio
 import se.kodhast.fonder.testing.awaitItemSkipping
 import se.kodhast.fonder.testing.testPreferencesRepository
 import se.kodhast.fonder.testing.testTargetPortfolioSource
+import se.kodhast.fonder.testing.testTargetRiskSource
 import se.kodhast.ui.common.DetailUiState
 
 /**
@@ -82,10 +83,56 @@ class MalportfoljViewModelTest {
             PortfolioRiskSource(preferences, watchRepository, FakeSuggestionRecordRepository()),
             today = { LocalDate.ofEpochDay(TODAY) },
             onError = { errors += it }
-        )
+        ),
+        testTargetRiskSource(preferences, transactions, metadata)
     )
 
     private fun MalportfoljUiState.content(): TargetPortfolioView? = (view as? DetailUiState.Content)?.value
+
+    @Test
+    fun `malet granskas mot riskprofilen och en fond utan niva redovisas som okand (HEM-20)`() = runTest(dispatcher) {
+        transactions.funds.value = TestTargetPortfolio.withIsins(TestTargetPortfolio.funds + TestTargetPortfolio.outside)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        preferences.setRiskProfile(TestTargetPortfolio.riskProfile)
+
+        viewModel(TestTargetPortfolio.riskMetadata()).uiState.test {
+            val review = awaitItemSkipping { it.content()?.targetRisk == null }.content()!!.targetRisk!!
+            // ETF:en (15 %) saknar nivå; av de kända 85 %: nivå 4 = 70/85, nivå 5 = 15/85.
+            assertEquals(0.15, review.result.unknownWeight, 1e-9)
+            assertEquals(listOf(4, 5), review.result.effect.levels.map { it.level })
+            assertEquals(70.0 / 85.0, review.result.effect.levels.first().actualFraction, 1e-9)
+            assertTrue(review.result.deviates)
+            assertEquals(TestTargetPortfolio.riskProfile, review.riskProfile)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `utan riskprofil uteblir granskningen`() = runTest(dispatcher) {
+        transactions.funds.value = TestTargetPortfolio.withIsins(TestTargetPortfolio.funds + TestTargetPortfolio.outside)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+
+        viewModel(TestTargetPortfolio.riskMetadata()).uiState.test {
+            val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
+            assertNull(view.targetRisk)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett lasfel i granskningen visar malportfoljen utan kortet, aldrig som lasfel`() = runTest(dispatcher) {
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        preferences.setRiskProfile(TestTargetPortfolio.riskProfile)
+        val failing = object : FakeFundMetadataRepository() {
+            override suspend fun cachedMetadataFor(isins: List<String>): Map<String, FundMetadata> = throw IOException("cachen")
+        }
+
+        viewModel(failing).uiState.test {
+            val view = awaitItemSkipping { it.content()?.hasTarget != true }.content()!!
+            assertNull(view.targetRisk)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun `utan mal visas tomt lage`() = runTest(dispatcher) {

@@ -2,17 +2,21 @@ package se.kodhast.fonder.testing
 
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
+import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
+import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.InstrumentType
+import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.TargetWeight
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.TargetPortfolioSource
+import se.kodhast.fonder.domain.usecase.TargetRiskSource
 
 /**
  * En riktig [TargetPortfolioSource] på fakes – målportföljen (SET-12) som Målportfölj, Nya pengar och
@@ -23,6 +27,13 @@ fun testTargetPortfolioSource(
     transactionRepo: TransactionRepository = FakeTransactionRepository(),
     priceRepo: FundPriceRepository = FakeCachedPriceRepository()
 ): TargetPortfolioSource = TargetPortfolioSource(preferences, transactionRepo, priceRepo)
+
+/** En riktig [TargetRiskSource] på fakes – riskprofilen och fondernas cachade risknivå (HEM-20). */
+fun testTargetRiskSource(
+    preferences: PreferencesRepository,
+    transactionRepo: TransactionRepository = FakeTransactionRepository(),
+    metadata: FundMetadataRepository = FakeFundMetadataRepository()
+): TargetRiskSource = TargetRiskSource(preferences, transactionRepo, metadata)
 
 /**
  * Mockupens påhittade portfölj (issue #306): Nordisk Global Index 152 400 kr / 70 %, Nordisk Teknik 100
@@ -44,6 +55,16 @@ object TestTargetPortfolio {
     val target = TargetPortfolio(listOf(TargetWeight("NGI", 0.70), TargetWeight("NTE", 0.15), TargetWeight("TMI", 0.15)))
 
     val funds = listOf(global, etf, emerging)
+
+    /** [funds] med ISIN "SE_<id>", så att deras risknivå kan slås upp (HEM-20). */
+    fun withIsins(funds: List<Fund>): List<Fund> = funds.map { it.copy(isin = "SE_${it.fundId}") }
+
+    /** Cachade risknivåer för [withIsins]: global 4, tillväxtmarknader 5 – ETF:en saknar nivå. Mot profilen 50/50 på nivå 4 och 5 avviker målet. */
+    fun riskMetadata() = FakeFundMetadataRepository(
+        mapOf("SE_NGI" to testFundMetadata("SE_NGI", risk = 4), "SE_TMI" to testFundMetadata("SE_TMI", risk = 5))
+    )
+
+    val riskProfile = RiskProfile(targetAllocation = mapOf(4 to 0.5, 5 to 0.5))
 
     fun transactions(withOutside: Boolean = false): List<Transaction> = listOfNotNull(
         buy("NGI", 1.0, 152_400.0),
