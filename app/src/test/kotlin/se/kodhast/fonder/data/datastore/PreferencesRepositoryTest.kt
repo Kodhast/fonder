@@ -387,6 +387,10 @@ class PreferencesRepositoryTest {
         repository.setRebalanceDismissedAtEpochDay(20_790L)
         assertEquals(20_790L, repository.rebalanceDismissedAtEpochDay.first())
 
+        // Samma mål sparat igen (Spara utan ändring): överhoppningen gäller fortfarande.
+        repository.setTargetPortfolio(target)
+        assertEquals(20_790L, repository.rebalanceDismissedAtEpochDay.first())
+
         repository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("FOND4", 1.0))))
         assertNull(repository.rebalanceDismissedAtEpochDay.first())
 

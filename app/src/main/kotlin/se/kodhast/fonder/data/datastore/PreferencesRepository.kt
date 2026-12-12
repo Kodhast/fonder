@@ -264,11 +264,13 @@ class PreferencesRepository @Inject constructor(
 
     /**
      * Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. Ett avstått
-     * ombalanseringsråd ([rebalanceDismissedAtEpochDay], ANA-17) gällde det gamla målet och nollställs i samma skrivning.
+     * ombalanseringsråd ([rebalanceDismissedAtEpochDay], ANA-17) gällde det gamla målet och nollställs i samma skrivning –
+     * men inte när samma mål sparas igen (Spara utan ändring i Ändra andelar), för då gäller överhoppningen fortfarande.
      */
     suspend fun setTargetPortfolio(portfolio: TargetPortfolio) {
         require(portfolio.isValid) { "Ogiltig målportfölj" }
-        writeSettings(TARGET_AND_DISMISSAL, AppSettings(targetPortfolio = portfolio))
+        val fields = if (targetPortfolio.first() == portfolio) setOf(AppSettingsFields.TARGET_PORTFOLIO) else TARGET_AND_DISMISSAL
+        writeSettings(fields, AppSettings(targetPortfolio = portfolio))
     }
 
     /**

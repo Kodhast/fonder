@@ -134,7 +134,10 @@ fun targetAdviceText(advice: TargetAdvice, summary: Boolean = false): TargetAdvi
             stringResource(R.string.beslut_target_first_deposit_body)
         )
 
-        next != null -> TargetAdviceText(stringResource(R.string.format_beslut_target_next, next), stringResource(R.string.beslut_target_next_body))
+        next != null -> TargetAdviceText(
+            stringResource(R.string.format_beslut_target_next, next),
+            stringResource(if (advice.rebalance?.dismissed == true) R.string.beslut_target_next_body_skipped else R.string.beslut_target_next_body)
+        )
 
         else -> TargetAdviceText(stringResource(R.string.beslut_target_on_target), stringResource(R.string.beslut_target_on_target_body))
     }

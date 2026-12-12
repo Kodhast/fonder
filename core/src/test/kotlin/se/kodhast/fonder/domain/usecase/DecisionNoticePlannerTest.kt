@@ -41,12 +41,30 @@ class DecisionNoticePlannerTest {
         val rebalance = DecisionNoticePlanner.REBALANCE_KEY
         val first = plan(input(proposals = setOf(rebalance)))
         assertEquals(Notice.NewProposals(1), first.notice)
+        assertEquals(setOf("rebalance@${today.toEpochDay()}"), first.log.notifiedKeys)
         // Samma råd nästa dag: ingen ny notis.
         assertNull(plan(input(proposals = setOf(rebalance)), first.log, today.plusDays(1)).notice)
-        // Rådet rättat eller avstått: nyckeln släpps, så att det aviseras igen när det kommer tillbaka.
+        // Rådet rättat eller avstått: nyckeln finns kvar i 30 dagar från notisen och släpps sedan.
         val gone = plan(input(), first.log, today.plusDays(2))
-        assertEquals(emptySet<String>(), gone.log.notifiedKeys)
-        assertEquals(Notice.NewProposals(1), plan(input(proposals = setOf(rebalance)), gone.log, today.plusDays(40)).notice)
+        assertEquals(first.log.notifiedKeys, gone.log.notifiedKeys)
+        val released = plan(input(), gone.log, today.plusDays(30))
+        assertEquals(emptySet<String>(), released.log.notifiedKeys)
+        assertEquals(Notice.NewProposals(1), plan(input(proposals = setOf(rebalance)), released.log, today.plusDays(40)).notice)
+    }
+
+    @Test
+    fun `ett ombalanseringsrad som pendlar kring bandets kant aviseras inte varje gang det kommer tillbaka`() {
+        val rebalance = DecisionNoticePlanner.REBALANCE_KEY
+        var log = plan(input(proposals = setOf(rebalance))).log
+        for (day in 1L..29L) {
+            val result = plan(input(proposals = if (day % 2 == 0L) setOf(rebalance) else emptySet()), log, today.plusDays(day))
+            assertNull("dag $day", result.notice)
+            log = result.log
+        }
+        // Väntar rådet fortfarande efter 30 dagar är det samma råd: ingen ny notis, nyckeln står kvar.
+        val stillWaiting = plan(input(proposals = setOf(rebalance)), log, today.plusDays(45))
+        assertNull(stillWaiting.notice)
+        assertEquals(log.notifiedKeys, stillWaiting.log.notifiedKeys)
     }
 
     @Test

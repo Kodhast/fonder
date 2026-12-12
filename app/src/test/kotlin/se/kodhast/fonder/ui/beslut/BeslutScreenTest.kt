@@ -720,6 +720,8 @@ class BeslutScreenTest {
         composeRule.setContent { FonderTheme { BeslutContent(state = skipped, onSkipRebalance = { undone = it }) } }
 
         composeRule.onNodeWithText("Sätt nästa insättning i Tillväxtmarknader Index.").assertIsDisplayed()
+        // En fond ligger utanför bandet: "Du behöver inte sälja något" vore fel bredvid raden om överhoppningen.
+        composeRule.onNodeWithText("Den ligger längst under målet.").assertIsDisplayed()
         composeRule.onNodeWithText("Ställ tillbaka portföljen till målet.").assertDoesNotExist()
         composeRule.onNodeWithText("Ombalanseringen är överhoppad").performScrollTo().assertExists()
         composeRule.onNodeWithText(
