@@ -65,9 +65,20 @@ class FakeFundPriceRefreshScheduler : FundPriceRefreshScheduler {
         switchPlanFollowUps += force
     }
 
-    override fun triggerBenchmarkScan() {
+    /** Hur många av [benchmarkScans] som köats efter en pågående skanning (ett nytt eget val). */
+    var benchmarkFollowUps = 0
+        private set
+
+    /** Om en begärd referensskanning väntar eller kör – blir sann vid varje begäran; sätt falsk för "klar". */
+    val benchmarkPending = MutableStateFlow(false)
+
+    override fun triggerBenchmarkScan(afterRunning: Boolean) {
         benchmarkScans++
+        if (afterRunning) benchmarkFollowUps++
+        benchmarkPending.value = true
     }
+
+    override fun observeBenchmarkScanPending(): Flow<Boolean> = benchmarkPending
 
     override fun cancelRetiredWork() {
         retiredWorkCancellations++

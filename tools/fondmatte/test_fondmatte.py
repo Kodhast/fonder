@@ -640,6 +640,19 @@ class ReferenceComparisonTest(unittest.TestCase):
         self.assertAlmostEqual(r["reference_return"], 0.2, places=12)
         self.assertAlmostEqual(r["difference_fraction"], -0.1 - 0.2, places=12)
 
+    def test_switch_after_beating_reference_keeps_difference(self):
+        # 100 A à 100; A → 130, R → 110. Bytet säljer 13 000 kr A och köper B för samma belopp samma dag.
+        # Skuggan har 11 000 kr men säljer och köper lika många R-andelar: 100 × 110 = 11 000 kr kvar.
+        p = prices(
+            A=[("2026-01-02", 100.0), ("2026-02-02", 130.0), ("2026-03-02", 130.0)],
+            B=[("2026-02-02", 130.0), ("2026-03-02", 130.0)],
+            R=[("2026-01-02", 100.0), ("2026-02-02", 110.0), ("2026-03-02", 110.0)],
+        )
+        txs = [tx("2026-01-02", "BUY", 100, 100.0), tx("2026-02-02", "SELL", 100, 130.0), tx("2026-02-02", "BUY", 100, 130.0, fund="B")]
+        r = fm.reference_comparison(txs, p, date(2026, 1, 2), date(2026, 3, 2), [("R", 1.0)])
+        self.assertAlmostEqual(r["shadow_end_value"], 11_000.0, places=6)
+        self.assertAlmostEqual(r["difference_kr"], 2_000.0, places=6)
+
     def test_reference_without_price_on_start_is_unavailable(self):
         p = prices(A=[("2026-01-01", 100.0), ("2026-03-01", 99.0)], R=[("2026-02-15", 10.0), ("2026-03-01", 12.0)])
         r = fm.reference_comparison([tx("2026-01-01", "BUY", 10, 100.0)], p, date(2026, 1, 1), date(2026, 3, 1), [("R", 1.0)])

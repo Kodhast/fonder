@@ -1130,7 +1130,13 @@ def reference_comparison(transactions: list[Transaction], prices: Prices, start:
     shadow.sort(key=lambda t: t.day)
     reference_return, _ = time_weighted_return(shadow, ref_prices, end)
     actual_end, actual_partial = market_value(transactions, own, end)
-    shadow_end, _ = market_value(shadow, ref_prices, end)
+    # Skuggans andelar summeras med tecken, utan kapning vid innehavet: ett byte efter att portföljen slagit
+    # referensen säljer fler kronor än skuggan har, och sälj och köp samma dag ska ta ut varandra.
+    shadow_units: dict[str, float] = {}
+    for t in shadow:
+        if t.day <= end:
+            shadow_units[t.fund] = shadow_units.get(t.fund, 0.0) + (t.units if t.kind == "BUY" else -t.units)
+    shadow_end = sum(u * (ref_prices.nav(f, end) or 0.0) for f, u in shadow_units.items())
     return {
         "available": True,
         "opening_value": opening,

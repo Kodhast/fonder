@@ -128,7 +128,7 @@ private fun ReferencesCard(
     SectionCard(title = stringResource(R.string.jamforelse_refs_title), modifier = Modifier.fillMaxWidth()) {
         val portfolioReturn = view.portfolioReturn
         if (portfolioReturn == null) {
-            Caption(stringResource(R.string.hem_return_chart_insufficient))
+            ItemRowText(title = null, subtitle = stringResource(R.string.hem_return_chart_insufficient))
             return@SectionCard
         }
         Text(
@@ -161,8 +161,8 @@ private fun ReferencesCard(
             )
         }
         if (state.customPickFailed) FieldError(stringResource(R.string.jamforelse_custom_pick_failed))
-        Caption(stringResource(R.string.jamforelse_explain))
-        if (view.partial) Caption(stringResource(R.string.period_partial_data))
+        ItemRowText(title = null, subtitle = stringResource(R.string.jamforelse_explain))
+        if (view.partial) ItemRowText(title = null, subtitle = stringResource(R.string.period_partial_data))
     }
 }
 
@@ -205,7 +205,7 @@ private fun ReferenceRowItem(row: ReferenceRow, selected: Boolean, onClick: () -
                 supportingLabel = fund,
                 supportingValue = points
             )
-            owned?.let { Caption(it) }
+            owned?.let { ItemRowText(title = null, subtitle = it) }
         }
     }
 }
@@ -231,7 +231,7 @@ private fun ChartCard(view: JamforelseView, state: JamforelseUiState) {
             valueAxis = ChartValueAxis.PROCENT,
             fixedPeriod = state.period
         )
-        Caption(stringResource(R.string.jamforelse_chart_explain))
+        ItemRowText(title = null, subtitle = stringResource(R.string.jamforelse_chart_explain))
     }
 }
 
@@ -239,7 +239,7 @@ private fun ChartCard(view: JamforelseView, state: JamforelseUiState) {
 private fun FacitCard(view: JamforelseView, onOpenFacit: () -> Unit) {
     SectionCard(title = stringResource(R.string.jamforelse_facit_title), modifier = Modifier.fillMaxWidth()) {
         if (view.facit.hasSummary) {
-            Caption(stringResource(R.string.jamforelse_facit_body))
+            ItemRowText(title = null, subtitle = stringResource(R.string.jamforelse_facit_body))
             FacitSummaryRows(view.facit, feeExplain = false)
             AppDivider()
             ItemRow(title = stringResource(R.string.jamforelse_facit_open), navigates = true, onClick = onOpenFacit)
@@ -247,11 +247,6 @@ private fun FacitCard(view: JamforelseView, onOpenFacit: () -> Unit) {
             ItemRowText(title = null, subtitle = stringResource(R.string.jamforelse_facit_empty))
         }
     }
-}
-
-@Composable
-private fun Caption(text: String) {
-    Text(text, style = AppTheme.typography.itemSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun referenceLabel(kind: ReferenceKind): Int = when (kind) {

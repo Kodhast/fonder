@@ -126,6 +126,31 @@ class ReferenceComparisonCalcTest {
     }
 
     @Test
+    fun `ett byte efter att portfoljen slagit referensen nollstaller inte skillnaden`() {
+        // Handräknat, samma fall som ReferenceComparisonTest i test_fondmatte.py: 100 A à 100; A → 130, R → 110.
+        // Bytet säljer 13 000 kr A och köper 13 000 kr B samma dag. Skuggan har bara 11 000 kr men säljer och
+        // köper lika många R-andelar, så den behåller 100 andelar à 110 = 11 000 kr; portföljen är 13 000 kr.
+        val fondB = Fund(fundId = "B", name = "Fond B")
+        val txs = listOf(
+            tx(TransactionType.KOP, "2026-01-02", 100.0, 100.0),
+            tx(TransactionType.SALJ, "2026-02-02", 100.0, 130.0),
+            Transaction(fundId = "B", type = TransactionType.KOP, epochDay = day("2026-02-02"), shares = 100.0, pricePerShare = 130.0)
+        )
+        val hist = mapOf(
+            "A" to priser("A", "2026-01-02" to 100.0, "2026-02-02" to 130.0, "2026-03-02" to 130.0),
+            "B" to priser("B", "2026-02-02" to 130.0, "2026-03-02" to 130.0)
+        )
+        val ref = priser("R", "2026-01-02" to 100.0, "2026-02-02" to 110.0, "2026-03-02" to 110.0)
+        val all = PortfolioReturnSeriesCalc.compute(listOf(fondA, fondB), txs, hist)
+        val window = ReferenceComparisonCalc.window(all, ChartPeriodFilter.Period.ALLT)!!
+
+        val outcome = ReferenceComparisonCalc.compare(listOf(fondA, fondB), txs, hist, window, listOf(PortfolioReturnSeriesCalc.BenchmarkComponent(1.0, ref)))
+            as ReferenceComparisonCalc.Outcome.Available
+
+        assertEquals(2_000.0, outcome.differenceKr, 1e-6)
+    }
+
+    @Test
     fun `under tva punkter finns inget fonster`() {
         val one = PortfolioReturnSeriesCalc.compute(listOf(fondA), transaktioner.take(1), mapOf("A" to historik.getValue("A").take(1)))
 

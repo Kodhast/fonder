@@ -168,10 +168,14 @@ class JamforelseViewModel @Inject constructor(
     private val customPickFailed = MutableStateFlow(false)
     private val retrySignal = RetrySignal()
 
-    /** Skanningen den här skärmen bett om: begärd, igång, klar. Se [requestScanIfMissing] – högst en begäran per skärm. */
-    private enum class Scan { NONE, REQUESTED, RUNNING, DONE }
+    /** Om skärmen redan bett om en skanning – högst en begäran per skärm, se [requestScanIfMissing]. */
+    private var scanRequested = false
 
-    private var scan = Scan.NONE
+    /**
+     * Begäran är gjord men WorkManager har ännu inte rapporterat den som väntande; utan den flaggan
+     * blinkade raderna "Ingen fond att jämföra med" mellan begäran och första rapporten.
+     */
+    private var awaitingPending = false
 
     private data class References(
         val world: List<BenchmarkComponentRef>,
@@ -193,35 +197,35 @@ class JamforelseViewModel @Inject constructor(
         val transactions: List<Transaction>,
         val references: References,
         val histories: Map<String, List<FundPrice>>,
-        val fetching: Boolean
+        val scanRunning: Boolean,
+        val ownScanPending: Boolean
     )
 
     private val input: Flow<Input> =
         combine(transactionRepository.observeFunds(), transactionRepository.observeTransactions(), references, ::Triple)
             .flatMapLatest { (funds, transactions, refs) ->
-                if (transactions.isEmpty()) return@flatMapLatest flowOf(Input(funds, transactions, refs, emptyMap(), fetching = false))
+                if (transactions.isEmpty()) {
+                    return@flatMapLatest flowOf(Input(funds, transactions, refs, emptyMap(), scanRunning = false, ownScanPending = false))
+                }
                 val first = transactions.minOf { it.epochDay }
                 val ids = (funds.map { it.fundId } + refs.isins).distinct()
-                combine(fundPriceRepository.observeHistories(ids, first), fundPriceRefreshScheduler.observeRunningWork()) { histories, running ->
-                    Input(funds, transactions, refs, histories, fetching = BackgroundWork.BENCHMARK_SCAN in running)
+                combine(
+                    fundPriceRepository.observeHistories(ids, first),
+                    fundPriceRefreshScheduler.observeRunningWork(),
+                    fundPriceRefreshScheduler.observeBenchmarkScanPending()
+                ) { histories, running, pending ->
+                    Input(funds, transactions, refs, histories, scanRunning = BackgroundWork.BENCHMARK_SCAN in running, ownScanPending = pending)
                 }
             }
 
     val uiState: StateFlow<JamforelseUiState> =
         combine(input, period, facitSummary.observe()) { current, chosenPeriod, facit ->
             requestScanIfMissing(current)
-            scan = when {
-                current.fetching && scan != Scan.NONE -> Scan.RUNNING
-
-                scan == Scan.RUNNING -> Scan.DONE
-
-                // Jobbet hann klart mellan två emissioner, eller WorkManager rapporterade det aldrig som igång.
-                scan == Scan.REQUESTED && !missing(current) -> Scan.DONE
-
-                else -> scan
-            }
-            // "Hämtar …" medan skanningen är begärd eller igång – också innan WorkManager hunnit starta den.
-            val fetching = current.fetching || scan == Scan.REQUESTED || scan == Scan.RUNNING
+            if (current.ownScanPending || !missing(current)) awaitingPending = false
+            // "Hämtar …" medan den egna skanningen väntar eller kör (också innan WorkManager hunnit rapportera
+            // den), eller medan backstopen skannar. Den egna följs för sig: backstopen kan bli klar medan den
+            // egna fortfarande väntar.
+            val fetching = awaitingPending || current.ownScanPending || current.scanRunning
             withContext(computation) { build(current, chosenPeriod, facit, fetching) }
         }.map { DetailUiState.Content(it) as DetailUiState<JamforelseView> }
             .catchAsDetailError(AppErrors) { it }
@@ -247,8 +251,9 @@ class JamforelseViewModel @Inject constructor(
      * nästa besök igen; ingen omförsökssnurra.
      */
     private fun requestScanIfMissing(input: Input) {
-        if (scan != Scan.NONE || input.transactions.isEmpty() || !missing(input)) return
-        scan = Scan.REQUESTED
+        if (scanRequested || input.transactions.isEmpty() || !missing(input)) return
+        scanRequested = true
+        awaitingPending = true
         fundPriceRefreshScheduler.triggerBenchmarkScan()
     }
 
@@ -264,7 +269,8 @@ class JamforelseViewModel @Inject constructor(
         val window = ReferenceComparisonCalc.window(series, period)
         val purchases = input.transactions.filter { it.type == TransactionType.KOP }.map { it.epochDay }.distinct().sorted().toImmutableList()
         val names = fundMetadataRepository.cachedMetadataFor(input.references.isins).mapValues { it.value.name }
-        val shares = valueShareByIsin(input.funds, input.transactions, historyByFundId)
+        val shares = ReferenceComparisonCalc.valueShareByIsin(input.funds, input.transactions, historyByFundId)
+        var partial = series.partial
 
         fun row(kind: ReferenceKind, refs: List<BenchmarkComponentRef>?): ReferenceRow {
             if (refs.isNullOrEmpty()) {
@@ -288,12 +294,16 @@ class JamforelseViewModel @Inject constructor(
                 ) {
                     ReferenceComparisonCalc.Outcome.MissingHistory -> ReferenceValue.MissingHistory
 
-                    is ReferenceComparisonCalc.Outcome.Available -> ReferenceValue.Available(
-                        points = outcome.points.toImmutableList(),
-                        referenceReturn = outcome.referenceReturn,
-                        differenceFraction = outcome.differenceFraction,
-                        differenceKr = outcome.differenceKr
-                    )
+                    is ReferenceComparisonCalc.Outcome.Available -> {
+                        // En fond utan kurs periodens första eller sista dag gör kronorna osäkra (HEM-2).
+                        if (outcome.partial) partial = true
+                        ReferenceValue.Available(
+                            points = outcome.points.toImmutableList(),
+                            referenceReturn = outcome.referenceReturn,
+                            differenceFraction = outcome.differenceFraction,
+                            differenceKr = outcome.differenceKr
+                        )
+                    }
                 }
             }
             val owned = refs.sumOf { ref -> ref.weight * (shares[ref.isin] ?: 0.0) }
@@ -311,10 +321,10 @@ class JamforelseViewModel @Inject constructor(
             hasTransactions = true,
             portfolioPoints = window?.points.orEmpty().toImmutableList(),
             portfolioReturn = window?.portfolioReturn,
-            coversPeriod = window == null || period.days.let { days -> days == null || window.startEpochDay <= window.endEpochDay - days + PERIOD_SLACK_DAYS },
+            coversPeriod = window == null || ReferenceComparisonCalc.coversPeriod(window, period),
             purchaseEpochDays = purchases,
             rows = rows.toImmutableList(),
-            partial = series.partial,
+            partial = partial,
             facit = facit
         )
     }
@@ -324,18 +334,6 @@ class JamforelseViewModel @Inject constructor(
         names[refs.single().isin] ?: refs.single().isin
     } else {
         refs.joinToString(" / ") { ref -> "${MoneyFormat.percent(ref.weight)} ${names[ref.isin] ?: ref.isin}" }
-    }
-
-    /** Varje ISIN:s andel av portföljens värde i dag, för upplysningen om att referensen är ett eget innehav. */
-    private fun valueShareByIsin(funds: List<Fund>, transactions: List<Transaction>, historyByFundId: Map<String, List<FundPrice>>): Map<String, Double> {
-        val values = PortfolioCalc.computeHoldings(funds, transactions).mapNotNull { holding ->
-            val isin = holding.fund.isin ?: return@mapNotNull null
-            val nav = historyByFundId[holding.fund.fundId].orEmpty().maxByOrNull { it.epochDay }?.nav ?: return@mapNotNull null
-            isin to holding.netShares * nav
-        }
-        val total = values.sumOf { it.second }
-        if (total <= 0.0) return emptyMap()
-        return values.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() / total }
     }
 
     /**
@@ -364,8 +362,10 @@ class JamforelseViewModel @Inject constructor(
             }
             preferencesRepository.setChosenBenchmarkIsin(isin)
             selected.value = ReferenceKind.EGET
-            scan = Scan.REQUESTED
-            fundPriceRefreshScheduler.triggerBenchmarkScan()
+            scanRequested = true
+            awaitingPending = true
+            // En skanning som redan kör läste valet innan det sparades – köa en uppföljare efter den.
+            fundPriceRefreshScheduler.triggerBenchmarkScan(afterRunning = true)
         }
     }
 
@@ -381,8 +381,5 @@ class JamforelseViewModel @Inject constructor(
     private companion object {
         /** Från den här andelen av portföljen säger raden att referensen är ett eget innehav (issue #359). */
         const val OWNED_MOSTLY_SHARE = 0.5
-
-        /** Fönstrets första NAV-dag kan ligga några dagar efter periodens början (helger, helgdagar) utan att perioden är kortare. */
-        const val PERIOD_SLACK_DAYS = 7L
     }
 }

@@ -233,8 +233,26 @@ class JamforelseViewModelTest {
             advanceUntilIdle()
             // Jobbet är klart men källan gav ingen fond av sorten.
             scheduler.runningWork.value = emptySet()
+            scheduler.benchmarkPending.value = false
             val view = awaitRows { it.row(ReferenceKind.RANTA).value == ReferenceValue.Unavailable }
             assertEquals(ReferenceValue.Unavailable, view.row(ReferenceKind.VARLD).value)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `nar backstopen blir klar fore den egna skanningen star raden kvar som hamtas`() = runTest(dispatcher) {
+        holdFund()
+        val vm = viewModel()
+
+        vm.uiState.test {
+            awaitRows { it.row(ReferenceKind.RANTA).value == ReferenceValue.Fetching }
+            // Backstopen kör och blir klar; den egna skanningen väntar fortfarande.
+            scheduler.runningWork.value = setOf(BackgroundWork.BENCHMARK_SCAN)
+            advanceUntilIdle()
+            scheduler.runningWork.value = emptySet()
+            advanceUntilIdle()
+            assertEquals(ReferenceValue.Fetching, vm.uiState.value.view.valueOrNull()!!.row(ReferenceKind.RANTA).value)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -365,8 +383,10 @@ class JamforelseViewModelTest {
             advanceUntilIdle()
             assertEquals(CUSTOM_ISIN, preferences.chosenBenchmarkIsin.first())
             assertEquals(ReferenceKind.EGET, awaitItemSkipping { it.selected != ReferenceKind.EGET }.selected)
-            // Utan skanningen hade fondens historik dröjt till nästa körning.
+            // Utan skanningen hade fondens historik dröjt till nästa körning. Den köas efter en som redan kör,
+            // som läste valet innan det sparades.
             assertEquals(1, scheduler.benchmarkScans)
+            assertEquals(1, scheduler.benchmarkFollowUps)
             cancelAndIgnoreRemainingEvents()
         }
     }

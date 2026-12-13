@@ -98,17 +98,22 @@ interface FundPriceRefreshScheduler {
     fun enqueueSwitchPlanFollowUp(force: Boolean)
 
     /**
-     * Väljer och hämtar hem Hems referensfond (HEM-10) på begäran i stället för att vänta på
-     * backstopen. Anropas av [se.kodhast.fonder.ui.hem.HemViewModel] när ingen referensfond är
-     * vald än — utan den vägen fanns ingen indexkurva alls förrän en backstop-körning råkat
+     * Väljer och hämtar hem Jämförelses referensfonder (HEM-10, HEM-21) på begäran i stället för att
+     * vänta på backstopen. Anropas av [se.kodhast.fonder.ui.jamforelse.JamforelseViewModel] när en
+     * referens saknas — utan den vägen fanns ingen jämförelse alls förrän en backstop-körning råkat
      * passera, alltså upp till ett halvt dygn efter installation eller uppgradering.
      *
-     * Kostnaden bärs **en gång**: valet sparas, och nästa körning hoppar direkt till att hålla
-     * kursen färsk. Eget unikt arbetsnamn med `KEEP`, av samma skäl som [triggerSwitchPlanScan] —
+     * Kostnaden bärs **en gång**: valen sparas, och nästa körning hoppar direkt till att hålla
+     * kurserna färska. Eget unikt arbetsnamn med `KEEP`, av samma skäl som [triggerSwitchPlanScan] —
      * den manuella knappen (SET-2) ersätter allt som väntar under sitt namn och skulle annars
-     * kunna avbryta hämtningen mitt i.
+     * kunna avbryta hämtningen mitt i. Med [afterRunning] (ett nytt eget val) köas i stället en
+     * uppföljare efter en skanning som redan kör: den läste valet innan det sparades och hade
+     * aldrig hämtat den nya fondens kurser.
      */
-    fun triggerBenchmarkScan()
+    fun triggerBenchmarkScan(afterRunning: Boolean = false)
+
+    /** Sant medan en skanning från [triggerBenchmarkScan] väntar eller kör – inte backstopens (Jämförelses "Hämtar …"). */
+    fun observeBenchmarkScanPending(): Flow<Boolean>
 
     /**
      * Avregistrerar jobb som tidigare versioner schemalade men som inte finns längre — i dag den
@@ -251,7 +256,7 @@ class WorkManagerFundPriceRefreshScheduler @Inject constructor(
         .setConstraints(networkConstraints)
         .build()
 
-    override fun triggerBenchmarkScan() {
+    override fun triggerBenchmarkScan(afterRunning: Boolean) {
         val request = OneTimeWorkRequestBuilder<FundPriceUpdateWorker>()
             // Forcerad kursuppdatering: referensfonden väljs och hämtas på användarens begäran
             // (Hem utan vald referens), och kurvan den jämförs mot ska vara dagens — inte vad som
@@ -265,7 +270,8 @@ class WorkManagerFundPriceRefreshScheduler @Inject constructor(
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
             .setConstraints(networkConstraints)
             .build()
-        workManager.enqueueUniqueWork(BENCHMARK_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        val policy = if (afterRunning) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        workManager.enqueueUniqueWork(BENCHMARK_WORK_NAME, policy, request)
     }
 
     override fun cancelRetiredWork() {
@@ -298,6 +304,9 @@ class WorkManagerFundPriceRefreshScheduler @Inject constructor(
             }
         }
     }
+
+    override fun observeBenchmarkScanPending(): Flow<Boolean> = workManager.getWorkInfosForUniqueWorkFlow(BENCHMARK_WORK_NAME)
+        .map { infos -> infos.any { !it.state.isFinished } }
 
     private fun List<WorkInfo>.isRunning(): Boolean = any { it.state == WorkInfo.State.RUNNING }
 

@@ -3,6 +3,7 @@ package se.kodhast.fonder.domain.usecase
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
 
 /**
  * Portföljen mot en referens under en vald period (Jämförelse, issue #359): hur mycket mer eller mindre
@@ -92,15 +93,43 @@ object ReferenceComparisonCalc {
         val referenceReturn = points.last().second
 
         val actualEnd = valueOn(funds, transactions.filter { it.epochDay <= end }, historyByFundId, end)
-        val shadowEnd = valueOn(shadow.funds, shadow.transactions, shadow.historyByFundId, end)
+        val shadowEnd = shadowValueOn(shadow, end)
         return Outcome.Available(
             points = points,
             referenceReturn = referenceReturn,
             differenceFraction = window.portfolioReturn - referenceReturn,
-            differenceKr = actualEnd.valueKr - shadowEnd.valueKr,
+            differenceKr = actualEnd.valueKr - shadowEnd,
             partial = opening.partial || actualEnd.partial
         )
     }
+
+    /**
+     * Om [window] täcker hela [period]: fönstrets första NAV-dag får ligga [slackDays] efter periodens början
+     * (helger, helgdagar) utan att perioden räknas som kortare. "Allt" täcker alltid.
+     */
+    fun coversPeriod(window: Window, period: ChartPeriodFilter.Period, slackDays: Long = PERIOD_SLACK_DAYS): Boolean {
+        val days = period.days ?: return true
+        return window.startEpochDay <= window.endEpochDay - days + slackDays
+    }
+
+    /**
+     * Varje ISIN:s andel av portföljens värde till senast kända kurs – för upplysningen att en referens är ett
+     * eget innehav. Samma värdering som kronorna ([valueOn]); fonder utan ISIN eller kurs räknas inte.
+     */
+    fun valueShareByIsin(funds: List<Fund>, transactions: List<Transaction>, historyByFundId: Map<String, List<FundPrice>>): Map<String, Double> {
+        val values = PortfolioCalc.computeHoldings(funds, transactions).mapNotNull { holding ->
+            val isin = holding.fund.isin ?: return@mapNotNull null
+            val nav = latestNav(historyByFundId[holding.fund.fundId].orEmpty(), Long.MAX_VALUE) ?: return@mapNotNull null
+            isin to holding.netShares * nav
+        }
+        val total = values.sumOf { it.second }
+        if (total <= 0.0) return emptyMap()
+        return values.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() / total }
+    }
+
+    private const val PERIOD_SLACK_DAYS = 7L
+
+    private fun latestNav(history: List<FundPrice>, day: Long): Double? = history.filter { it.epochDay <= day }.maxByOrNull { it.epochDay }?.nav
 
     private data class Valuation(val valueKr: Double, val partial: Boolean)
 
@@ -109,7 +138,7 @@ object ReferenceComparisonCalc {
         var value = 0.0
         var partial = false
         for (holding in PortfolioCalc.computeHoldings(funds, transactions)) {
-            val nav = historyByFundId[holding.fund.fundId].orEmpty().filter { it.epochDay <= day }.maxByOrNull { it.epochDay }?.nav
+            val nav = latestNav(historyByFundId[holding.fund.fundId].orEmpty(), day)
             if (nav == null) {
                 partial = true
             } else {
@@ -118,6 +147,22 @@ object ReferenceComparisonCalc {
         }
         return Valuation(value, partial)
     }
+
+    /**
+     * Skuggans värde [day] med andelarna summerade med tecken, utan att ett sälj kapas vid innehavet. Har
+     * portföljen gått bättre än referensen säljer ett byte (sälj A, köp B samma dag) fler kronor än skuggan har;
+     * kapat skulle skuggan tömmas och sedan fyllas med hela köpet, och skillnaden nollställas. Med tecken tar
+     * sälj och köp ut varandra och skuggan behåller sitt värde.
+     */
+    private fun shadowValueOn(shadow: PortfolioReturnSeriesCalc.Shadow, day: Long): Double = shadow.transactions
+        .filter { it.epochDay <= day }
+        .groupBy { it.fundId }
+        .entries
+        .sumOf { (fundId, txs) ->
+            val units = txs.sumOf { if (it.type == TransactionType.SALJ) -it.shares else it.shares }
+            val nav = shadow.historyByFundId[fundId].orEmpty().lastOrNull { it.epochDay <= day }?.nav ?: 0.0
+            units * nav
+        }
 
     /** Nollställer [points] mot den första punkten med diagrammets egen regel ([ChartSeriesNormalizer.rebaseReturns]); null när basen inte går att dela med. */
     private fun rebase(points: List<Pair<Long, Double>>): List<Pair<Long, Double>>? {
