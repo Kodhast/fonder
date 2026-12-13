@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -266,11 +268,16 @@ class PreferencesRepository @Inject constructor(
      * Sparar [portfolio]; en ogiltig målportfölj ([TargetPortfolio.isValid]) sparas aldrig. Ett avstått
      * ombalanseringsråd ([rebalanceDismissedAtEpochDay], ANA-17) gällde det gamla målet och nollställs i samma skrivning –
      * men inte när samma mål sparas igen (Spara utan ändring i Ändra andelar), för då gäller överhoppningen fortfarande.
+     * En behållen fond ([keptOutsideTargetFundIds], issue #356) som läggs in i målet släpps ur listan i samma skrivning,
+     * så att den inte blir behållen igen om den senare tas ur målet.
      */
-    suspend fun setTargetPortfolio(portfolio: TargetPortfolio) {
+    suspend fun setTargetPortfolio(portfolio: TargetPortfolio) = keptLock.withLock {
         require(portfolio.isValid) { "Ogiltig målportfölj" }
         val fields = if (targetPortfolio.first() == portfolio) setOf(AppSettingsFields.TARGET_PORTFOLIO) else TARGET_AND_DISMISSAL
-        writeSettings(fields, AppSettings(targetPortfolio = portfolio))
+        val kept = keptOutsideTargetFundIds.first()
+        val stillKept = kept - portfolio.weights.mapTo(mutableSetOf()) { it.fundId }
+        val keptFields = if (stillKept != kept) setOf(AppSettingsFields.KEPT_OUTSIDE_TARGET_FUND_IDS) else emptySet()
+        writeSettings(fields + keptFields, AppSettings(targetPortfolio = portfolio, keptOutsideTargetFundIds = stillKept.sorted()))
     }
 
     /**
@@ -303,6 +310,25 @@ class PreferencesRepository @Inject constructor(
     suspend fun setRebalanceDismissedAtEpochDay(epochDay: Long?) {
         writeSetting(AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY, AppSettings(rebalanceDismissedAtEpochDay = epochDay))
     }
+
+    /**
+     * Innehaven utanför målet som användaren behåller (HEM-19, issue #356): de räknas inte som kvar att sälja i Flytten,
+     * så att en fond man har kvar med flit inte spärrar säljrådet (ANA-17). Gäller bara med ett mål; en fond som sedan
+     * läggs in i målet räknas som i målet. Tom = inga.
+     */
+    val keptOutsideTargetFundIds: Flow<Set<String>> = settings.map { it.keptOutsideTargetFundIds.toSet() }.distinctUntilChanged()
+
+    /**
+     * Behåller [fundId] utanför målet ([kept] = true) eller tar med den i flytten igen ("Sälj ändå"). Läsning och
+     * skrivning av listan sker under [keptLock], så att två snabba tryck på olika fonder inte skriver över varandra.
+     */
+    suspend fun setKeptOutsideTarget(fundId: String, kept: Boolean) = keptLock.withLock {
+        val current = keptOutsideTargetFundIds.first()
+        val next = if (kept) current + fundId else current - fundId
+        if (next != current) writeSetting(AppSettingsFields.KEPT_OUTSIDE_TARGET_FUND_IDS, AppSettings(keptOutsideTargetFundIds = next.sorted()))
+    }
+
+    private val keptLock = Mutex()
 
     /**
      * Kontotypen fondinnehaven ligger i (SET-4, issue #70), null om inget val gjorts —

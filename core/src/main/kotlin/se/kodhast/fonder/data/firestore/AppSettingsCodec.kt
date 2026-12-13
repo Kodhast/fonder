@@ -12,6 +12,7 @@ import se.kodhast.db.schema.intOrNull
 import se.kodhast.db.schema.longOrNull
 import se.kodhast.db.schema.nested
 import se.kodhast.db.schema.string
+import se.kodhast.db.schema.stringList
 import se.kodhast.db.schema.stringOrNull
 import se.kodhast.db.schema.unknownWire
 import se.kodhast.db.schema.wireOrNull
@@ -38,11 +39,13 @@ object AppSettingsFields {
     const val TRADING_PLATFORM = "tradingPlatform"
     const val SWITCH_PLAN_ENABLED = "switchPlanEnabled"
     const val REBALANCE_DISMISSED_AT_EPOCH_DAY = "rebalanceDismissedAtEpochDay"
+    const val KEPT_OUTSIDE_TARGET_FUND_IDS = "keptOutsideTargetFundIds"
 
     /** Alla fält codecen skriver – en återställning ersätter dem alla. */
     val ALL = setOf(
         RISK_PROFILE, ACCOUNT_TYPE, THEME_MODE, CHOSEN_BENCHMARK_ISIN, SWITCH_WATCH_TTL_DAYS, TARGET_PORTFOLIO,
-        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM, SWITCH_PLAN_ENABLED, REBALANCE_DISMISSED_AT_EPOCH_DAY
+        NOTIFICATIONS_ENABLED, FUND_SEARCH_CHOICE, TRADING_PLATFORM, SWITCH_PLAN_ENABLED, REBALANCE_DISMISSED_AT_EPOCH_DAY,
+        KEPT_OUTSIDE_TARGET_FUND_IDS
     )
 }
 
@@ -61,7 +64,8 @@ object AppSettingsCodec : KeyedCodec<AppSettings>() {
         AppSettingsFields.FUND_SEARCH_CHOICE to value.fundSearchChoice,
         AppSettingsFields.TRADING_PLATFORM to value.tradingPlatform,
         AppSettingsFields.SWITCH_PLAN_ENABLED to value.switchPlanEnabled,
-        AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY to value.rebalanceDismissedAtEpochDay
+        AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY to value.rebalanceDismissedAtEpochDay,
+        AppSettingsFields.KEPT_OUTSIDE_TARGET_FUND_IDS to value.keptOutsideTargetFundIds
     )
 
     override fun decodeValue(id: String, doc: Doc): AppSettings = AppSettings(
@@ -76,6 +80,7 @@ object AppSettingsCodec : KeyedCodec<AppSettings>() {
         tradingPlatform = doc.stringOrNull(AppSettingsFields.TRADING_PLATFORM),
         switchPlanEnabled = doc.bool(AppSettingsFields.SWITCH_PLAN_ENABLED),
         rebalanceDismissedAtEpochDay = doc.longOrNull(AppSettingsFields.REBALANCE_DISMISSED_AT_EPOCH_DAY),
+        keptOutsideTargetFundIds = doc.stringList(AppSettingsFields.KEPT_OUTSIDE_TARGET_FUND_IDS),
         unknownAccountType = doc.unknownWire<AccountType>(AppSettingsFields.ACCOUNT_TYPE),
         unknownThemeMode = doc.unknownWire<ThemeMode>(AppSettingsFields.THEME_MODE)
     )

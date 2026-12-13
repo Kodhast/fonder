@@ -327,18 +327,20 @@ class TargetPortfolioSource internal constructor(
     /**
      * [TargetAdviceReading]: ögonblicksbilden, flytten med likviden på väg ([PendingProceedsSource], räknad på samma
      * läsning av transaktionerna) och spärren för säljrådet – ISK/KF (SET-4), ingen pågående flytt (HEM-19) och avståendet
-     * ([PreferencesRepository.rebalanceDismissedAtEpochDay], [RebalanceCalc.DISMISS_DAYS] dagar).
+     * ([PreferencesRepository.rebalanceDismissedAtEpochDay], [RebalanceCalc.DISMISS_DAYS] dagar). Ett innehav utanför målet
+     * som användaren behåller ([PreferencesRepository.keptOutsideTargetFundIds], issue #356) räknas inte som kvar att sälja.
      */
     fun observeAdviceReading(): Flow<TargetAdviceReading> = combine(
         observeWithTransactions(),
         pendingProceedsSource.observeContext(),
         preferencesRepository.accountType,
-        preferencesRepository.rebalanceDismissedAtEpochDay
-    ) { reading, context, accountType, dismissedAt -> RebalanceInputs(reading, context, accountType, dismissedAt) }
+        preferencesRepository.rebalanceDismissedAtEpochDay,
+        preferencesRepository.keptOutsideTargetFundIds
+    ) { reading, context, accountType, dismissedAt, kept -> RebalanceInputs(reading, context, accountType, dismissedAt, kept) }
         .mapLatest { input ->
             val snapshot = input.reading.snapshot
             val pending = pendingProceedsSource.pendingFor(snapshot, input.reading.transactions, input.context)
-            val move = MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending)
+            val move = MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending, input.kept)
             val gate = RebalanceGate(
                 allowed = input.accountType == AccountType.ISK_KF && move?.inProgress != true,
                 dismissedAtEpochDay = input.dismissedAt?.takeIf { RebalanceCalc.isDismissed(it, today().toEpochDay()) }
@@ -351,7 +353,8 @@ class TargetPortfolioSource internal constructor(
         val reading: TargetPortfolioReading,
         val context: PortfolioRiskSource.Context?,
         val accountType: AccountType?,
-        val dismissedAt: Long?
+        val dismissedAt: Long?,
+        val kept: Set<String>
     )
 
     /**

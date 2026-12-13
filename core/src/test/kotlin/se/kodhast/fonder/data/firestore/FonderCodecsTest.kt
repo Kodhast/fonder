@@ -128,7 +128,8 @@ class FonderCodecsTest {
         for (collection in FonderDb.COLLECTIONS) {
             val missing = decodeFixture(collection) { emptyMap() }
             assertEquals(collection.name, missing, decodeFixture(collection) { data -> data.mapValues { null } })
-            assertEquals(collection.name, missing, decodeFixture(collection) { data -> data.mapValues { listOf("fel typ") } })
+            // En lista med tal: fel typ för varje fält, även listan med fond-id (keptOutsideTargetFundIds, där en lista med text är rätt).
+            assertEquals(collection.name, missing, decodeFixture(collection) { data -> data.mapValues { listOf(17L) } })
             assertEquals(collection.name, decodeFixture(collection) { it }, decodeFixture(collection) { it + ("faltFranNyareApp" to mapOf("x" to 1L)) })
         }
     }
@@ -176,6 +177,13 @@ class FonderCodecsTest {
         val (id, data) = FirestoreFixture.document(FonderDb.SETTINGS.name)
         assertEquals(20_790L, AppSettingsCodec.decode(id, data).value.rebalanceDismissedAtEpochDay)
         assertNull(AppSettingsCodec.decode(id, data - "rebalanceDismissedAtEpochDay").value.rebalanceDismissedAtEpochDay)
+    }
+
+    @Test
+    fun `inga innehav behalls utanfor malet nar faltet saknas`() {
+        val (id, data) = FirestoreFixture.document(FonderDb.SETTINGS.name)
+        assertEquals(listOf("SE0000000005"), AppSettingsCodec.decode(id, data).value.keptOutsideTargetFundIds)
+        assertEquals(emptyList<String>(), AppSettingsCodec.decode(id, data - "keptOutsideTargetFundIds").value.keptOutsideTargetFundIds)
     }
 
     @Test
@@ -288,7 +296,8 @@ class FonderCodecsTest {
             fundSearchChoice = "company:4711",
             tradingPlatform = "NYBANKEN",
             switchPlanEnabled = true,
-            rebalanceDismissedAtEpochDay = 20_800
+            rebalanceDismissedAtEpochDay = 20_800,
+            keptOutsideTargetFundIds = listOf("SE0000000007")
         )
     }
 }

@@ -83,7 +83,8 @@ class MalportfoljViewModelTest {
             testPendingProceedsSource(preferences, watchRepository, metadata, today = { LocalDate.ofEpochDay(TODAY) }, onError = { errors += it }),
             today = { LocalDate.ofEpochDay(TODAY) }
         ),
-        testTargetRiskSource(preferences, transactions, metadata)
+        testTargetRiskSource(preferences, transactions, metadata),
+        preferences
     )
 
     private fun MalportfoljUiState.content(): TargetPortfolioView? = (view as? DetailUiState.Content)?.value
@@ -213,6 +214,30 @@ class MalportfoljViewModelTest {
             preferences.setRebalanceDismissedAtEpochDay(TODAY)
             val skipped = awaitItemSkipping { it.content()?.rebalance != null }.content()!!
             assertFalse(skipped.isOutOfBand(waiting.rebalance!!.outOfBand.first().fundId))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ett behallet innehav utanfor malet spärrar inte saljradet och Salj anda tar med det igen (issue 356)`() = runTest(dispatcher) {
+        transactions.transactions.value = TestTargetPortfolio.transactions(withOutside = true)
+        preferences.setTargetPortfolio(TestTargetPortfolio.target)
+        preferences.setAccountType(AccountType.ISK_KF)
+        val vm = viewModel()
+        vm.uiState.test {
+            val moving = awaitItemSkipping { it.content()?.move == null }.content()!!
+            assertTrue(moving.showMove)
+            assertNull(moving.rebalance)
+
+            vm.onEvent(MalportfoljEvent.KeepOutsideTarget(TestTargetPortfolio.outside.fundId, kept = true))
+            val kept = awaitItemSkipping { it.content()?.rebalance == null }.content()!!
+            assertFalse(kept.showMove)
+            assertEquals(listOf("Svensk Räntefond"), kept.move!!.kept.map { it.fund.name })
+
+            vm.onEvent(MalportfoljEvent.KeepOutsideTarget(TestTargetPortfolio.outside.fundId, kept = false))
+            val back = awaitItemSkipping { it.content()?.rebalance != null }.content()!!
+            assertTrue(back.showMove)
+            assertTrue(back.move!!.kept.isEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }

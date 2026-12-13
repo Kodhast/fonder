@@ -216,4 +216,27 @@ class MoveProgressCalcTest {
         assertEquals(40_000.0, result.movedKr, 1e-9)
         assertEquals(80, result.movedPercent)
     }
+
+    @Test
+    fun `ett behallet innehav utanfor malet raknas varken som flyttat eller kvar och spärrar inte (issue 356)`() {
+        val holdings = listOf(holding("GLOBAL", 120_000.0), holding("SMA", 30_000.0), holding("RANTA", 10_000.0))
+        val result = MoveProgressCalc.compute(target, holdings, emptyList(), keptFundIds = setOf("RANTA"))!!
+
+        assertEquals(150_000.0, result.movedKr, 1e-9)
+        assertEquals(0.0, result.leftKr, 1e-9)
+        assertTrue(result.left.isEmpty())
+        assertEquals(listOf("Fond RANTA"), result.kept.map { it.fund.name })
+        assertEquals(100, result.movedPercent)
+        assertFalse(result.inProgress)
+    }
+
+    @Test
+    fun `en behallen fond som finns i malet raknas som i malet`() {
+        val result = MoveProgressCalc.compute(target, listOf(holding("GLOBAL", 10_000.0), holding("RANTA", 5_000.0)), emptyList(), keptFundIds = setOf("GLOBAL"))!!
+
+        assertEquals(10_000.0, result.movedKr, 1e-9)
+        assertTrue(result.kept.isEmpty())
+        assertEquals(listOf("Fond RANTA"), result.left.map { it.fund.name })
+        assertTrue(result.inProgress)
+    }
 }

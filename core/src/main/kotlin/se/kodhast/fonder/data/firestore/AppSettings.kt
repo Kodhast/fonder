@@ -30,6 +30,8 @@ data class AppSettings(
     val switchPlanEnabled: Boolean = false,
     /** Dagen användaren avstod ombalanseringsrådet (ANA-17, #351); `null` = inte avstått. Gäller i 30 dagar. */
     val rebalanceDismissedAtEpochDay: Long? = null,
+    /** Innehav utanför målet som användaren behåller (HEM-19, #356): räknas inte som kvar att sälja. Saknat fält = inga. */
+    val keptOutsideTargetFundIds: List<String> = emptyList(),
     val unknownAccountType: String? = null,
     val unknownThemeMode: String? = null
 ) {

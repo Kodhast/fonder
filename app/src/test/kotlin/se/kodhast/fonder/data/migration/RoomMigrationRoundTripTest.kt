@@ -62,7 +62,7 @@ class RoomMigrationRoundTripTest {
     private val data = TestFonderData()
 
     // Reglaget för bytesförslag (SET-14, #352) kom efter Room: det fanns aldrig där och flyttas som av.
-    private val fixture = fullBackupPayload().copy(switchPlanEnabled = false, rebalanceDismissedAtEpochDay = null)
+    private val fixture = fullBackupPayload().copy(switchPlanEnabled = false, rebalanceDismissedAtEpochDay = null, keptOutsideTargetFundIds = emptyList())
     private lateinit var db: AppDatabase
     private lateinit var dataStore: DataStore<Preferences>
     private lateinit var room: RoomUserData

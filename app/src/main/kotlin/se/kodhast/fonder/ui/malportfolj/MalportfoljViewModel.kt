@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.data.common.suspendRunCatching
+import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
 import se.kodhast.fonder.domain.usecase.NewMoneyCalc
@@ -61,6 +64,9 @@ data class MalportfoljUiState(val view: DetailUiState<TargetPortfolioView> = Det
 sealed interface MalportfoljEvent {
     /** "Försök igen" efter ett läsfel. */
     data object Retry : MalportfoljEvent
+
+    /** **Behåll** ([kept] = true) eller **Sälj ändå** för ett innehav utanför målet (HEM-19, issue #356). */
+    data class KeepOutsideTarget(val fundId: String, val kept: Boolean) : MalportfoljEvent
 }
 
 /**
@@ -71,7 +77,8 @@ sealed interface MalportfoljEvent {
 @HiltViewModel
 class MalportfoljViewModel @Inject constructor(
     targetPortfolioSource: TargetPortfolioSource,
-    targetRiskSource: TargetRiskSource
+    targetRiskSource: TargetRiskSource,
+    private val preferencesRepository: PreferencesRepository
 ) : ViewModel() {
 
     private val retrySignal = RetrySignal()
@@ -100,6 +107,11 @@ class MalportfoljViewModel @Inject constructor(
     fun onEvent(event: MalportfoljEvent) {
         when (event) {
             MalportfoljEvent.Retry -> retrySignal.retry()
+
+            // Ett skrivfel får inte fälla appen: valet syns inte ändrat, och användaren kan trycka igen.
+            is MalportfoljEvent.KeepOutsideTarget -> viewModelScope.launch {
+                suspendRunCatching { preferencesRepository.setKeptOutsideTarget(event.fundId, event.kept) }
+            }
         }
     }
 }

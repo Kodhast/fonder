@@ -399,6 +399,25 @@ class PreferencesRepositoryTest {
         assertNull(repository.rebalanceDismissedAtEpochDay.first())
     }
 
+    @Test
+    fun `ett innehav utanfor malet kan behallas och tas med igen (issue 356)`() = runTest {
+        assertEquals(emptySet<String>(), repository.keptOutsideTargetFundIds.first())
+        repository.setKeptOutsideTarget("FOND9", kept = true)
+        repository.setKeptOutsideTarget("FOND8", kept = true)
+        repository.setKeptOutsideTarget("FOND9", kept = true)
+        assertEquals(setOf("FOND8", "FOND9"), repository.keptOutsideTargetFundIds.first())
+        repository.setKeptOutsideTarget("FOND9", kept = false)
+        assertEquals(setOf("FOND8"), repository.keptOutsideTargetFundIds.first())
+    }
+
+    @Test
+    fun `en behallen fond som laggs in i malet slapps ur listan (issue 356)`() = runTest {
+        repository.setKeptOutsideTarget("FOND8", kept = true)
+        repository.setKeptOutsideTarget("FOND9", kept = true)
+        repository.setTargetPortfolio(TargetPortfolio(listOf(TargetWeight("FOND8", 1.0))))
+        assertEquals(setOf("FOND9"), repository.keptOutsideTargetFundIds.first())
+    }
+
     // --- Notiser om väntande beslut (issue #311) ---
 
     @Test
