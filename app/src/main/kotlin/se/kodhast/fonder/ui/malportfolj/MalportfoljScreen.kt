@@ -280,7 +280,7 @@ private fun MoveCard(move: MoveProgressCalc.Result, onKeep: (fundId: String) -> 
 private fun OutsideTargetRow(holding: Holding, action: String, onAction: () -> Unit) {
     ItemRow(
         title = holding.fund.name,
-        modifier = Modifier.copyableFundName(holding.fund.name),
+        modifier = Modifier.semantics(mergeDescendants = true) {}.copyableFundName(holding.fund.name),
         trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 holding.currentValue?.let { value -> Text(MoneyFormat.kr(value), style = MonoAmountStyle.merge(AppTheme.typography.body)) }

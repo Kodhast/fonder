@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import se.kodhast.fonder.data.common.AppErrors
+import se.kodhast.fonder.data.common.suspendRunCatching
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
@@ -106,7 +107,11 @@ class MalportfoljViewModel @Inject constructor(
     fun onEvent(event: MalportfoljEvent) {
         when (event) {
             MalportfoljEvent.Retry -> retrySignal.retry()
-            is MalportfoljEvent.KeepOutsideTarget -> viewModelScope.launch { preferencesRepository.setKeptOutsideTarget(event.fundId, event.kept) }
+
+            // Ett skrivfel får inte fälla appen: valet syns inte ändrat, och användaren kan trycka igen.
+            is MalportfoljEvent.KeepOutsideTarget -> viewModelScope.launch {
+                suspendRunCatching { preferencesRepository.setKeptOutsideTarget(event.fundId, event.kept) }
+            }
         }
     }
 }
