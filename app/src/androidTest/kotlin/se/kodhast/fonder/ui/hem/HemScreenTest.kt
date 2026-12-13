@@ -90,18 +90,6 @@ class HemScreenTest {
     }
 
     @Test
-    fun avkastningskortet_sager_hamtar_medan_referensfonden_hamtas() {
-        // "Vet inte än" ska inte se ut som "vet inte" (ANA-4-principen): utan jämförelse och med
-        // skanningen igång säger kortet att jämförelsen är på väg.
-        composeRule.setContent {
-            FonderTheme { HemContent(state = returnState().copy(benchmarkWorking = true)) }
-        }
-
-        composeRule.onNodeWithText("Hämtar jämförelseindex …").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Ingen indexjämförelse än", substring = true).assertDoesNotExist()
-    }
-
-    @Test
     fun totalkort_visar_varde_vinst_och_period_forandring() {
         // Undviker tresiffriga belopp — tusentalsavgränsaren kan vara vanligt eller hårt
         // blanksteg beroende på JVM/lokal (samma försiktighet som MoneyFormatTest).
@@ -648,12 +636,11 @@ class HemScreenTest {
         composeRule.onNodeWithText("1 fond(er) saknar känd risknivå", substring = true).assertExists()
     }
 
-    // --- Avkastningsdiagrammet med indexjämförelse (HEM-9/HEM-10, issue #96) ---
+    // --- Avkastningsdiagrammet (HEM-9) och länken till Jämförelse (HEM-10, issue #359) ---
 
     private fun returnState(
         points: List<Pair<Long, Double>> = listOf(20_000L to 0.0, 20_015L to 0.08, 20_030L to 0.20),
-        partial: Boolean = false,
-        benchmark: BenchmarkSeries? = null
+        partial: Boolean = false
     ) = HemUiState(
         portfolio = DetailUiState.Content(
             HemPortfolio(
@@ -662,7 +649,6 @@ class HemScreenTest {
                 totalGainLoss = 200.0,
                 totalGainLossFraction = 0.2,
                 returnSeries = PortfolioReturnSeriesCalc.Result(points = points, partial = partial),
-                benchmarkSeries = benchmark,
                 purchaseEpochDays = persistentListOf(20_000L)
             )
         )
@@ -733,74 +719,21 @@ class HemScreenTest {
     }
 
     @Test
-    fun indexjamforelsen_namnger_referensfonden() {
-        // UI-3: jämförelsen får aldrig bäras av enbart kurvans färg — fondens namn ska stå både
-        // i teckenförklaringen och i texten under diagrammet.
-        val benchmark = BenchmarkSeries(
-            fundName = "Länsförsäkringar Global Index",
-            points = persistentListOf(20_000L to 0.0, 20_030L to 0.10)
-        )
+    fun avkastningskortet_lankar_till_jamforelse_utan_siffra() {
+        // Issue #359: jämförelsen har en egen skärm; Översikten visar bara sin egen kurva och en länk dit.
+        var opened = 0
+        composeRule.setContent { FonderTheme { HemContent(state = returnState(), onOpenJamforelse = { opened++ }) } }
 
-        composeRule.setContent { FonderTheme { HemContent(state = returnState(benchmark = benchmark)) } }
+        composeRule.onNodeWithText("Jämför med ränta och börsen").performScrollTo().assertIsDisplayed().performClick()
 
-        composeRule.onAllNodesWithText("Länsförsäkringar Global Index", substring = true)
-            .onFirst()
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertEquals(1, opened)
     }
 
     @Test
-    fun viktad_referens_visar_sina_andelar_i_teckenforklaringen() {
-        // Blandningen ska gå att läsa av: "70,0 % Global Index / 30,0 % Räntefond X" säger både
-        // vad man jämförs med och i vilka proportioner (UI-3).
-        val benchmark = BenchmarkSeries(
-            fundName = "70,0 % Global Index / 30,0 % Räntefond X",
-            points = persistentListOf(20_000L to 0.0, 20_030L to 0.07)
-        )
+    fun lanken_till_jamforelse_finns_aven_utan_kurva() {
+        composeRule.setContent { FonderTheme { HemContent(state = returnState(points = emptyList())) } }
 
-        composeRule.setContent { FonderTheme { HemContent(state = returnState(benchmark = benchmark)) } }
-
-        composeRule.onAllNodesWithText("70,0 % Global Index", substring = true)
-            .onFirst()
-            .performScrollTo()
-            .assertIsDisplayed()
-    }
-
-    @Test
-    fun stor_oklassificerad_andel_markeras_i_stallet_for_att_doljas() {
-        // Vikterna vilar bara på klassificerat värde. Är resten stor är blandningen en grov
-        // approximation, och det ska synas i stället för att gömmas bakom en exakt procentsats.
-        val benchmark = BenchmarkSeries(
-            fundName = "Global Index",
-            points = persistentListOf(20_000L to 0.0, 20_030L to 0.07),
-            unclassifiedFraction = 0.30
-        )
-
-        composeRule.setContent { FonderTheme { HemContent(state = returnState(benchmark = benchmark)) } }
-
-        composeRule.onNodeWithText("ingår inte i viktningen", substring = true).performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
-    fun liten_oklassificerad_andel_ger_ingen_notis() {
-        val benchmark = BenchmarkSeries(
-            fundName = "Global Index",
-            points = persistentListOf(20_000L to 0.0, 20_030L to 0.07),
-            unclassifiedFraction = 0.02
-        )
-
-        composeRule.setContent { FonderTheme { HemContent(state = returnState(benchmark = benchmark)) } }
-
-        composeRule.onNodeWithText("ingår inte i viktningen", substring = true).assertDoesNotExist()
-    }
-
-    @Test
-    fun utan_referensfond_visas_kurvan_ensam_med_en_forklaring() {
-        composeRule.setContent { FonderTheme { HemContent(state = returnState(benchmark = null)) } }
-
-        composeRule.onNodeWithText("Ingen indexjämförelse än", substring = true).performScrollTo().assertIsDisplayed()
-        // Kurvan ska fortfarande finnas — en utebliven jämförelse döljer inte diagrammet.
-        composeRule.onNodeWithText("Avkastning över tid").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Jämför med ränta och börsen").performScrollTo().assertIsDisplayed()
     }
 
     @Test

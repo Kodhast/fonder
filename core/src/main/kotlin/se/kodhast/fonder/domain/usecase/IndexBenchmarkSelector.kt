@@ -43,6 +43,13 @@ object IndexBenchmarkSelector {
     const val TAG_TYPE_BOND = "Räntefond"
     const val TAG_REGION_GLOBAL = "Global"
 
+    /** Sveriges region (`COMMON_REGION`) – Stockholmsbörsens referens (issue #359, verifierat mot källan 2026-12-13). */
+    const val TAG_REGION_SWEDEN = "Sverige"
+
+    /** Räntefonders löptid och valuta (`INTEREST`) – räntans referens: kort löptid i kronor (issue #359, verifierat 2026-12-13). */
+    const val TAG_INTEREST_SHORT = "Korta"
+    const val TAG_INTEREST_SEK = "SEK"
+
     /**
      * Under den här vikten tas en komponent bort och resten normaliseras om. En referensdel på
      * någon enstaka procent flyttar inte kurvan mätbart, men kostar ett fondval och en full
@@ -74,6 +81,68 @@ object IndexBenchmarkSelector {
         sortField = FundScreenFilter.SORT_FIELD_TOTAL_FEE,
         sortDirection = FundScreenSortDirection.ASCENDING
     )
+
+    /**
+     * Räntans kandidater (issue #359): räntefonder med kort löptid. Valutan filtreras bara lokalt –
+     * `interestTypeFilter` är **en** dimension med OR mellan värdena (TP-21), så "Korta" och "SEK" i
+     * samma fråga hade gett alla kronfonder, inte de korta. Ingen kort räntefond i katalogen var en
+     * indexfond (verifierat 2026-12-13), därför kräver urvalet här inte index (se [selectSingle]).
+     */
+    val SHORT_RATE_QUERY = FundScreenQuery(
+        fundType = listOf(TAG_TYPE_BOND),
+        interestType = listOf(TAG_INTEREST_SHORT),
+        sortField = FundScreenFilter.SORT_FIELD_TOTAL_FEE,
+        sortDirection = FundScreenSortDirection.ASCENDING
+    )
+
+    /** Stockholmsbörsens kandidater (issue #359): svenska aktiefonder. Indexkravet prövas lokalt, källan saknar filtret (TP-21). */
+    val SWEDEN_EQUITY_QUERY = FundScreenQuery(
+        fundType = listOf(TAG_TYPE_EQUITY),
+        region = listOf(TAG_REGION_SWEDEN),
+        sortField = FundScreenFilter.SORT_FIELD_TOTAL_FEE,
+        sortDirection = FundScreenSortDirection.ASCENDING
+    )
+
+    /** De enkla referenserna på Jämförelse (issue #359), utöver världsindex ([select]). */
+    enum class Kind { SHORT_RATE, SWEDEN_EQUITY }
+
+    /** Frågan till källan för [kind]. */
+    fun queryFor(kind: Kind): FundScreenQuery = when (kind) {
+        Kind.SHORT_RATE -> SHORT_RATE_QUERY
+        Kind.SWEDEN_EQUITY -> SWEDEN_EQUITY_QUERY
+    }
+
+    /**
+     * En enda fond som referens av sorten [kind] (issue #359), eller null när ingen kandidat duger – då visar
+     * raden att referensen saknas, aldrig en fond av fel sort.
+     *
+     * Samma hårda krav som [select] (rätt typ enligt källans egna taggar, omfiltrerat lokalt eftersom källan
+     * tyst ignorerar ett okänt filter, och känd avgift), med två skillnader:
+     *
+     * - **Indexfond där det finns.** Finns minst en indexkandidat väljs bland dem, annars bland alla. En kort
+     *   räntefond är nästan aldrig en indexfond, och utan undantaget hade räntan aldrig fått någon referens.
+     * - **Historik till första köpet går före avgiften.** [firstPurchaseEpochDay] är portföljens första köp:
+     *   en fond som startade senare kan inte jämföras över portföljens hela tid, och en tiondels procent i
+     *   avgift väger lätt mot en jämförelse som saknas. Finns ingen sådan kandidat väljs bland alla.
+     *
+     * Sedan lägst avgift, längst historik och sist ISIN, så samma katalog alltid ger samma fond.
+     */
+    fun selectSingle(kind: Kind, candidates: List<FundMetadata>, firstPurchaseEpochDay: Long?): FundMetadata? {
+        val matching = candidates.filter { it.totalFee != null && matches(kind, it) }
+        val preferred = matching.filter { it.indexFund }.ifEmpty { matching }
+        val covering = firstPurchaseEpochDay?.let { first ->
+            preferred.filter { (it.startDateEpochDay ?: Long.MAX_VALUE) <= first }
+        }.orEmpty()
+        return covering.ifEmpty { preferred }.minWithOrNull(cheapestFirst)
+    }
+
+    private fun matches(kind: Kind, metadata: FundMetadata): Boolean = when (kind) {
+        Kind.SHORT_RATE -> hasType(metadata, TAG_TYPE_BOND) &&
+            hasTag(metadata, FundTag.CATEGORY_INTEREST, TAG_INTEREST_SHORT) &&
+            hasTag(metadata, FundTag.CATEGORY_INTEREST, TAG_INTEREST_SEK)
+
+        Kind.SWEDEN_EQUITY -> hasType(metadata, TAG_TYPE_EQUITY) && hasTag(metadata, FundTag.CATEGORY_COMMON_REGION, TAG_REGION_SWEDEN)
+    }
 
     /** En del av referensen: en fond och dess vikt (andel av varje insättning). */
     data class Component(val metadata: FundMetadata, val weight: Double)
@@ -157,19 +226,21 @@ object IndexBenchmarkSelector {
         )
     }
 
+    private val cheapestFirst: Comparator<FundMetadata> = compareBy<FundMetadata> { it.totalFee }
+        // Längre historik = jämförelsen når längre bak innan den måste ge upp
+        // (se PortfolioReturnSeriesCalc.benchmark). Okänt startdatum sorteras sist
+        // genom att behandlas som "startade idag", aldrig som "startade år noll".
+        .thenBy { it.startDateEpochDay ?: Long.MAX_VALUE }
+        .thenBy { it.isin }
+
     private fun bestOf(candidates: List<FundMetadata>, matchesType: (FundMetadata) -> Boolean): FundMetadata? = candidates
         .filter { it.indexFund && it.totalFee != null && matchesType(it) }
-        .minWithOrNull(
-            compareBy<FundMetadata> { it.totalFee }
-                // Längre historik = jämförelsen når längre bak innan den måste ge upp
-                // (se PortfolioReturnSeriesCalc.benchmark). Okänt startdatum sorteras sist
-                // genom att behandlas som "startade idag", aldrig som "startade år noll".
-                .thenBy { it.startDateEpochDay ?: Long.MAX_VALUE }
-                .thenBy { it.isin }
-        )
+        .minWithOrNull(cheapestFirst)
 
     private fun isGlobalEquity(metadata: FundMetadata): Boolean = hasType(metadata, TAG_TYPE_EQUITY) &&
-        metadata.tags.any { it.category == FundTag.CATEGORY_COMMON_REGION && it.title == TAG_REGION_GLOBAL }
+        hasTag(metadata, FundTag.CATEGORY_COMMON_REGION, TAG_REGION_GLOBAL)
 
-    private fun hasType(metadata: FundMetadata, title: String): Boolean = metadata.tags.any { it.category == FundTag.CATEGORY_TYPE && it.title == title }
+    private fun hasType(metadata: FundMetadata, title: String): Boolean = hasTag(metadata, FundTag.CATEGORY_TYPE, title)
+
+    private fun hasTag(metadata: FundMetadata, category: String, title: String): Boolean = metadata.tags.any { it.category == category && it.title == title }
 }

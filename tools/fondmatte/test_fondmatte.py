@@ -621,6 +621,31 @@ def holding(isin, weight, country="SE", sector="Industri"):
     return fi_innehav.Holding(isin, isin or "Likvida medel", weight, country, sector)
 
 
+class ReferenceComparisonTest(unittest.TestCase):
+    """Jämförelse (issue #359): skuggportföljen startar periodens första dag med portföljens värde."""
+
+    P = prices(
+        A=[("2026-01-01", 100.0), ("2026-02-01", 110.0), ("2026-03-01", 99.0)],
+        R=[("2026-01-01", 10.0), ("2026-02-01", 10.0), ("2026-03-01", 12.0)],
+    )
+
+    def test_opening_value_bought_into_reference_and_flows_mirrored(self):
+        # 10 andelar à 100; perioden från 02-01 (värde 1 100 kr) och en insättning på 1 100 kr samma dag som slutet.
+        txs = [tx("2026-01-01", "BUY", 10, 100.0), tx("2026-03-01", "BUY", 100 / 9, 99.0)]
+        r = fm.reference_comparison(txs, self.P, date(2026, 2, 1), date(2026, 3, 1), [("R", 1.0)])
+        # Skuggan: 1 100 / 10 = 110 andelar, insättningen 1 100 / 12 andelar → 110 × 12 + 1 100 = 2 420 kr.
+        self.assertAlmostEqual(r["shadow_end_value"], 2_420.0, places=9)
+        self.assertAlmostEqual(r["actual_end_value"], (10 + 100 / 9) * 99.0, places=9)
+        self.assertAlmostEqual(r["portfolio_return"], 99.0 / 110.0 - 1, places=12)
+        self.assertAlmostEqual(r["reference_return"], 0.2, places=12)
+        self.assertAlmostEqual(r["difference_fraction"], -0.1 - 0.2, places=12)
+
+    def test_reference_without_price_on_start_is_unavailable(self):
+        p = prices(A=[("2026-01-01", 100.0), ("2026-03-01", 99.0)], R=[("2026-02-15", 10.0), ("2026-03-01", 12.0)])
+        r = fm.reference_comparison([tx("2026-01-01", "BUY", 10, 100.0)], p, date(2026, 1, 1), date(2026, 3, 1), [("R", 1.0)])
+        self.assertEqual(r, {"available": False})
+
+
 class OverlapTest(unittest.TestCase):
     def test_overlap_is_sum_of_minimum_weights(self):
         a = {"X": 0.5, "Y": 0.3, "Z": 0.2}

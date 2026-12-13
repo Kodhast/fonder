@@ -3,8 +3,6 @@ package se.kodhast.fonder.ui.hem
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +29,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import se.kodhast.fonder.data.common.DataError
-import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
@@ -608,7 +605,6 @@ class HemViewModelTest {
         val vm = viewModel()
         vm.uiState.test {
             var state = awaitItemSkipping { it.loading || !it.pricesWorking }
-            assertFalse(state.benchmarkWorking)
             // Avgiftskortets "Hämtar …" vilar på metadatan, inte på kurserna.
             while (state.metadataWorking) state = awaitItem()
             assertTrue(state.pricesWorking)
@@ -617,13 +613,13 @@ class HemViewModelTest {
     }
 
     @Test
-    fun `en referensfondsskanning beror bara avkastningskortet`() = runTest(dispatcher) {
+    fun `en referensfondsskanning beror inte Oversikt - jamforelsen har en egen skarm`() = runTest(dispatcher) {
+        // Sedan issue #359 visar Översikten bara portföljens egen kurva och en länk till Jämförelse.
         setUpHoldingWithMetadataForSwitchPlan()
         fakeScheduler.runningWork.value = setOf(BackgroundWork.BENCHMARK_SCAN)
 
-        val vm = viewModel()
-        vm.uiState.test {
-            val state = awaitItemSkipping { it.loading || !it.benchmarkWorking }
+        viewModel().uiState.test {
+            val state = awaitItemSkipping { it.loading || it.metadataWorking }
             assertFalse(state.pricesWorking)
             cancelAndIgnoreRemainingEvents()
         }
@@ -638,7 +634,6 @@ class HemViewModelTest {
 
         viewModel().uiState.test {
             val state = awaitItemSkipping { it.loading || it.metadataWorking }
-            assertFalse(state.benchmarkWorking)
             assertFalse(state.pricesWorking)
             cancelAndIgnoreRemainingEvents()
         }
@@ -705,15 +700,6 @@ class HemViewModelTest {
         fakeFundPriceRepo.quoteOnly(fond, today, 120.0)
     }
 
-    /** Referensfondens kurshistorik: [start] för 30 dagar sedan och [end] idag (samma dagar som innehavet). */
-    private fun monthOfPrices(isin: String, start: Double, end: Double): Pair<String, List<FundPrice>> {
-        val today = LocalDate.now()
-        return isin to listOf(
-            FundPrice(fundId = isin, epochDay = today.minusDays(30).toEpochDay(), nav = start),
-            FundPrice(fundId = isin, epochDay = today.toEpochDay(), nav = end)
-        )
-    }
-
     @Test
     fun `avkastningskurvan ar tidsviktad`() = runTest(dispatcher) {
         // Kurvan mäter fondernas utveckling (HEM-9, issue #116) — kedjade dagsavkastningar, inte
@@ -777,61 +763,6 @@ class HemViewModelTest {
     }
 
     @Test
-    fun `indexjamforelsen byggs ur cachen nar referensfonden ar vald`() = runTest(dispatcher) {
-        val today = LocalDate.now()
-        setUpHoldingForReturnSeries()
-        // Referensfonden: samma dagar, men +10 % i stället för innehavets +20 %.
-        priceHistoryByFundId = priceHistoryByFundId + monthOfPrices(BENCHMARK_ISIN, 200.0, 220.0)
-        metadataByIsin = mapOf(BENCHMARK_ISIN to indexFundMetadata())
-        preferencesRepository.setBenchmark(listOf(BenchmarkComponentRef(BENCHMARK_ISIN, weight = 1.0)))
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.benchmarkSeries == null }
-
-            val benchmark = state.content.benchmarkSeries!!
-            assertEquals("Global Index", benchmark.fundName)
-            assertEquals(0.0, benchmark.points.first().second, 1e-9)
-            assertEquals(0.10, benchmark.points.last().second, 1e-9)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `ingen indexjamforelse innan bakgrundsjobbet valt en referensfond`() = runTest(dispatcher) {
-        setUpHoldingForReturnSeries()
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.returnSeries.isEmpty }
-
-            assertNull(state.content.benchmarkSeries)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `ingen indexjamforelse nar referensfondens historik inte nar tillbaka till forsta kopet`() = runTest(dispatcher) {
-        val today = LocalDate.now()
-        setUpHoldingForReturnSeries()
-        // Historiken börjar efter köpet — skuggportföljen kan då inte spegla insättningen, och
-        // en halv jämförelse är sämre än ingen (HEM-10).
-        priceHistoryByFundId = priceHistoryByFundId + (
-            BENCHMARK_ISIN to listOf(FundPrice(fundId = BENCHMARK_ISIN, epochDay = today.toEpochDay(), nav = 220.0))
-            )
-        metadataByIsin = mapOf(BENCHMARK_ISIN to indexFundMetadata())
-        preferencesRepository.setBenchmark(listOf(BenchmarkComponentRef(BENCHMARK_ISIN, weight = 1.0)))
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.returnSeries.isEmpty }
-
-            assertNull(state.content.benchmarkSeries)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
     fun `kurshistoriken hamtas en gang per fond och emission`() = runTest(dispatcher) {
         // Innan issue #96 hämtade Hem samma fonds historik två gånger per emission (en gång för
         // dag-/vecka-/månadsraden, en gång för analysen). Kurvan behöver den en tredje gång —
@@ -855,132 +786,19 @@ class HemViewModelTest {
     }
 
     @Test
-    fun `referensfonden begars nar ingen ar vald, en gang och inte per emission`() = runTest(dispatcher) {
-        // Utan den här vägen valdes referensfonden bara av backstopen var 12:e timme — en ny
-        // installation visade "Ingen indexjämförelse än" i upp till ett halvt dygn.
-        val fond = Fund(fundId = "SHB0000442", name = "Fond A", isin = "SE0000000001")
-        setUpHoldingForReturnSeries(fond)
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.returnSeries.isEmpty }
-            assertEquals(1, fakeScheduler.benchmarkScans)
-
-            // Ny emission (kursändring) ska inte ge en till skanning.
-            latestPrices.value = mapOf(
-                fond.fundId to price(fond, LocalDate.now(), 130.0)
-            )
-            awaitItem()
-
-            assertEquals(1, fakeScheduler.benchmarkScans)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `ingen skanning begars nar en referensfond redan ar vald`() = runTest(dispatcher) {
+    fun `Oversikt begar ingen referensskanning - det gor Jamforelse`() = runTest(dispatcher) {
+        // Issue #359: jämförelsen och dess skanning flyttade till en egen skärm. Översikten ska inte
+        // kosta källfrågor för en jämförelse den inte visar.
         setUpHoldingForReturnSeries()
-        preferencesRepository.setBenchmark(listOf(BenchmarkComponentRef(BENCHMARK_ISIN, weight = 1.0)))
 
         val vm = viewModel()
         vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.returnSeries.isEmpty }
+            awaitItemSkipping { it.loading || it.content.returnSeries.isEmpty }
 
             assertEquals(0, fakeScheduler.benchmarkScans)
             cancelAndIgnoreRemainingEvents()
         }
     }
-
-    @Test
-    fun `ingen skanning begars utan innehav`() = runTest(dispatcher) {
-        // Ingen portfölj att jämföra — skanningen kostar en källfråga och ska inte gå på tomgång.
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading }
-
-            assertEquals(0, fakeScheduler.benchmarkScans)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en viktad referens namnges med sina andelar`() = runTest(dispatcher) {
-        val today = LocalDate.now()
-        setUpHoldingForReturnSeries()
-        priceHistoryByFundId = priceHistoryByFundId +
-            monthOfPrices(BENCHMARK_ISIN, 200.0, 220.0) +
-            monthOfPrices(BOND_ISIN, 100.0, 100.0)
-        metadataByIsin = mapOf(
-            BENCHMARK_ISIN to indexFundMetadata(),
-            BOND_ISIN to indexFundMetadata(isin = BOND_ISIN, name = "Räntefond X")
-        )
-        preferencesRepository.setBenchmark(
-            listOf(
-                BenchmarkComponentRef(BENCHMARK_ISIN, weight = 0.7),
-                BenchmarkComponentRef(BOND_ISIN, weight = 0.3)
-            )
-        )
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.benchmarkSeries == null }
-
-            val benchmark = state.content.benchmarkSeries!!
-            assertTrue(benchmark.fundName.contains("Global Index"))
-            assertTrue(benchmark.fundName.contains("Räntefond X"))
-            // 70 % av insättningen i en fond som steg 10 %, 30 % i en som stod still.
-            assertEquals(0.07, benchmark.points.last().second, 1e-9)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en referens sparad i det gamla formatet lases som en enkomponentsblandning`() = runTest(dispatcher) {
-        // Issue #96 sparade ett ensamt ISIN. En uppgradering får inte tappa referensen och
-        // tvinga fram en ny källfråga plus full backfill i onödan.
-        val today = LocalDate.now()
-        setUpHoldingForReturnSeries()
-        priceHistoryByFundId = priceHistoryByFundId + monthOfPrices(BENCHMARK_ISIN, 200.0, 220.0)
-        metadataByIsin = mapOf(BENCHMARK_ISIN to indexFundMetadata())
-        dataStore.edit { it[stringPreferencesKey("benchmark_isin")] = BENCHMARK_ISIN }
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.benchmarkSeries == null }
-
-            assertEquals("Global Index", state.content.benchmarkSeries!!.fundName)
-            assertEquals(0, fakeScheduler.benchmarkScans)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `eget val av referens vinner over appens automatiska`() = runTest(dispatcher) {
-        val today = LocalDate.now()
-        setUpHoldingForReturnSeries()
-        priceHistoryByFundId = priceHistoryByFundId +
-            monthOfPrices(BENCHMARK_ISIN, 200.0, 220.0) +
-            monthOfPrices(BOND_ISIN, 100.0, 130.0)
-        metadataByIsin = mapOf(
-            BENCHMARK_ISIN to indexFundMetadata(),
-            BOND_ISIN to indexFundMetadata(isin = BOND_ISIN, name = "Mitt val")
-        )
-        // Appens val: den automatiska blandningen. Användarens val: en helt annan fond.
-        preferencesRepository.setBenchmark(listOf(BenchmarkComponentRef(BENCHMARK_ISIN, weight = 1.0)))
-        preferencesRepository.setChosenBenchmarkIsin(BOND_ISIN)
-
-        val vm = viewModel()
-        vm.uiState.test {
-            var state = awaitItemSkipping { it.loading || it.content.benchmarkSeries == null }
-
-            val benchmark = state.content.benchmarkSeries!!
-            assertEquals("Mitt val", benchmark.fundName)
-            assertEquals(0.30, benchmark.points.last().second, 1e-9)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    private fun indexFundMetadata(isin: String = BENCHMARK_ISIN, name: String = "Global Index") = testFundMetadata(isin = isin, name = name, totalFee = 0.2, managementFee = 0.2, fundType = "Aktiefond", risk = 5, indexFund = true)
 
     // --- Schablonskatt i ISK/KF (HEM-16, issue #199) ---
 
@@ -1036,10 +854,5 @@ class HemViewModelTest {
             assertNull(awaitItemSkipping { it.loading }.content.iskTax)
             cancelAndIgnoreRemainingEvents()
         }
-    }
-
-    private companion object {
-        const val BENCHMARK_ISIN = "SE0009999999"
-        const val BOND_ISIN = "SE0008888888"
     }
 }

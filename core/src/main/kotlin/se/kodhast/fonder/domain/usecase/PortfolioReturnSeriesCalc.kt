@@ -4,6 +4,7 @@ import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.Transaction
+import se.kodhast.fonder.domain.model.TransactionType
 
 /**
  * Portföljens **tidsviktade avkastning över tid** (HEM-9) — hur de fonder man ägt har utvecklats,
@@ -202,11 +203,31 @@ object PortfolioReturnSeriesCalc {
      * avgifter, och att låtsas att ett fondbyte i en indexfond
      * hade kostat exakt lika mycket vore en gissning.
      */
-    fun benchmark(transactions: List<Transaction>, components: List<BenchmarkComponent>): Result? {
-        if (transactions.isEmpty() || components.isEmpty()) return null
-        if (components.any { it.history.isEmpty() }) return null
+    fun benchmark(transactions: List<Transaction>, components: List<BenchmarkComponent>, opening: Opening? = null): Result? = shadow(transactions, components, opening)?.let { compute(it.funds, it.transactions, it.historyByFundId) }
 
-        val sortedTransactions = transactions.sortedBy { it.epochDay }
+    /**
+     * Skuggportföljens start mitt i historiken (Jämförelse, issue #359): portföljens värde [valueKr] dag
+     * [epochDay] läggs i referensen den dagen, och bara transaktionerna **efter** den dagen speglas. Det är
+     * så en period jämförs – "hade pengarna jag hade då, och det jag satt in sedan, legat i referensen" –
+     * och historiken behöver då bara nå tillbaka till periodens första dag, inte till första köpet.
+     */
+    data class Opening(val epochDay: Long, val valueKr: Double)
+
+    /** Skuggportföljen som syntetiska fonder, transaktioner och kurser – det [compute] och en värdering behöver. */
+    internal data class Shadow(val funds: List<Fund>, val transactions: List<Transaction>, val historyByFundId: Map<String, List<FundPrice>>)
+
+    /**
+     * Bygger skuggportföljen, eller null när en komponents historik inte når en dag den måste köpa eller sälja
+     * (se [benchmark]). Utan [opening] speglas varje transaktion; med den köps värdet in den dagen och bara
+     * senare transaktioner speglas.
+     */
+    internal fun shadow(transactions: List<Transaction>, components: List<BenchmarkComponent>, opening: Opening? = null): Shadow? {
+        if (components.isEmpty()) return null
+        if (components.any { it.history.isEmpty() }) return null
+        val openingKr = opening?.valueKr?.takeIf { it > 0.0 }
+        val flows = transactions.filter { opening == null || it.epochDay > opening.epochDay }.sortedBy { it.epochDay }
+        if (flows.isEmpty() && openingKr == null) return null
+
         val funds = mutableListOf<Fund>()
         val historyByFundId = mutableMapOf<String, List<FundPrice>>()
         val synthetic = mutableListOf<Transaction>()
@@ -220,7 +241,13 @@ object PortfolioReturnSeriesCalc {
             funds += Fund(fundId = fundId, name = fundId)
             historyByFundId[fundId] = sorted.map { it.copy(fundId = fundId) }
 
-            for (transaction in sortedTransactions) {
+            if (opening != null && openingKr != null) {
+                val nav = sorted.lastOrNull { it.epochDay <= opening.epochDay }?.nav ?: return null
+                if (nav <= 0.0) return null
+                val amount = openingKr * component.weight
+                synthetic += Transaction(fundId = fundId, type = TransactionType.KOP, epochDay = opening.epochDay, shares = amount / nav, pricePerShare = nav)
+            }
+            for (transaction in flows) {
                 val nav = sorted.lastOrNull { it.epochDay <= transaction.epochDay }?.nav ?: return null
                 if (nav <= 0.0) return null
                 val amount = transaction.amount * component.weight
@@ -233,7 +260,7 @@ object PortfolioReturnSeriesCalc {
             }
         }
 
-        return compute(funds, synthetic, historyByFundId)
+        return Shadow(funds, synthetic, historyByFundId)
     }
 
     /**

@@ -141,13 +141,21 @@ data object EditTargetPortfolioKey : AppKey
 @Serializable
 data object NewMoneyKey : AppKey
 
-/** Fondsök i valläge för jämförelsefonden (HEM-10) – samma skärm som [FundSearchKey]. */
+/** Fondsök i valläge för Jämförelsens egna val (issue #102, #359) – samma skärm som [FundSearchKey]. */
 @Serializable
 data object BenchmarkPickerKey : AppKey
 
 /**
- * Facit — utfallet av bytesplanens inspelade förslag (SET-5); en skärm i stacken från Beslut och
- * Inställningar (NAV-9).
+ * Jämförelse — portföljen mot ränta, Stockholmsbörsen, världsindex och ett eget val, plus Facits
+ * sammanfattning (issue #359); en skärm i stacken från Översikt och Inställningar (NAV-7), på android-ui:s
+ * detaljram med egen topprad.
+ */
+@Serializable
+data object JamforelseKey : AppKey
+
+/**
+ * Facit — utfallet av bytesplanens inspelade förslag (SET-5); en skärm i stacken från Jämförelse och från
+ * Beslut vid ett kvitterat byte (NAV-9).
  */
 @Serializable
 data object FacitKey : AppKey

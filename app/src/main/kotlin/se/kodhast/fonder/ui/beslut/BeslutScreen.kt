@@ -264,7 +264,8 @@ private fun ColumnScope.BeslutBody(
                     onFollow = onFollow,
                     onStartSwitchWatch = onStartSwitchWatch,
                     onDismiss = onDismissSuggestion,
-                    onShowInfo = onShowInfo
+                    onShowInfo = onShowInfo,
+                    onOpenFacit = onOpenFacit
                 )
             }
         }
@@ -276,9 +277,6 @@ private fun ColumnScope.BeslutBody(
     // Avslutade (bevakningstiden efter stängningen, SET-8) och överhoppade (HEM-14) — hopfällt; ångra-vägen är raden här.
     if (switches.closed.isNotEmpty()) ClosedSection(switches.closed, switches.watchTtlDays, onUndo = onUndoDismissal)
     advice?.rebalance?.dismissedUntilEpochDay?.let { until -> SkippedRebalanceRow(until, onUndo = { onSkipRebalance(false) }) }
-
-    SectionHeading(stringResource(R.string.beslut_outcome_title))
-    FacitRow(followedCount = state.followedCount, followedExcessKr = state.followedExcessKr, onOpen = onOpenFacit)
 }
 
 /**
@@ -472,11 +470,12 @@ private fun SwitchRowCard(
     onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
     onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit,
     onDismiss: (SwitchPlanResolver.Suggestion) -> Unit,
-    onShowInfo: (SwitchRow.Suggested) -> Unit
+    onShowInfo: (SwitchRow.Suggested) -> Unit,
+    onOpenFacit: () -> Unit
 ) {
     AppCard(modifier = Modifier.fillMaxWidth()) {
         when (row) {
-            is SwitchRow.Suggested -> SuggestedRow(row, effect, firstOpenStep, onFollow, onStartSwitchWatch, onDismiss, onShowInfo)
+            is SwitchRow.Suggested -> SuggestedRow(row, effect, firstOpenStep, onFollow, onStartSwitchWatch, onDismiss, onShowInfo, onOpenFacit)
 
             is SwitchRow.Sold -> SoldRow(row, onOpenSwitchWatch)
 
@@ -520,7 +519,8 @@ private fun ColumnScope.SuggestedRow(
     onFollow: (SwitchPlanResolver.Suggestion) -> Unit,
     onStartSwitchWatch: (SwitchPlanResolver.Suggestion) -> Unit,
     onDismiss: (SwitchPlanResolver.Suggestion) -> Unit,
-    onShowInfo: (SwitchRow.Suggested) -> Unit
+    onShowInfo: (SwitchRow.Suggested) -> Unit,
+    onOpenFacit: () -> Unit
 ) {
     val suggestion = row.suggestion
     val isPlan = row.cheaper == null
@@ -546,7 +546,12 @@ private fun ColumnScope.SuggestedRow(
     SwitchRowActions {
         if (suggestion.followed) {
             // Kvitterat i Facit (SET-5) utan ett registrerat sälj — bevakningen kan startas utan
-            // transaktion (HEM-8/ANA-12); kvitteringen ändras bara i Facit.
+            // transaktion (HEM-8/ANA-12); kvitteringen ändras bara i Facit, som nås härifrån (issue #359).
+            AppButton(
+                text = stringResource(R.string.beslut_open_facit),
+                onClick = onOpenFacit,
+                variant = ButtonVariant.Text
+            )
             if (!row.watched) {
                 AppButton(
                     text = stringResource(R.string.switch_watch_start),
@@ -747,32 +752,4 @@ private fun ClosedRow(row: SwitchRow, onUndo: (SwitchPlanResolver.Suggestion) ->
             null
         }
     )
-}
-
-/**
- * Vägen till Facit (SET-5) — en skärm djupare i stacken. Visar antalet genomförda förslag och, när
- * det finns ett mätbart utfall, deras meravkastning i kronor till höger ([BeslutUiState.followedExcessKr]):
- * summan av Facits två "Genomförda"-rader, aldrig ett procentsnitt över sorterna. Utan mätbart utfall
- * visas bara antalet — aldrig 0 kr (ANA-4-principen).
- */
-@Composable
-private fun FacitRow(followedCount: Int, followedExcessKr: Double?, onOpen: () -> Unit) {
-    AppCard(modifier = Modifier.fillMaxWidth()) {
-        ItemRow(
-            title = pluralStringResource(R.plurals.format_beslut_facit_row, followedCount, followedCount),
-            trailing = if (followedCount > 0 && followedExcessKr != null) {
-                {
-                    Text(
-                        MoneyFormat.krSigned(followedExcessKr),
-                        style = MonoAmountStyle.merge(AppTheme.typography.body),
-                        color = ReturnColors.forAmount(followedExcessKr)
-                    )
-                }
-            } else {
-                null
-            },
-            navigates = true,
-            onClick = onOpen
-        )
-    }
 }

@@ -31,6 +31,7 @@ import se.kodhast.fonder.data.repository.FakeSuggestionDismissalRepository
 import se.kodhast.fonder.data.repository.FakeSuggestionRecordRepository
 import se.kodhast.fonder.data.repository.FakeSwitchWatchRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
+import se.kodhast.fonder.data.repository.SuggestionRecordRepository
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.DownturnReaction
@@ -52,7 +53,6 @@ import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.CachedRiskBaseSource
 import se.kodhast.fonder.domain.usecase.DismissedPlanSource
-import se.kodhast.fonder.domain.usecase.FacitSummary
 import se.kodhast.fonder.domain.usecase.InProgressSwitches
 import se.kodhast.fonder.domain.usecase.PendingDecisionsSource
 import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
@@ -98,10 +98,10 @@ class BeslutViewModelTest {
     private val dismissalRepo = FakeSuggestionDismissalRepository()
     private val transactionRepo = FakeTransactionRepository()
 
-    private fun viewModel(facitTransactions: TransactionRepository = transactionRepo) = BeslutViewModel(
+    private fun viewModel(suggestions: SuggestionRecordRepository = suggestionRepo) = BeslutViewModel(
         PendingDecisionsSource(
             preferencesRepository,
-            suggestionRepo,
+            suggestions,
             switchWatchRepo,
             priceRepo,
             metadataRepo,
@@ -109,7 +109,6 @@ class BeslutViewModelTest {
             InProgressSwitches(switchWatchRepo, suggestionRepo, preferencesRepository),
             testTargetPortfolioSource(preferencesRepository, transactionRepo, priceRepo)
         ),
-        FacitSummary(suggestionRepo, facitTransactions, priceRepo, metadataRepo, switchWatchRepo, dispatcher),
         preferencesRepository,
         RecordTransaction(
             transactionRepo,
@@ -187,10 +186,10 @@ class BeslutViewModelTest {
 
     @Test
     fun `ett läsfel i databasen visas som fel i stället för en tom lista (NFR-6)`() = runTest(dispatcher) {
-        val failing = object : TransactionRepository by transactionRepo {
-            override fun observeFunds(): Flow<List<Fund>> = flow { throw DataError.Database }
+        val failing = object : SuggestionRecordRepository by suggestionRepo {
+            override fun observeLatestBatch(): Flow<List<SuggestionRecord>> = flow { throw DataError.Database }
         }
-        viewModel(facitTransactions = failing).uiState.test {
+        viewModel(suggestions = failing).uiState.test {
             var state = awaitItem()
             while (state.loading) state = awaitItem()
             assertEquals(DataError.Database, state.error?.cause)
@@ -204,10 +203,10 @@ class BeslutViewModelTest {
     @Test
     fun `Försök igen läser om besluten efter ett läsfel (NFR-6)`() = runTest(dispatcher) {
         val source = FailingUntilRetry()
-        val flakyRepo = object : TransactionRepository by transactionRepo {
-            override fun observeFunds(): Flow<List<Fund>> = source.guard { transactionRepo.observeFunds() }
+        val flakyRepo = object : SuggestionRecordRepository by suggestionRepo {
+            override fun observeLatestBatch(): Flow<List<SuggestionRecord>> = source.guard { suggestionRepo.observeLatestBatch() }
         }
-        val vm = viewModel(facitTransactions = flakyRepo)
+        val vm = viewModel(suggestions = flakyRepo)
         vm.uiState.test {
             val state = awaitRecoveryAfterRetry(source, { vm.onEvent(BeslutEvent.Retry) }, { it.loading }, { it.error })
             cancelAndIgnoreRemainingEvents()
@@ -1095,80 +1094,6 @@ class BeslutViewModelTest {
             vm.onEvent(BeslutEvent.SwitchWatchOpened)
             while (state.startedSwitchWatchId != null) state = awaitItem()
             assertNull(state.startedSwitchWatchId)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    // --- Hur gick det? (SET-5) ---
-
-    @Test
-    fun `facitraden raknar genomforda forslag over hela historiken`() = runTest(dispatcher) {
-        suggestionRepo.records.value = listOf(
-            planRecord(id = 1).copy(followed = true),
-            planRecord(id = 2, epochDay = LocalDate.now().minusDays(30).toEpochDay()).copy(followed = true),
-            planRecord(id = 3).copy(followed = false),
-            planRecord(id = 4)
-        )
-
-        viewModel().uiState.test {
-            var state = awaitItem()
-            while (state.loading || state.followedCount == 0) state = awaitItem()
-            assertEquals(2, state.followedCount)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `facitraden bar de foljda radernas resultat i kronor ur facit`() = runTest(dispatcher) {
-        // planRecord: sälj 120 → 126 (+5 %), köp 50 → 56 (+12 %) → +7 pp på 2 500 kr = +175 kr.
-        // Säljfonden är bevakad, så dess kurs ligger under fondens fundId — samma uppslag som Facit.
-        transactionRepo.funds.value = listOf(Fund(fundId = "SHB1", name = "Innehav", isin = "SE_HELD"))
-        priceRepo.latestPrices.value = mapOf(
-            "SHB1" to FundPrice(fundId = "SHB1", epochDay = 20_100, nav = 126.0),
-            "SE_CAND" to FundPrice(fundId = "SE_CAND", epochDay = 20_100, nav = 56.0)
-        )
-        // Förslaget gjordes före kursdagen 20 100: mätdagen är den senaste dag båda fonderna har en kurs,
-        // tidigast förslagsdagen (issue #197).
-        suggestionRepo.records.value = listOf(planRecord(id = 1, epochDay = 20_000).copy(followed = true), planRecord(id = 2))
-
-        viewModel().uiState.test {
-            var state = awaitItem()
-            while (state.loading || state.followedExcessKr == null) state = awaitItem()
-            assertEquals(1, state.followedCount)
-            assertEquals(175.0, state.followedExcessKr!!, 1e-9)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `facitradens kronor mats pa samma dag for salj- och kopfonden`() = runTest(dispatcher) {
-        // Issue #197: säljfonden har en nyare kurs (dag 20 104, 60 kr) än köpfonden. Båda mäts dag 20 100
-        // — +7 pp på 2 500 kr = +175 kr, inte säljfondens fall till 60 kr mot köpfondens äldre kurs.
-        transactionRepo.funds.value = listOf(Fund(fundId = "SHB1", name = "Innehav", isin = "SE_HELD"))
-        priceRepo.priceHistoryByFundId = mapOf("SHB1" to listOf(FundPrice(fundId = "SHB1", epochDay = 20_100, nav = 126.0)))
-        priceRepo.latestPrices.value = mapOf(
-            "SHB1" to FundPrice(fundId = "SHB1", epochDay = 20_104, nav = 60.0),
-            "SE_CAND" to FundPrice(fundId = "SE_CAND", epochDay = 20_100, nav = 56.0)
-        )
-        suggestionRepo.records.value = listOf(planRecord(id = 1, epochDay = 20_000).copy(followed = true))
-
-        viewModel().uiState.test {
-            var state = awaitItem()
-            while (state.loading || state.followedExcessKr == null) state = awaitItem()
-            assertEquals(175.0, state.followedExcessKr!!, 1e-9)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `facitraden saknar belopp nar inget foljt forslag ar matbart`() = runTest(dispatcher) {
-        // Ingen kurs i cachen: raden räknas men har inget utfall — beloppet är null, aldrig 0 kr.
-        suggestionRepo.records.value = listOf(planRecord(id = 1).copy(followed = true))
-
-        viewModel().uiState.test {
-            var state = awaitItem()
-            while (state.loading || state.followedCount == 0) state = awaitItem()
-            assertNull(state.followedExcessKr)
             cancelAndIgnoreRemainingEvents()
         }
     }

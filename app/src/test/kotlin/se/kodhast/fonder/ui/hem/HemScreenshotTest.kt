@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import java.time.LocalDate
 import kotlin.math.sin
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableList
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -382,7 +381,7 @@ class HemScreenshotTest {
     }
 
     @Test
-    fun `översikten med rådet och jämförelsen`() = composeRule.captureLightAndDark(
+    fun `översikten med rådet och länken till jämförelsen`() = composeRule.captureLightAndDark(
         "HemScreen_oversikt",
         ready = { isDrawn(hasContentDescription("Avkastningsdiagram", substring = true)) }
     ) {
@@ -398,7 +397,6 @@ class HemScreenshotTest {
                         total = PortfolioTotalCalc.Result(netDepositsKr = 380_000.0, totalGainKr = 32_860.0, totalGainFraction = 0.0865, moneyWeightedAnnualReturn = 0.058, partial = false, ageDays = 790),
                         navEpochDay = start + 59,
                         returnSeries = PortfolioReturnSeriesCalc.Result(points = curve(0.002), partial = false),
-                        benchmarkSeries = BenchmarkSeries(fundName = "Global Index", points = curve(0.0015).toImmutableList()),
                         purchaseEpochDays = persistentListOf(start + 20)
                     )
                 ),
@@ -424,7 +422,6 @@ class HemScreenshotTest {
                         total = PortfolioTotalCalc.Result(netDepositsKr = 100_000.0, totalGainKr = -4_120.0, totalGainFraction = -0.0412, moneyWeightedAnnualReturn = null, partial = false, ageDays = 200),
                         navEpochDay = start + 59,
                         returnSeries = PortfolioReturnSeriesCalc.Result(points = curve(-0.0005), partial = false),
-                        benchmarkSeries = BenchmarkSeries(fundName = "Global Index", points = curve(0.0003).toImmutableList()),
                         purchaseEpochDays = persistentListOf(start + 20)
                     )
                 )

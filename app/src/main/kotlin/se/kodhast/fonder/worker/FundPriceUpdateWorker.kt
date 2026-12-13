@@ -522,8 +522,8 @@ class FundPriceUpdateWorker @AssistedInject constructor(
         )
 
         /**
-         * Väljer och håller referensfonden för Hems indexjämförelse färsk (HEM-10, issue #96) —
-         * en fond appen aldrig ägt, som därför inte nås av [refreshAll]. Samma väg som
+         * Väljer och håller Jämförelsens referenser färska (issue #359: världsindex, räntan,
+         * Stockholmsbörsen och det egna valet; förut Hems indexjämförelse, HEM-10/#96) — fonder appen aldrig ägt, som därför inte nås av [refreshAll]. Samma väg som
          * [scanOutcomeNavs] använder: kurserna cachas under ISIN:et som fondnyckel
          * (`findFundByIsin` ger per kontrakt `Fund.fundId == isin`, TP-13/TP-14).
          *
@@ -546,22 +546,31 @@ class FundPriceUpdateWorker @AssistedInject constructor(
             val transactions = transactionRepository.observeTransactions().first()
             if (transactions.isEmpty()) return
 
-            // Eget val (issue #102) gäller före allt annat och kostar ingen källfråga: fonden
-            // är redan utpekad, bara kurshistoriken behöver hämtas.
+            // Jämförelse (issue #359) visar världsindex, räntan, Stockholmsbörsen och det egna valet
+            // (issue #102) bredvid varandra, så alla hålls färska – det egna valet ersätter inte längre
+            // appens. Varje referens väljs en gång och sparas; det egna valet kostar ingen källfråga.
+            val world = preferencesRepository.benchmark.first().ifEmpty {
+                resolveBenchmark(transactionRepository, fundPriceRepository, fundMetadataRepository)
+                    ?.also { preferencesRepository.setBenchmark(it) }
+                    .orEmpty()
+            }
+            val firstPurchase = transactions.minOf { it.epochDay }
+            val stored = preferencesRepository.singleReferences.first()
+            val singles = IndexBenchmarkSelector.Kind.entries.mapNotNull { kind ->
+                stored[kind] ?: IndexBenchmarkSelector
+                    .selectSingle(kind, fundMetadataRepository.query(IndexBenchmarkSelector.queryFor(kind)), firstPurchase)
+                    ?.isin
+                    ?.also { preferencesRepository.setSingleReference(kind, it) }
+            }
             val chosen = preferencesRepository.chosenBenchmarkIsin.first()
-            val components = chosen?.let { listOf(BenchmarkComponentRef(isin = it, weight = 1.0)) }
-                ?: preferencesRepository.benchmark.first().ifEmpty {
-                    resolveBenchmark(transactionRepository, fundPriceRepository, fundMetadataRepository)
-                        ?.also { preferencesRepository.setBenchmark(it) }
-                        .orEmpty()
-                }
-            if (components.isEmpty()) return
+            val isins = (world.map { it.isin } + singles + listOfNotNull(chosen)).distinct()
+            if (isins.isEmpty()) return
 
-            // Sedan portföljens första köp: skuggportföljen måste kunna spegla *varje*
-            // insättning, annars ger PortfolioReturnSeriesCalc.benchmark ingen kurva alls.
-            val since = LocalDate.ofEpochDay(transactions.minOf { it.epochDay })
-            components.forEach { component ->
-                fundPriceRepository.refreshSince(component.isin, component.isin, since)
+            // Sedan portföljens första köp: Jämförelsens period "Allt" speglar *varje*
+            // insättning, och en kortare period behöver bara en del av samma historik.
+            val since = LocalDate.ofEpochDay(firstPurchase)
+            isins.forEach { isin ->
+                fundPriceRepository.refreshSince(isin, isin, since)
             }
         }
 

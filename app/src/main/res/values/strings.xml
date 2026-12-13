@@ -47,10 +47,7 @@
     <!-- Hem — avkastningsdiagram med indexjämförelse (HEM-9/HEM-10, issue #96) -->
     <string name="hem_return_chart_title">Avkastning över tid</string>
     <string name="hem_return_chart_series_portfolio">Din portfölj</string>
-    <string name="hem_return_chart_explain" formatted="false">Hur dina fonder har utvecklats under vald period — kurvorna startar på 0 % vid periodens första dag, så avståndet mellan dem är just den periodens skillnad. Insättningar, uttag och byten flyttar inte kurvan, så perioderna går att jämföra med varandra. Därför slutar den inte på samma procent som totalresultatet överst: det är vad du tjänat på insatt kapital, kurvan är hur fonderna gick. Köpdagarna markeras.</string>
-    <string name="format_hem_return_chart_benchmark_explain">Jämförd med %1$s: samma insättningar, samma dagar, där i stället. Blandningen speglar din nuvarande fördelning mellan aktier och räntor. Skatt och courtage ingår inte.</string>
-    <string name="format_hem_return_chart_benchmark_unclassified">%1$s av portföljen är blandfonder eller fonder utan känd typ och ingår inte i viktningen — jämförelsen är då en grov uppskattning.</string>
-    <string name="hem_return_chart_benchmark_missing">Ingen indexjämförelse än — referensfonden väljs och dess kurshistorik hämtas i bakgrunden just nu. Kurvan dyker upp här när den är på plats.</string>
+    <string name="hem_return_chart_explain" formatted="false">Hur dina fonder har utvecklats under vald period — kurvan startar på 0 % vid periodens första dag. Insättningar, uttag och byten flyttar inte kurvan, så perioderna går att jämföra med varandra. Därför slutar den inte på samma procent som totalresultatet överst: det är vad du tjänat på insatt kapital, kurvan är hur fonderna gick. Köpdagarna markeras.</string>
     <string name="hem_return_chart_partial">Delvis osäker: någon fond saknar kurs för delar av perioden och är utelämnad de dagarna.</string>
     <string name="hem_return_chart_insufficient">För lite kurshistorik för att rita en kurva än. Den fylls på allt eftersom kurserna uppdateras.</string>
 
@@ -83,7 +80,6 @@
     <string name="period_month_short">Månad</string>
     <string name="holdings_fetching">Hämtar …</string>
     <string name="hem_fee_fetching">Hämtar avgifterna …</string>
-    <string name="hem_return_chart_benchmark_fetching">Hämtar jämförelseindex …</string>
     <string name="portfolj_exposure_fetching">Hämtar fondfakta …</string>
     <string name="portfolj_group_funds">Fonder</string>
     <plurals name="format_portfolj_subtitle">
@@ -529,19 +525,51 @@
     <string name="settings_account_type_body" formatted="false">Styr om Beslut föreslår en bytesplan mot din riskprofil. I depå/AF kostar ett fondbyte 30 % skatt på vinsten, en kostnad ingen signal appen har kan motivera — därför ges inga bytesförslag där.</string>
     <string name="account_type_isk_kf">ISK/KF</string>
     <string name="account_type_depa_af">Depå/AF</string>
+    <!-- Jämförelse (issue #359): portföljen mot ränta, Stockholmsbörsen, världsindex och eget val, plus Facit -->
+    <string name="jamforelse_title">Jämförelse</string>
+    <string name="jamforelse_refs_title">Mot andra sätt att spara</string>
+    <string name="format_jamforelse_intro">Dina fonder har gått %1$s %2$s. Så hade samma pengar gått i:</string>
+    <string name="jamforelse_period_1man">senaste månaden</string>
+    <string name="jamforelse_period_3man">senaste 3 månaderna</string>
+    <string name="jamforelse_period_1ar">senaste året</string>
+    <string name="jamforelse_period_3ar">senaste 3 åren</string>
+    <string name="jamforelse_period_5ar">senaste 5 åren</string>
+    <string name="jamforelse_period_allt">sedan första köpet</string>
+    <string name="jamforelse_ref_ranta">Ränta</string>
+    <string name="jamforelse_ref_sverige">Stockholmsbörsen</string>
+    <string name="jamforelse_ref_varld">Världsindex</string>
+    <string name="jamforelse_ref_eget">Eget val</string>
+    <string name="format_jamforelse_points">%1$s procentenheter</string>
+    <string name="format_jamforelse_fund_return">%1$s · %2$s</string>
+    <string name="jamforelse_fetching">Hämtar …</string>
+    <string name="jamforelse_missing_history">Saknar historik så långt tillbaka</string>
+    <string name="jamforelse_unavailable">Ingen fond att jämföra med</string>
+    <string name="jamforelse_owned_mostly">Du äger mest den här fonden, så skillnaden blir liten.</string>
+    <string name="jamforelse_custom_add">Jämför med en egen fond</string>
+    <string name="jamforelse_custom_change">Byt fond</string>
+    <string name="jamforelse_custom_remove">Ta bort</string>
+    <string name="jamforelse_custom_pick_failed">Fonden saknar ISIN och går inte att jämföra mot — välj en annan.</string>
+    <string name="jamforelse_custom_picker_title">Egen fond att jämföra med</string>
+    <string name="jamforelse_explain">Samma insättningar, samma dagar, i fonden på raden i stället. Skatt och courtage ingår inte. Tryck på en rad för att se den i diagrammet.</string>
+    <string name="jamforelse_chart_ranta">Dina fonder mot ränta</string>
+    <string name="jamforelse_chart_sverige">Dina fonder mot Stockholmsbörsen</string>
+    <string name="jamforelse_chart_varld">Dina fonder mot världsindex</string>
+    <string name="jamforelse_chart_eget">Dina fonder mot ditt val</string>
+    <string name="jamforelse_chart_series_portfolio">Dina fonder</string>
+    <string name="jamforelse_chart_explain">Kurvorna startar på 0 % vid periodens första dag. Insättningar och uttag flyttar inte kurvorna.</string>
+    <string name="jamforelse_empty_title">Inget att jämföra än</string>
+    <string name="jamforelse_empty_body">När du har registrerat ett köp visar appen hur samma pengar hade gått i ränta, på Stockholmsbörsen och i en global indexfond.</string>
+    <string name="jamforelse_facit_title">Facit för byten</string>
+    <string name="jamforelse_facit_body">Hur bytesförslagen gick jämfört med att ha behållit fonden.</string>
+    <string name="jamforelse_facit_empty">Inget facit än. Här syns hur bytesförslagen gick när det första har hunnit utvärderas.</string>
+    <string name="jamforelse_facit_open">Alla förslag i Facit</string>
+    <string name="hem_open_jamforelse">Jämför med ränta och börsen</string>
+    <string name="settings_jamforelse_section">Jämförelse</string>
+    <string name="settings_jamforelse_body">Dina fonder mot ränta, Stockholmsbörsen och världsindex, och facit för bytena.</string>
+    <string name="beslut_open_facit">Visa facit</string>
     <!-- Facit för bytesplanen (SET-5, issue #80) -->
     <string name="facit_title">Facit</string>
-    <!-- Val av jämförelsereferens (HEM-10, issue #102) -->
-    <string name="settings_benchmark_section">Jämförelsefond</string>
-    <string name="settings_benchmark_automatic">Väljs automatiskt efter din fördelning mellan aktier och räntor.</string>
-    <string name="format_settings_benchmark_chosen">Ditt val: %1$s</string>
-    <string name="settings_benchmark_body">Fonden som Hems avkastningskurva jämförs mot. Ditt val gäller före appens. Saknar den kurshistorik lika långt tillbaka som ditt första köp visas ingen jämförelse.</string>
-    <string name="settings_benchmark_button">Välj fond</string>
-    <string name="settings_benchmark_clear">Använd appens val</string>
-    <string name="settings_benchmark_pick_failed">Fonden saknar ISIN och går inte att jämföra mot — välj en annan.</string>
 
-    <string name="settings_facit_section">Facit</string>
-    <string name="settings_facit_body">Se hur bytesförslagen på Beslut gick jämfört med att ha behållit innehavet.</string>
     <!-- Komponentgalleriet (bara i debug-bygget, skill shared-ui-components) -->
     <string name="facit_empty_title">Inget facit än</string>
     <string name="facit_empty_body">Här visas utfallet av bytesförslagen på Beslut. Inga förslag har spelats in ännu — de skapas av bakgrundsuppdateringen när riskprofil och kontotyp är satta och portföljen avviker från målfördelningen.</string>
@@ -770,7 +798,6 @@
     <string name="beslut_change_goal">Ändra mål</string>
     <string name="beslut_no_goal_title">Sätt ett mål</string>
     <string name="beslut_gate_body">Byten föreslås när du satt ett mål och kontotypen ISK/KF.</string>
-    <string name="beslut_outcome_title">Så har råden gått</string>
     <string name="beslut_follow">Följ</string>
     <string name="beslut_dismiss">Hoppa över</string>
     <string name="beslut_undo_dismissal">Ångra</string>
@@ -778,10 +805,6 @@
     <string name="format_beslut_follow_a11y">Följ: sälj %1$s, köp %2$s</string>
     <string name="format_beslut_dismiss_a11y">Hoppa över: %1$s → %2$s</string>
     <string name="format_beslut_undo_dismissal_a11y">Ångra: visa %1$s → %2$s igen</string>
-    <plurals name="format_beslut_facit_row">
-        <item quantity="one">Facit · %1$d följt förslag</item>
-        <item quantity="other">Facit · %1$d följda förslag</item>
-    </plurals>
     <string name="beslut_empty_title">Inga byten att besluta om</string>
     <string name="beslut_empty_body">Här samlas bytesförslag mot din riskprofil, billigare alternativ till dina fonder och pågående byten. Förslagen skapas av bakgrundsuppdateringen — bytesplanen när riskprofil och kontotyp är satta och portföljen avviker från målfördelningen.</string>
     <!-- Listan Byten på Beslut (BYT-4, issue #240) -->

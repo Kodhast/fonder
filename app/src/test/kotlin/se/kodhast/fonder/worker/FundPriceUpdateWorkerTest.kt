@@ -2259,13 +2259,16 @@ class FundPriceUpdateWorkerTest {
         // referensfond bakom ryggen på användaren så jämförelsekurvan ritades om utan orsak.
         setUpPortfolioForBenchmark()
         preferencesRepository.setBenchmark(listOf(BenchmarkComponentRef("SE_REDAN_VALD", weight = 1.0)))
-        queryResult = listOf(indexCandidate("SE_BILLIG", 0.10))
+        // Jämförelsens ränta och Stockholmsbörsen (issue #359) sparas likadant och väljs inte heller om.
+        preferencesRepository.setSingleReference(IndexBenchmarkSelector.Kind.SHORT_RATE, "SE_RANTA_VALD")
+        preferencesRepository.setSingleReference(IndexBenchmarkSelector.Kind.SWEDEN_EQUITY, "SE_SVERIGE_VALD")
+        queryResult = listOf(indexCandidate("SE_BILLIG", 0.10), shortRateCandidate("SE_RANTA", 0.05), swedenCandidate("SE_SVERIGE", 0.05))
 
         FundPriceUpdateWorker.scanBenchmark(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, preferencesRepository)
 
         assertTrue("ingen källfråga ska behövas", queriesRun.isEmpty())
         assertEquals(listOf("SE_REDAN_VALD"), preferencesRepository.benchmark.first().map { it.isin })
-        assertEquals(listOf("SE_REDAN_VALD"), refreshSinceCalls.map { it.second })
+        assertEquals(listOf("SE_REDAN_VALD", "SE_RANTA_VALD", "SE_SVERIGE_VALD"), refreshSinceCalls.map { it.second })
     }
 
     @Test
@@ -2362,14 +2365,67 @@ class FundPriceUpdateWorkerTest {
     }
 
     @Test
-    fun `en ren aktieportfolj fragar aldrig kallan om rantekandidater`() = runTest {
-        // Normalfallet ska kosta en källfråga, inte två.
+    fun `en ren aktieportfolj fragar aldrig kallan om rantekandidater till varldsindex`() = runTest {
+        // Världsindex ska kosta en källfråga, inte två; räntan och Sverige (issue #359) frågar en gång var.
         setUpPortfolioForBenchmark()
         queryResult = listOf(indexCandidate("SE_BILLIG", 0.10))
 
         FundPriceUpdateWorker.scanBenchmark(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, preferencesRepository)
 
-        assertEquals(1, queriesRun.size)
-        assertEquals(IndexBenchmarkSelector.EQUITY_QUERY, queriesRun.single())
+        assertEquals(
+            listOf(IndexBenchmarkSelector.EQUITY_QUERY, IndexBenchmarkSelector.SHORT_RATE_QUERY, IndexBenchmarkSelector.SWEDEN_EQUITY_QUERY),
+            queriesRun
+        )
+    }
+
+    // --- Jämförelsens ränta, Stockholmsbörsen och eget val (issue #359) ---
+
+    private fun shortRateCandidate(isin: String, totalFee: Double) = bondCandidate(isin, totalFee).let {
+        it.copy(
+            indexFund = false,
+            tags = it.tags + listOf(
+                FundTag(title = IndexBenchmarkSelector.TAG_INTEREST_SHORT, category = FundTag.CATEGORY_INTEREST),
+                FundTag(title = IndexBenchmarkSelector.TAG_INTEREST_SEK, category = FundTag.CATEGORY_INTEREST)
+            )
+        )
+    }
+
+    private fun swedenCandidate(isin: String, totalFee: Double) = indexCandidate(isin, totalFee).copy(
+        tags = listOf(
+            FundTag(title = IndexBenchmarkSelector.TAG_TYPE_EQUITY, category = FundTag.CATEGORY_TYPE),
+            FundTag(title = IndexBenchmarkSelector.TAG_REGION_SWEDEN, category = FundTag.CATEGORY_COMMON_REGION)
+        )
+    )
+
+    @Test
+    fun `scanBenchmark valjer rantan och Stockholmsborsen och hamtar alla referenser sedan forsta kopet`() = runTest {
+        setUpPortfolioForBenchmark()
+        queryResult = listOf(indexCandidate("SE_GLOBAL", 0.10), shortRateCandidate("SE_RANTA", 0.05), swedenCandidate("SE_SVERIGE", 0.05))
+
+        FundPriceUpdateWorker.scanBenchmark(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, preferencesRepository)
+
+        assertEquals(
+            mapOf(IndexBenchmarkSelector.Kind.SHORT_RATE to "SE_RANTA", IndexBenchmarkSelector.Kind.SWEDEN_EQUITY to "SE_SVERIGE"),
+            preferencesRepository.singleReferences.first()
+        )
+        val since = LocalDate.of(2020, 1, 1)
+        assertEquals(
+            listOf(Triple("SE_GLOBAL", "SE_GLOBAL", since), Triple("SE_RANTA", "SE_RANTA", since), Triple("SE_SVERIGE", "SE_SVERIGE", since)),
+            refreshSinceCalls
+        )
+    }
+
+    @Test
+    fun `det egna valet ersatter inte varldsindex och hamtas en gang`() = runTest {
+        // Förut ersatte det egna valet appens referens (issue #102); Jämförelse visar båda (issue #359).
+        setUpPortfolioForBenchmark()
+        preferencesRepository.setChosenBenchmarkIsin("SE_GLOBAL")
+        queryResult = listOf(indexCandidate("SE_GLOBAL", 0.10))
+
+        FundPriceUpdateWorker.scanBenchmark(fakeTransactionRepo, fakeFundPriceRepo, fakeFundMetadataRepo, preferencesRepository)
+
+        assertEquals(listOf("SE_GLOBAL"), preferencesRepository.benchmark.first().map { it.isin })
+        // Samma ISIN som eget val och världsindex hämtas bara en gång.
+        assertEquals(listOf("SE_GLOBAL"), refreshSinceCalls.map { it.second })
     }
 }

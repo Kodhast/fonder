@@ -26,7 +26,6 @@ import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.usecase.CachedRiskBaseSource
-import se.kodhast.fonder.domain.usecase.FacitSummary
 import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.PendingDecisionsSource
 import se.kodhast.fonder.domain.usecase.PortfolioRiskSource
@@ -57,14 +56,6 @@ data class BeslutUiState(
     /** Kontotypen (SET-4) — rubrikraden och gaten för bytesplanen. */
     val accountType: AccountType? = null,
     val decisions: PendingDecisions = PendingDecisions(),
-    /** Förslag användaren markerat som genomförda, över hela facit-historiken (SET-5) — "Hur gick det?"-raden. */
-    val followedCount: Int = 0,
-    /**
-     * Meravkastningen i kronor för de genomförda förslagen — [se.kodhast.fonder.domain.usecase.FacitSnapshot.followedExcessKr], samma
-     * tal som Facits två "Genomförda"-rader tillsammans. Null utan mätbart utfall; raden visar då
-     * bara antalet.
-     */
-    val followedExcessKr: Double? = null,
     /**
      * Riskkortet överst (HEM-7, HEM-17, issue #240) — samma [RiskSummary] som Översiktens, räknat ur
      * cachen ([CachedRiskBaseSource]) med den visade planen lagd på. Null utan profil; då visas
@@ -170,8 +161,8 @@ sealed interface BeslutEvent {
  * de billigare alternativen (ANA-9), ett byte per rad, med Registrera säljet och Avstå (HEM-14) — Registrera säljet navigerar till
  * säljformuläret ([se.kodhast.fonder.ui.navigation.TransactionFormKey.follow]) och skriver
  * ingenting här — mot riskprofilen och
- * kontotypen, plus vägen till Facit (SET-5) med de följda rådens resultat ur [FacitSummary] — samma
- * källa som Facit-skärmen, så facit räknas på ett ställe.
+ * kontotypen. Facits summering står på Jämförelse (issue #359); här finns bara "Visa facit" vid
+ * kvitterade förslag.
  *
  * Förslagen och bevakningarna kommer ur [PendingDecisionsSource], samma källa som Översiktens
  * Översiktens råd och flikradens märke läser — antalet räknas därför på ett ställe. Läser bara
@@ -180,7 +171,6 @@ sealed interface BeslutEvent {
 @HiltViewModel
 class BeslutViewModel @Inject constructor(
     pendingDecisionsSource: PendingDecisionsSource,
-    facitSummary: FacitSummary,
     private val preferencesRepository: PreferencesRepository,
     private val recordTransaction: RecordTransaction,
     private val suggestionDismissalRepository: SuggestionDismissalRepository,
@@ -204,14 +194,11 @@ class BeslutViewModel @Inject constructor(
         pendingDecisionsSource.observe(),
         preferencesRepository.riskProfile,
         preferencesRepository.accountType,
-        facitSummary.observe(),
         startedSwitchWatchId
-    ) { decisions, riskProfile, accountType, facit, startedId ->
+    ) { decisions, riskProfile, accountType, startedId ->
         BeslutUiState(
             riskProfile = riskProfile,
             accountType = accountType,
-            followedCount = facit.followedCount,
-            followedExcessKr = facit.followedExcessKr,
             startedSwitchWatchId = startedId
         ).withDecisions(decisions)
     }.combine(cachedRiskBaseSource.observe().onStart { emit(null) }.catch { emit(null) }) { state, base ->

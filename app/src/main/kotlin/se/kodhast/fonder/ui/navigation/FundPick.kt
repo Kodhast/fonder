@@ -13,8 +13,8 @@ import kotlinx.serialization.json.Json
 import se.kodhast.fonder.domain.model.Fund
 
 /**
- * En fond som valts i Fondsöks valläge och ska tas emot av skärmen under: referensfonden i Inställningar
- * (HEM-10) eller ett nytt alternativ i Pågående byte (ANA-13).
+ * En fond som valts i Fondsöks valläge och ska tas emot av skärmen under: det egna valet på Jämförelse
+ * (issue #102, #359) eller ett nytt alternativ i Pågående byte (ANA-13).
  *
  * Valskärmen stänger sig direkt efter valet. Därför får den inte själv spara valet i en egen ViewModel –
  * den rensas när posten tas bort, och en sparning som väntar på en ISIN-uppslagning avbryts då, och ett fel
@@ -25,7 +25,7 @@ import se.kodhast.fonder.domain.model.Fund
 sealed interface FundPick {
     val fund: Fund
 
-    /** Referensfonden för indexjämförelsen (HEM-10), till Inställningar. */
+    /** Det egna valet på Jämförelse (issue #102, #359), till Jämförelse. */
     @Serializable
     data class Benchmark(override val fund: Fund) : FundPick
 

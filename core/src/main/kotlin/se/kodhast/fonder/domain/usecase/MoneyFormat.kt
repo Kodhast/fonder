@@ -83,6 +83,12 @@ object MoneyFormat {
         return String.format(locale, "%s%.1f %%", sign, kotlin.math.abs(pct))
     }
 
+    /**
+     * En skillnad mellan två avkastningar i procentenheter med tecken, utan enhet, t.ex. 0.055 → "+5,5",
+     * -0.007 → "−0,7" (Jämförelse, issue #359). Enheten står i texten runt omkring – "procent" vore fel ord.
+     */
+    fun pointsSigned(fraction: Double): String = percentSigned(fraction).removeSuffix(" %")
+
     /** Formaterar en osignerad procentandel, t.ex. 0.182 → "18,2 %" — för mått som aldrig är negativa (volatilitet). */
     fun percent(fraction: Double): String = String.format(locale, "%.1f %%", fraction * 100.0)
 

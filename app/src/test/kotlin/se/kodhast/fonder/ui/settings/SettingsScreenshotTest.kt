@@ -22,8 +22,7 @@ class SettingsScreenshotTest {
     /** Påhittad data; Avanza vald i raden Handlar hos (SET-13) så att valet syns. */
     private val state = SettingsUiState(
         accountType = AccountType.ISK_KF,
-        tradingPlatform = TradingPlatform.AVANZA,
-        chosenBenchmarkName = "Global Indexfond A"
+        tradingPlatform = TradingPlatform.AVANZA
     )
 
     @Test
