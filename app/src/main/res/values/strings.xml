@@ -900,7 +900,11 @@
     <string name="move_on_the_way">På väg</string>
     <string name="format_move_on_the_way_body">Sålt men inte köpt för än: %1$s, %2$s den %3$s.</string>
     <string name="format_move_missing_price">Kurs saknas för %1$s, så det räknas inte in än.</string>
-    <string name="move_explain">Flyttat är det som ligger i målportföljen. Kvar att sälja är det som ligger utanför. Äger du samma fond hos båda bankerna räknas den som flyttad.</string>
+    <string name="move_explain">Flyttat är det som ligger i målportföljen. Kvar att sälja är det som ligger utanför. Vill du ha kvar en fond utanför målet trycker du Behåll – då räknas den inte som kvar att sälja. Äger du samma fond hos båda bankerna räknas den som flyttad.</string>
+    <string name="move_keep">Behåll</string>
+    <string name="move_kept_title">Behålls utanför målet</string>
+    <string name="move_sell_anyway">Sälj ändå</string>
+    <string name="move_kept_explain">De här fonderna har du valt att ha kvar. De räknas inte i målet och appen föreslår aldrig att du säljer dem.</string>
     <string name="malportfolj_removed_fund">Fonden finns inte längre</string>
     <string name="format_malportfolj_removed_body">Mål %1$s · räknas inte</string>
     <string name="format_malportfolj_target">Mål %1$s</string>

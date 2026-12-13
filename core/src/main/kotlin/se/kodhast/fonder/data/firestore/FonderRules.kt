@@ -170,7 +170,8 @@ object FonderRules {
                 "fundSearchChoice" to Check.ShortText,
                 "tradingPlatform" to Check.ShortText,
                 "switchPlanEnabled" to Check.BoolField,
-                "rebalanceDismissedAtEpochDay" to Check.IntField
+                "rebalanceDismissedAtEpochDay" to Check.IntField,
+                "keptOutsideTargetFundIds" to Check.PatternList(".+", MAX_TARGET_WEIGHTS)
             ) + stamps
         ),
         required = mapOf(

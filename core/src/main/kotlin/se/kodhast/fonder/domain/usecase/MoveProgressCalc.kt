@@ -24,6 +24,9 @@ import se.kodhast.fonder.domain.model.Transaction
  * målfond utan kurs nämns redan av Mål mot nuläge (HEM-18). En fond i målet räknas som flyttad med hela
  * sitt värde, även när den ligger över målet. Äger man samma fond
  * hos två banker räknas allt som flyttat – appen vet inte var andelarna ligger.
+ *
+ * Ett innehav utanför målet som användaren **behåller** (issue #356) räknas varken som flyttat eller kvar att sälja; det
+ * står i [Result.kept] och spärrar inte säljrådet (ANA-17), som bara ges när flytten inte pågår.
  */
 object MoveProgressCalc {
 
@@ -33,13 +36,15 @@ object MoveProgressCalc {
     /**
      * @param left innehaven utanför målet, i innehavens ordning – även de utan kurs.
      * @param onTheWay de sålda bytena som inte köpts för än, äldst först.
+     * @param kept innehaven utanför målet som användaren behåller, i innehavens ordning – räknas inte in.
      */
     data class Result(
         val movedKr: Double,
         val leftKr: Double,
         val left: List<Holding>,
         val onTheWay: List<OnTheWay>,
-        val missingPriceFundNames: List<String>
+        val missingPriceFundNames: List<String>,
+        val kept: List<Holding> = emptyList()
     ) {
         val onTheWayKr: Double get() = onTheWay.sumOf { it.amountKr }
 
@@ -66,11 +71,18 @@ object MoveProgressCalc {
      * @param target målportföljen; null ger null – utan mål finns ingen flytt att beskriva.
      * @param holdings innehaven med aktuellt värde ([PortfolioCalc.withCurrentValue]).
      * @param pending likviden på väg per bevakning ([SwitchPlanCalc.pendingProceeds]).
+     * @param keptFundIds fonderna utanför målet som användaren behåller; en fond i målet räknas alltid som i målet.
      */
-    fun compute(target: TargetPortfolio?, holdings: List<Holding>, pending: List<SwitchPlanCalc.PendingProceeds>): Result? {
+    fun compute(
+        target: TargetPortfolio?,
+        holdings: List<Holding>,
+        pending: List<SwitchPlanCalc.PendingProceeds>,
+        keptFundIds: Set<String> = emptySet()
+    ): Result? {
         if (target == null) return null
         val targetIds = target.weights.mapTo(mutableSetOf()) { it.fundId }
-        val (inTarget, outside) = holdings.partition { it.fund.fundId in targetIds }
+        val (inTarget, notInTarget) = holdings.partition { it.fund.fundId in targetIds }
+        val (kept, outside) = notInTarget.partition { it.fund.fundId in keptFundIds }
         return Result(
             movedKr = inTarget.sumOf { it.currentValue ?: 0.0 },
             leftKr = outside.sumOf { it.currentValue ?: 0.0 },
@@ -78,7 +90,8 @@ object MoveProgressCalc {
             onTheWay = pending
                 .sortedWith(compareBy({ it.watch.soldAtEpochDay }, { it.watch.id }))
                 .map { OnTheWay(it.watch.sellFundName, it.remainingKr, it.watch.soldAtEpochDay) },
-            missingPriceFundNames = outside.filter { it.currentValue == null }.map { it.fund.name }
+            missingPriceFundNames = outside.filter { it.currentValue == null }.map { it.fund.name },
+            kept = kept
         )
     }
 

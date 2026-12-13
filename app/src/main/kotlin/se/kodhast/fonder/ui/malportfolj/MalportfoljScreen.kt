@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import kotlin.math.abs
 import se.kodhast.fonder.R
+import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.MoveProgressCalc
@@ -69,6 +70,7 @@ fun MalportfoljScreen(
         onNewMoney = onNewMoney,
         onOpenRiskProfile = onOpenRiskProfile,
         onRetry = { viewModel.onEvent(MalportfoljEvent.Retry) },
+        onKeepOutsideTarget = { fundId, kept -> viewModel.onEvent(MalportfoljEvent.KeepOutsideTarget(fundId, kept)) },
         modifier = modifier
     )
 }
@@ -90,7 +92,8 @@ fun MalportfoljContent(
     onEdit: () -> Unit = {},
     onNewMoney: () -> Unit = {},
     onOpenRiskProfile: () -> Unit = {},
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    onKeepOutsideTarget: (fundId: String, kept: Boolean) -> Unit = { _, _ -> }
 ) {
     val hasTarget = (state.view as? DetailUiState.Content)?.value?.hasTarget == true
     EntityDetailScreen(
@@ -107,7 +110,7 @@ fun MalportfoljContent(
         if (view.snapshot.noFundsLeft) {
             TargetNoFundsLeftState(onEdit = onEdit)
         } else if (view.hasTarget) {
-            TargetBody(view, onNewMoney, onOpenRiskProfile)
+            TargetBody(view, onNewMoney, onOpenRiskProfile, onKeepOutsideTarget)
         } else {
             EmptyState(
                 icon = UiR.drawable.ic_chart,
@@ -120,7 +123,12 @@ fun MalportfoljContent(
 }
 
 @Composable
-private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> Unit, onOpenRiskProfile: () -> Unit) {
+private fun ColumnScope.TargetBody(
+    view: TargetPortfolioView,
+    onNewMoney: () -> Unit,
+    onOpenRiskProfile: () -> Unit,
+    onKeepOutsideTarget: (fundId: String, kept: Boolean) -> Unit
+) {
     val snapshot = view.snapshot
     SectionCard(title = stringResource(R.string.malportfolj_card_title), modifier = Modifier.fillMaxWidth()) {
         when (val status = view.status) {
@@ -170,8 +178,19 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
     )
 
     view.move?.takeIf { view.showMove }?.let { move ->
-        MoveCard(move)
+        MoveCard(move, onKeep = { onKeepOutsideTarget(it, true) })
         ItemRowText(title = null, subtitle = stringResource(R.string.move_explain))
+    }
+
+    // Innehav utanför målet som behålls (issue #356): eget kort, även när flytten är klar, med "Sälj ändå" som ångrar.
+    view.move?.kept?.takeIf { it.isNotEmpty() }?.let { kept ->
+        SectionCard(title = stringResource(R.string.move_kept_title), modifier = Modifier.fillMaxWidth()) {
+            kept.forEachIndexed { index, holding ->
+                if (index > 0) AppDivider()
+                OutsideTargetRow(holding, action = stringResource(R.string.move_sell_anyway), onAction = { onKeepOutsideTarget(holding.fund.fundId, false) })
+            }
+        }
+        ItemRowText(title = null, subtitle = stringResource(R.string.move_kept_explain))
     }
 
     // Målet mot riskprofilen (HEM-20): riskkortet med målet i stället för innehaven – en upplysning, inget förslag.
@@ -202,8 +221,7 @@ private fun ColumnScope.TargetBody(view: TargetPortfolioView, onNewMoney: () -> 
  * mening per sålt byte, en fond utan kurs nämnd, och sist innehaven som är kvar att sälja med sina värden.
  */
 @Composable
-private fun MoveCard(move: MoveProgressCalc.Result) {
-    val amountStyle = MonoAmountStyle.merge(AppTheme.typography.body)
+private fun MoveCard(move: MoveProgressCalc.Result, onKeep: (fundId: String) -> Unit) {
     SectionCard(title = stringResource(R.string.move_title), modifier = Modifier.fillMaxWidth()) {
         val movedLabel = stringResource(R.string.move_moved)
         val percent = move.movedPercent
@@ -248,16 +266,28 @@ private fun MoveCard(move: MoveProgressCalc.Result) {
             AppDivider()
             Text(stringResource(R.string.move_left), style = AppTheme.typography.itemTitle, modifier = Modifier.semantics { heading() })
             move.left.forEach { holding ->
-                ItemRow(
-                    title = holding.fund.name,
-                    modifier = Modifier.semantics(mergeDescendants = true) {}.copyableFundName(holding.fund.name),
-                    trailing = holding.currentValue?.let { value ->
-                        { Text(MoneyFormat.kr(value), style = amountStyle) }
-                    }
-                )
+                OutsideTargetRow(holding, action = stringResource(R.string.move_keep), onAction = { onKeep(holding.fund.fundId) })
             }
         }
     }
+}
+
+/**
+ * Ett innehav utanför målet med sitt värde och en textknapp – **Behåll** i Flytten, **Sälj ändå** bland de behållna
+ * (issue #356). Värdet uteblir när kursen saknas.
+ */
+@Composable
+private fun OutsideTargetRow(holding: Holding, action: String, onAction: () -> Unit) {
+    ItemRow(
+        title = holding.fund.name,
+        modifier = Modifier.copyableFundName(holding.fund.name),
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                holding.currentValue?.let { value -> Text(MoneyFormat.kr(value), style = MonoAmountStyle.merge(AppTheme.typography.body)) }
+                AppButton(text = action, onClick = onAction, variant = ButtonVariant.Text, compact = true)
+            }
+        }
+    )
 }
 
 /**

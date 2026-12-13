@@ -231,7 +231,8 @@ service cloud.firestore {
         && nullOrShort(field('fundSearchChoice'))
         && nullOrShort(field('tradingPlatform'))
         && nullOrBool(field('switchPlanEnabled'))
-        && nullOrInt(field('rebalanceDismissedAtEpochDay'));
+        && nullOrInt(field('rebalanceDismissedAtEpochDay'))
+        && nullOrList(field('keptOutsideTargetFundIds'), 1000);
     }
 
     // ---- Sökvägarna ----

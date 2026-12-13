@@ -60,10 +60,10 @@ class MalportfoljContentTest {
         )
     )
 
-    private fun view(snapshot: TargetPortfolioSnapshot, pending: List<SwitchPlanCalc.PendingProceeds> = emptyList()) = TargetPortfolioView(
+    private fun view(snapshot: TargetPortfolioSnapshot, pending: List<SwitchPlanCalc.PendingProceeds> = emptyList(), kept: Set<String> = emptySet()) = TargetPortfolioView(
         snapshot,
         snapshot.target?.let { snapshot.status() },
-        MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending)
+        MoveProgressCalc.compute(snapshot.target, snapshot.holdings, pending, kept)
     )
 
     /**
@@ -71,7 +71,7 @@ class MalportfoljContentTest {
      * kvar att sälja Svensk Räntefond 5 000, Tillväxtmarknader Index 21 900 och Sverige Småbolag 24 700 kr,
      * och Europa Aktiefond såld för 12 000 kr den 1 december utan köp → 56 % (på väg i nämnaren).
      */
-    private fun moveView(stage: MoveStage = MoveStage.MIDWAY, withoutPrice: Set<String> = emptySet()): TargetPortfolioView {
+    private fun moveView(stage: MoveStage = MoveStage.MIDWAY, withoutPrice: Set<String> = emptySet(), kept: Set<String> = emptySet()): TargetPortfolioView {
         val values = when (stage) {
             MoveStage.MIDWAY -> mapOf("NGI" to 59_000.0, "GHI" to 25_200.0, "SRF" to 5_000.0, "TMI" to 21_900.0, "SSB" to 24_700.0)
             MoveStage.NEARLY -> mapOf("NGI" to 110_000.0, "GHI" to 30_300.0, "SRF" to 5_000.0)
@@ -93,7 +93,7 @@ class MalportfoljContentTest {
         } else {
             emptyList()
         }
-        return view(TargetPortfolioSnapshot.of(target, funds, transactions, prices), pending)
+        return view(TargetPortfolioSnapshot.of(target, funds, transactions, prices), pending, kept)
     }
 
     private enum class MoveStage { MIDWAY, NEARLY, DONE }
@@ -188,6 +188,35 @@ class MalportfoljContentTest {
         composeRule.onNodeWithText("Mål mot nuläge", substring = true).assertExists()
         composeRule.onNodeWithText("Flytten", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Äger du samma fond hos båda bankerna", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Behall pa en fond kvar att salja skickar fonden (issue 356)`() {
+        var kept: Pair<String, Boolean>? = null
+        composeRule.setContent { FonderTheme { MalportfoljContent(state = state(moveView(MoveStage.NEARLY)), onKeepOutsideTarget = { id, k -> kept = id to k }) } }
+
+        composeRule.onNodeWithText("Behåll").performScrollTo().performClick()
+        assertEquals("SRF" to true, kept)
+    }
+
+    @Test
+    fun `en behallen fond star i eget kort med Salj anda och flytten ar klar (issue 356)`() {
+        var kept: Pair<String, Boolean>? = null
+        composeRule.setContent {
+            FonderTheme { MalportfoljContent(state = state(moveView(MoveStage.NEARLY, kept = setOf("SRF"))), onKeepOutsideTarget = { id, k -> kept = id to k }) }
+        }
+
+        composeRule.onNodeWithText("Flytten", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Behålls utanför målet", substring = true).performScrollTo().assertExists()
+        composeRule.onNodeWithText("Svensk Räntefond", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("De här fonderna har du valt att ha kvar", substring = true).assertExists()
+        composeRule.onNodeWithText("Sälj ändå").performScrollTo().performClick()
+        assertEquals("SRF" to false, kept)
+    }
+
+    @Test
+    fun `skärmdump med en behållen fond`() = composeRule.captureLightAndDark("Malportfolj_kept") {
+        MalportfoljContent(state = state(moveView(MoveStage.NEARLY, kept = setOf("SRF"))))
     }
 
     @Test

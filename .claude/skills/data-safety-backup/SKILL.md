@@ -55,7 +55,8 @@ ett fel i den härledda cachen loggas och inte fäller återställningen) och re
 (`switchPlanEnabled`, #352, SET-14 – default falskt, alltid skrivet vid återställning; planmarkören
 `switchPlanEmptiedAtEpochMillis` är driftstatus och ingår inte) och dagen ombalanseringsrådet avstods
 (`rebalanceDismissedAtEpochDay`, #351, ANA-17 – null = inte avstått; nollställs när målportföljen sparas eller tas
-bort).
+bort) och innehaven utanför målet som behålls (`keptOutsideTargetFundIds`, #356, HEM-19 – lista med `fundId`, saknad
+= inga; rules `nullOrList(…, 1000)`, elementen bara i `FonderRules` som `PatternList`).
 
 **Ingår inte, med avsikt:** `fund_prices`, `fx_rates`, `fund_metadata` och fondernas innehavsdata
 `fund_exposures`/`fund_exposure_fetches` (bolag, länder och branscher ur Avanza, #307). Härledd cache som

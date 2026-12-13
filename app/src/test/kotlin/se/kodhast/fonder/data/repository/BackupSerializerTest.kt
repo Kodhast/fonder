@@ -127,7 +127,8 @@ class BackupSerializerTest {
                 "formatVersion", "exportedAtEpochMillis", "funds", "transactions",
                 "suggestionRecords", "switchWatches", "suggestionDismissals", "riskProfile", "accountType",
                 "themeMode", "chosenBenchmarkIsin", "switchWatchTtlDays", "notificationsEnabled", "targetPortfolio",
-                "fundSearchChoice", "tradingPlatform", "switchPlanEnabled", "rebalanceDismissedAtEpochDay"
+                "fundSearchChoice", "tradingPlatform", "switchPlanEnabled", "rebalanceDismissedAtEpochDay",
+                "keptOutsideTargetFundIds"
             ),
             root.keys
         )
@@ -248,6 +249,18 @@ class BackupSerializerTest {
         assertFalse(utanVal.contains("rebalanceDismissedAtEpochDay"))
         val gammal = BackupSerializer.decode(utanVal).getOrThrow()
         assertNull(gammal.rebalanceDismissedAtEpochDay)
+        assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
+    }
+
+    @Test
+    fun `behallna innehav overlever och en aldre fil utan dem lases som inga`() {
+        // Issue #356: ett val, därför i kontraktet; saknad nyckel = inga behålls, samma formatversion.
+        assertEquals(listOf("SE0000000005"), BackupSerializer.decode(BackupSerializer.encode(fullBackupPayload())).getOrThrow().keptOutsideTargetFundIds)
+
+        val utanVal = BackupSerializer.encode(fullBackupPayload()).replace(Regex(",\\s*\"keptOutsideTargetFundIds\": \\[[^\\]]*\\]"), "")
+        assertFalse(utanVal.contains("keptOutsideTargetFundIds"))
+        val gammal = BackupSerializer.decode(utanVal).getOrThrow()
+        assertEquals(emptyList<String>(), gammal.keptOutsideTargetFundIds)
         assertEquals(BackupPayload.FORMAT_VERSION, gammal.formatVersion)
     }
 
@@ -544,7 +557,8 @@ class BackupSerializerTest {
             fundSearchChoice = null,
             tradingPlatform = null,
             switchPlanEnabled = false,
-            rebalanceDismissedAtEpochDay = null
+            rebalanceDismissedAtEpochDay = null,
+            keptOutsideTargetFundIds = emptyList()
         )
 
         assertFalse("filen får inte bära klassnamn", text.contains("se.partee71") || text.contains("se.kodhast"))
@@ -565,6 +579,6 @@ class BackupSerializerTest {
         val INSTRUMENT_KEYS = setOf("instrumentType", "manualFeePercent")
 
         /** Toppnivåfält som tillkommit efter filen i testet ovan, alla med default. */
-        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform", "switchPlanEnabled", "rebalanceDismissedAtEpochDay")
+        val FIELDS_AFTER_253 = setOf("notificationsEnabled", "targetPortfolio", "fundSearchChoice", "tradingPlatform", "switchPlanEnabled", "rebalanceDismissedAtEpochDay", "keptOutsideTargetFundIds")
     }
 }

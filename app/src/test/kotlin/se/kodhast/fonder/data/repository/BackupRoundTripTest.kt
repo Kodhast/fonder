@@ -215,6 +215,8 @@ class BackupRoundTripTest {
         preferences.setSwitchPlanEnabled(true)
         // Avstått ombalanseringsråd (ANA-17, issue #351) — ett val, efter målet (som nollställer det).
         preferences.setRebalanceDismissedAtEpochDay(20_790L)
+        // Ett innehav utanför målet som behålls (HEM-19, issue #356) — ett val.
+        preferences.setKeptOutsideTarget("SE0000000005", kept = true)
     }
 
     @Test
@@ -232,6 +234,7 @@ class BackupRoundTripTest {
         preferences.setTradingPlatform(TradingPlatform.HANDELSBANKEN)
         preferences.setSwitchPlanEnabled(false)
         preferences.setRebalanceDismissedAtEpochDay(null)
+        preferences.setKeptOutsideTarget("SE0000000005", kept = false)
 
         val summary = backup.restore(json).getOrThrow()
 
@@ -347,6 +350,7 @@ class BackupRoundTripTest {
         assertEquals(TradingPlatform.AVANZA, preferences.tradingPlatform.first())
         assertTrue(preferences.switchPlanEnabled.first())
         assertEquals(20_790L, preferences.rebalanceDismissedAtEpochDay.first())
+        assertEquals(setOf("SE0000000005"), preferences.keptOutsideTargetFundIds.first())
         val target = preferences.targetPortfolio.first()
         assertEquals(TARGET, target)
         assertEquals(listOf("SHB0000442", "LU0055631609", "SE0009999999"), target?.weights?.map { it.fundId })

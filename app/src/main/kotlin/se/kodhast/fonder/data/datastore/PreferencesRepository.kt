@@ -305,6 +305,21 @@ class PreferencesRepository @Inject constructor(
     }
 
     /**
+     * Innehaven utanför målet som användaren behåller (HEM-19, issue #356): de räknas inte som kvar att sälja i Flytten,
+     * så att en fond man har kvar med flit inte spärrar säljrådet (ANA-17). Gäller bara med ett mål; en fond som sedan
+     * läggs in i målet räknas som i målet. Tom = inga.
+     */
+    val keptOutsideTargetFundIds: Flow<Set<String>> = settings.map { it.keptOutsideTargetFundIds.toSet() }.distinctUntilChanged()
+
+    /** Behåller [fundId] utanför målet ([kept] = true) eller tar med den i flytten igen ("Sälj ändå"). */
+    suspend fun setKeptOutsideTarget(fundId: String, kept: Boolean) {
+        val current = keptOutsideTargetFundIds.first()
+        val next = if (kept) current + fundId else current - fundId
+        if (next == current) return
+        writeSetting(AppSettingsFields.KEPT_OUTSIDE_TARGET_FUND_IDS, AppSettings(keptOutsideTargetFundIds = next.sorted()))
+    }
+
+    /**
      * Kontotypen fondinnehaven ligger i (SET-4, issue #70), null om inget val gjorts —
      * bytesplanen (HEM-8) ges då aldrig, appen gissar aldrig kontotyp. Genuin användardata,
      * samma kategori som [riskProfile] — ingår i backup-kontraktet (NFR-1), se

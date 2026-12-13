@@ -161,7 +161,13 @@ class FonderRulesParityTest {
             }
 
             is Rule.ListMax -> {
-                assertEquals(path, rule.max, (check as? Check.ListOf)?.max)
+                // En lista med objekt (ListOf) eller med texter (PatternList); elementen kan rules inte gå igenom.
+                val max = when (check) {
+                    is Check.ListOf -> check.max
+                    is Check.PatternList -> check.max
+                    else -> null
+                }
+                assertEquals(path, rule.max, max)
                 return
             }
 

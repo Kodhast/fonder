@@ -129,7 +129,12 @@ data class BackupPayload(
      * (gäller i 30 dagar), därför med. Default null, så en fil från före rådet läses som "inte avstått" utan att
      * [FORMAT_VERSION] höjs.
      */
-    val rebalanceDismissedAtEpochDay: Long? = null
+    val rebalanceDismissedAtEpochDay: Long? = null,
+    /**
+     * Innehaven utanför målet som användaren behåller (HEM-19, issue #356) — ett **val**, därför med. Default tom,
+     * så en fil från före valet läses som "inga behålls" utan att [FORMAT_VERSION] höjs.
+     */
+    val keptOutsideTargetFundIds: List<String> = emptyList()
 ) {
     companion object {
         /**
