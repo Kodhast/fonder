@@ -30,7 +30,6 @@ import se.kodhast.fonder.ui.components.StatusDot
 import se.kodhast.fonder.ui.components.TotalCard
 import se.kodhast.fonder.ui.components.copyableFundName
 import se.kodhast.fonder.ui.components.statusTriggerMessages
-import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ChartValueAxis
 import se.kodhast.fonder.ui.diagram.FundLineChart
 import se.kodhast.fonder.ui.theme.Copper
@@ -61,6 +60,7 @@ fun HemScreen(
     onImportHoldings: () -> Unit = {},
     onOpenSwitchWatch: (Long) -> Unit = {},
     onSetTargetPortfolio: () -> Unit = {},
+    onOpenJamforelse: () -> Unit = {},
     viewModel: HemViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -76,6 +76,7 @@ fun HemScreen(
         onImportHoldings = onImportHoldings,
         onOpenSwitchWatch = onOpenSwitchWatch,
         onSetTargetPortfolio = onSetTargetPortfolio,
+        onOpenJamforelse = onOpenJamforelse,
         modifier = modifier
     )
 }
@@ -98,7 +99,8 @@ fun HemContent(
     onWatchFund: () -> Unit = {},
     onImportHoldings: () -> Unit = {},
     onOpenSwitchWatch: (Long) -> Unit = {},
-    onSetTargetPortfolio: () -> Unit = {}
+    onSetTargetPortfolio: () -> Unit = {},
+    onOpenJamforelse: () -> Unit = {}
 ) {
     EntityDetailScreen(
         state = state.portfolio,
@@ -148,7 +150,7 @@ fun HemContent(
             onOpenSwitchWatch = onOpenSwitchWatch,
             onSetTargetPortfolio = onSetTargetPortfolio
         )
-        ReturnChartCard(portfolio = portfolio, fetchingBenchmark = state.benchmarkWorking)
+        ReturnChartCard(portfolio = portfolio, onOpenJamforelse = onOpenJamforelse)
         PerformanceCard(performance = portfolio.performance)
         AnalysisSummaryCard(summary = portfolio.analysisSummary, onFundClick = onFundClick)
         FeeCard(summary = portfolio.feeSummary, fetching = state.metadataWorking, onFundClick = onFundClick)
@@ -222,14 +224,7 @@ private fun PerformanceCard(performance: PortfolioPerformanceCalc.PortfolioPerfo
 }
 
 /**
- * Under den här andelen oklassificerat värde sägs ingenting: en blandning som vilar på 95 % av
- * portföljen är i praktiken exakt, och en notis om varje blandfond hade blivit brus.
- */
-private const val UNCLASSIFIED_NOTICE_THRESHOLD = 0.10
-
-/**
- * Portföljens **tidsviktade** avkastning i procent över tid (HEM-9, issue #96/#116) med
- * indexjämförelsen som skuggportfölj (HEM-10) — samma delade [FundLineChart] som Fonddetalj
+ * Portföljens **tidsviktade** avkastning i procent över tid (HEM-9, issue #96/#116) — samma delade [FundLineChart] som Fonddetalj
  * (regel 4), i procentläge ([ChartValueAxis.PROCENT]) så y-axeln alltid visar nollinjen och
  * serierna inte indexeras.
  *
@@ -238,12 +233,11 @@ private const val UNCLASSIFIED_NOTICE_THRESHOLD = 0.10
  * det rakt ut i stället för att låta läsaren upptäcka det. Köpdagarna markeras fortfarande — de
  * flyttar inte längre kurvan, men de är det som förklarar varför de två siffrorna skiljer sig.
  *
- * Tre olika "det går inte"-lägen hålls isär i stället för att bakas ihop till ett tomt diagram:
- * ingen kurva alls (för lite historik), en kurva utan jämförelse (referensfonden inte hämtad än)
- * och en kurva räknad utan något innehav en viss dag (HEM-2:s delvis osäker).
+ * Jämförelsen mot ränta, börsen och världsindex har en egen skärm (HEM-10, issue #359); kortet
+ * visar bara portföljens egen kurva och en länk dit, utan siffra.
  */
 @Composable
-private fun ReturnChartCard(portfolio: HemPortfolio, fetchingBenchmark: Boolean) {
+private fun ReturnChartCard(portfolio: HemPortfolio, onOpenJamforelse: () -> Unit) {
     SectionCard(title = stringResource(R.string.hem_return_chart_title), modifier = Modifier.fillMaxWidth()) {
         if (portfolio.returnSeries.isEmpty) {
             Text(
@@ -251,14 +245,21 @@ private fun ReturnChartCard(portfolio: HemPortfolio, fetchingBenchmark: Boolean)
                 style = AppTheme.typography.itemSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            return@SectionCard
+        } else {
+            ReturnChart(portfolio)
         }
-        val benchmark = portfolio.benchmarkSeries
+        AppDivider(modifier = Modifier.padding(top = Spacing.s))
+        ItemRow(title = stringResource(R.string.hem_open_jamforelse), navigates = true, onClick = onOpenJamforelse)
+    }
+}
+
+@Composable
+private fun ReturnChart(portfolio: HemPortfolio) {
+    Column {
         FundLineChart(
             points = portfolio.returnSeries.points,
             purchaseEpochDays = portfolio.purchaseEpochDays,
             primaryLabel = stringResource(R.string.hem_return_chart_series_portfolio),
-            comparisonSeries = benchmark?.let { listOf(ChartSeries(it.fundName, it.points)) }.orEmpty(),
             valueAxis = ChartValueAxis.PROCENT
         )
         Text(
@@ -267,33 +268,6 @@ private fun ReturnChartCard(portfolio: HemPortfolio, fetchingBenchmark: Boolean)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = Spacing.s)
         )
-        Text(
-            when {
-                benchmark != null -> stringResource(R.string.format_hem_return_chart_benchmark_explain, benchmark.fundName)
-
-                // "Vet inte än" ser annars ut som "vet inte" (ANA-4-principen).
-                fetchingBenchmark -> stringResource(R.string.hem_return_chart_benchmark_fetching)
-
-                else -> stringResource(R.string.hem_return_chart_benchmark_missing)
-            },
-            style = AppTheme.typography.itemSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = Spacing.xs)
-        )
-        // Vikterna vilar bara på det värde som gick att klassificera som aktier eller
-        // räntor. Är resten stor är blandningen en grov approximation, och det ska synas
-        // (HEM-10) — inte döljas bakom en exakt procentsats i teckenförklaringen.
-        if (benchmark != null && benchmark.unclassifiedFraction >= UNCLASSIFIED_NOTICE_THRESHOLD) {
-            Text(
-                stringResource(
-                    R.string.format_hem_return_chart_benchmark_unclassified,
-                    MoneyFormat.percent(benchmark.unclassifiedFraction)
-                ),
-                style = AppTheme.typography.itemSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Spacing.xs)
-            )
-        }
         if (portfolio.returnSeries.partial) {
             Text(
                 stringResource(R.string.hem_return_chart_partial),

@@ -10,7 +10,6 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.cash.turbine.test
 import java.time.LocalDate
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,12 +40,9 @@ import se.kodhast.fonder.data.repository.BackupPayload
 import se.kodhast.fonder.data.repository.BackupSerializer
 import se.kodhast.fonder.data.repository.BackupStatusRepository
 import se.kodhast.fonder.data.repository.FakeBackupRepository
-import se.kodhast.fonder.data.repository.FakeCachedPriceRepository
 import se.kodhast.fonder.data.repository.FakeFundMetadataDao
-import se.kodhast.fonder.data.repository.FakeFundMetadataRepository
 import se.kodhast.fonder.data.repository.FakeTransactionRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
-import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.RestoreSummary
 import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
@@ -55,10 +51,8 @@ import se.kodhast.fonder.domain.model.DecisionNoticeLog
 import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.model.FundCatalog
 import se.kodhast.fonder.domain.model.FundFilterVocabulary
-import se.kodhast.fonder.domain.model.FundMetadata
 import se.kodhast.fonder.domain.model.FundPrice
 import se.kodhast.fonder.domain.model.FundScreenQuery
-import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
@@ -84,7 +78,7 @@ class SettingsViewModelTest {
         }
     }
 
-    /** Räknar bl.a. manuella uppdateringar (SET-2) och referensfondsskanningar (HEM-10, issue #102). */
+    /** Räknar bl.a. manuella uppdateringar (SET-2). */
     private val fakeScheduler = FakeFundPriceRefreshScheduler()
 
     private val fakeBackupRepo = FakeBackupRepository()
@@ -106,19 +100,10 @@ class SettingsViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    /** Slår upp ISIN för en katalogfond utan ett — null = fonden går inte att jämföra mot (issue #102). */
-    private var isinByFundId: Map<String, String> = emptyMap()
-
-    private val fakeFundPriceRepo = object : FundPriceRepository by FakeCachedPriceRepository() {
-        override suspend fun lookupIsin(fundId: String): String? = isinByFundId[fundId]
-    }
-
-    private val fakeFundMetadataRepo = FakeFundMetadataRepository()
-
     /** Metadatacachen bankbytet tömmer (SET-13) — räknar tömningarna. */
     private val fakeFundMetadataDao = FakeFundMetadataDao()
 
-    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, fakeFundPriceRepo, fakeFundMetadataRepo, BackupStatusRepository(preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
+    private fun viewModel(preferences: PreferencesRepository = testPreferences(dataStore)) = SettingsViewModel(preferences, fakeTransactionRepo, fakeScheduler, fakeBackupRepo, BackupStatusRepository(preferences), TradingPlatformSwitch(preferences, fakeFundMetadataDao))
 
     @Test
     fun `clearDatabase anropar repository och satter databaseCleared i uiState`() = runTest(dispatcher) {
@@ -558,148 +543,6 @@ class SettingsViewModelTest {
         assertEquals(0, fakeScheduler.switchPlanScans)
     }
 
-    // --- Val av jämförelsefond (HEM-10, issue #102) ---
-
-    @Test
-    fun `valt referens-ISIN sparas och startar en skanning`() = runTest(dispatcher) {
-        val preferences = testPreferences(dataStore)
-        fakeFundMetadataRepo.metadataByIsin = mapOf("SE0011527613" to benchmarkMetadata())
-        val vm = viewModel(preferences)
-
-        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "SHB1", name = "Global Index", isin = "SE0011527613")))
-        advanceUntilIdle()
-
-        assertEquals("SE0011527613", preferences.chosenBenchmarkIsin.first())
-        // Utan skanningen hade den valda fondens historik dröjt till nästa backstop (issue #88).
-        assertEquals(1, fakeScheduler.benchmarkScans)
-    }
-
-    @Test
-    fun `en katalogfond utan ISIN slas upp innan den sparas`() = runTest(dispatcher) {
-        // Katalogens träffar saknar ISIN — hela jämförelsekedjan är ISIN-nycklad.
-        val preferences = testPreferences(dataStore)
-        isinByFundId = mapOf("SHB1" to "SE0011527613")
-        val vm = viewModel(preferences)
-
-        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "SHB1", name = "Global Index", isin = null)))
-        advanceUntilIdle()
-
-        assertEquals("SE0011527613", preferences.chosenBenchmarkIsin.first())
-    }
-
-    @Test
-    fun `en fond vars ISIN inte gar att sla upp sparas inte alls`() = runTest(dispatcher) {
-        // Ett sparat fond-id som inget annat lager kan använda hade gett ett val som såg gjort
-        // ut men aldrig gav en kurva.
-        val preferences = testPreferences(dataStore)
-        val vm = viewModel(preferences)
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "SHB1", name = "Fond utan ISIN", isin = null)))
-            advanceUntilIdle()
-            var state = awaitItem()
-            while (!state.benchmarkPickFailed) state = awaitItem()
-
-            assertTrue(state.benchmarkPickFailed)
-            assertNull(preferences.chosenBenchmarkIsin.first())
-            assertEquals(0, fakeScheduler.benchmarkScans)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `rensat val faller tillbaka pa appens referens`() = runTest(dispatcher) {
-        val preferences = testPreferences(dataStore)
-        preferences.setChosenBenchmarkIsin("SE0011527613")
-        val vm = viewModel(preferences)
-
-        vm.onEvent(SettingsEvent.ClearBenchmark)
-        advanceUntilIdle()
-
-        assertNull(preferences.chosenBenchmarkIsin.first())
-    }
-
-    @Test
-    fun `det egna valet visas med fondens namn ur cachen`() = runTest(dispatcher) {
-        val preferences = testPreferences(dataStore)
-        fakeFundMetadataRepo.metadataByIsin = mapOf("SE0011527613" to benchmarkMetadata())
-        preferences.setChosenBenchmarkIsin("SE0011527613")
-        val vm = viewModel(preferences)
-
-        vm.uiState.test {
-            var state = awaitItem()
-            while (state.chosenBenchmarkName == null) state = awaitItem()
-
-            assertEquals("Global Index", state.chosenBenchmarkName)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `en vald ETF som inte bevakas visas med sitt namn, inte sitt ISIN`() = runTest(dispatcher) {
-        // HEM-10: metadatacachen har bara bevakade ETF:er; den valda slås upp innan valet sparas.
-        val preferences = testPreferences(dataStore)
-        fakeFundMetadataRepo.etfFactsByIsin = mapOf("IE0000NT1001" to benchmarkMetadata().copy(isin = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF"))
-        val vm = viewModel(preferences)
-
-        vm.uiState.test {
-            awaitItem()
-            vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)))
-            advanceUntilIdle()
-            var state = awaitItem()
-            while (state.chosenBenchmarkName == null) state = awaitItem()
-
-            assertEquals("Nordisk Teknik 100 UCITS ETF", state.chosenBenchmarkName)
-            assertEquals("IE0000NT1001", preferences.chosenBenchmarkIsin.first())
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
-    @Test
-    fun `ett senare val av jämförelsefond skrivs inte över av ett långsamt ETF-uppslag`() = runTest(dispatcher) {
-        val preferences = testPreferences(dataStore)
-        val gate = CompletableDeferred<Unit>()
-        fakeFundMetadataRepo.beforeCacheEtfFacts = { gate.await() }
-        val vm = viewModel(preferences)
-
-        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)))
-        advanceUntilIdle()
-        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "SE0000NGI001", name = "Nordisk Global Index A", isin = "SE0000NGI001")))
-        advanceUntilIdle()
-        gate.complete(Unit)
-        advanceUntilIdle()
-
-        assertEquals("SE0000NGI001", preferences.chosenBenchmarkIsin.first())
-    }
-
-    @Test
-    fun `en ETF sparas som jämförelsefond även när uppslaget av namnet kastar`() = runTest(dispatcher) {
-        val preferences = testPreferences(dataStore)
-        fakeFundMetadataRepo.beforeCacheEtfFacts = { throw IllegalStateException("databasen låst") }
-        val vm = viewModel(preferences)
-
-        vm.onEvent(SettingsEvent.ChooseBenchmark(Fund(fundId = "IE0000NT1001", name = "Nordisk Teknik 100 UCITS ETF", isin = "IE0000NT1001", instrumentType = InstrumentType.ETF)))
-        advanceUntilIdle()
-
-        assertEquals("IE0000NT1001", preferences.chosenBenchmarkIsin.first())
-    }
-
-    @Test
-    fun `ett val vars namn inte finns i cachen visas som ISIN, aldrig tomt`() = runTest(dispatcher) {
-        val preferences = testPreferences(dataStore)
-        preferences.setChosenBenchmarkIsin("SE0011527613")
-        val vm = viewModel(preferences)
-
-        vm.uiState.test {
-            var state = awaitItem()
-            while (state.chosenBenchmarkName == null) state = awaitItem()
-
-            assertEquals("SE0011527613", state.chosenBenchmarkName)
-            cancelAndIgnoreRemainingEvents()
-        }
-    }
-
     // --- Senaste säkerhetskopia (SET-6, HEM-12) ---
 
     /** Väntar tills en säkerhetskopia är antecknad och knapparna släppts. */
@@ -824,12 +667,6 @@ class SettingsViewModelTest {
         transactions = (1..count).map { i ->
             Transaction(id = i.toLong(), fundId = "SHB1", type = TransactionType.KOP, epochDay = 19_000L + i, shares = 1.0, pricePerShare = 100.0)
         }
-    )
-
-    private fun benchmarkMetadata() = FundMetadata(
-        isin = "SE0011527613", name = "Global Index", orderbookId = "1", totalFee = 0.2, managementFee = 0.2,
-        category = null, fundType = "Aktiefond", companyName = null, risk = 5, indexFund = true,
-        startDateEpochDay = null, minimumBuy = null, tags = emptyList()
     )
 
     /** Orsaken till ett misslyckat backup-meddelande (NFR-6), eller `null` för ett lyckat. */

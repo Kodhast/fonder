@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -131,6 +133,18 @@ private fun CardsAndBadges() = Column(verticalArrangement = Arrangement.spacedBy
     }
     Label("FollowedToggleRow")
     FollowedToggleRow(followed = followed, onFollowedChange = { followed = it })
+    Label("SelectableRow")
+    var reference by remember { mutableIntStateOf(0) }
+    Column(Modifier.selectableGroup()) {
+        listOf("Ränta" to 9_870.0, "Stockholmsbörsen" to -1_240.0).forEachIndexed { index, (label, kr) ->
+            SelectableRow(selected = reference == index, onClick = { reference = index }, description = label) {
+                PeriodRow(label = label, amount = kr, fraction = null, modifier = Modifier.weight(1f))
+            }
+        }
+        SelectableRow(selected = false, onClick = {}, description = "Världsindex", enabled = false) {
+            PeriodRow(label = "Världsindex", amount = null, fraction = null, insufficientText = "Historiken räcker inte", modifier = Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable

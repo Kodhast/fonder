@@ -73,6 +73,7 @@ class FonderNavHostTest {
         HandelserKey -> "transaktioner"
         SettingsKey -> "settings"
         FacitKey -> "facit"
+        JamforelseKey -> "jamforelse"
         is TransactionFormKey -> "transaction-form"
         ImportOrdersKey -> "import-orders"
         ImportHoldingsKey -> "import-holdings"
@@ -137,6 +138,7 @@ class FonderNavHostTest {
 
     private fun subTitle(key: AppKey): String? = when (key) {
         FacitKey -> "Facit"
+        JamforelseKey -> "Jämförelse"
         ImportHoldingsKey -> "Importera innehav"
         ImportOrdersKey -> "Importera transaktioner"
         is SwitchWatchKey -> "Pågående byte"
@@ -401,6 +403,21 @@ class FonderNavHostTest {
         assertTabChrome(visible = false)
         composeRule.onNodeWithContentDescription("Tillbaka").performClick()
         assertOnScreen("beslut")
+        assertTabChrome(visible = true)
+    }
+
+    @Test
+    fun `Jämförelse är en skärm i stacken under Översikt med bakåtpil`() {
+        // Issue #359: Översiktens länk "Jämför med ränta och börsen" öppnar Jämförelse ovanpå fliken.
+        setShell()
+
+        composeRule.runOnUiThread { backStack.push(JamforelseKey) }
+
+        assertOnScreen("jamforelse")
+        composeRule.onNodeWithText("Jämförelse").assertIsDisplayed()
+        assertTabChrome(visible = false)
+        composeRule.onNodeWithContentDescription("Tillbaka").performClick()
+        assertOnScreen("hem")
         assertTabChrome(visible = true)
     }
 

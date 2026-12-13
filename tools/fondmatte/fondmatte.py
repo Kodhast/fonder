@@ -1099,6 +1099,71 @@ def finite_or_none(value):
     return value
 
 
+def reference_comparison(transactions: list[Transaction], prices: Prices, start: date, end: date, components: list[tuple[str, float]]) -> dict:
+    """Portföljen mot en referens under perioden [start, end], som appens ReferenceComparisonCalc (issue #359).
+
+    Skuggportföljen köper referensen för portföljens värde på `start` och speglar sedan varje köp och sälj
+    efter `start` med samma belopp samma dag (fee 0). Kronorna är portföljens värde på `end` minus skuggans,
+    procentenheterna skillnaden mellan de två tidsviktade avkastningarna över [start, end]. None när
+    referensen saknar kurs på eller före en dag den måste handla.
+    """
+    portfolio_funds = {t.fund for t in transactions}
+    own = Prices({f: v for f, v in prices.series.items() if f in portfolio_funds})
+    twr_end, partial_end = time_weighted_return(transactions, own, end)
+    twr_start, partial_start = time_weighted_return(transactions, own, start)
+    portfolio_return = (1.0 + twr_end) / (1.0 + twr_start) - 1.0
+    opening, opening_partial = market_value(transactions, own, start)
+
+    ref_prices = Prices({f: prices.series[f] for f, _ in components})
+    shadow: list[Transaction] = []
+    for fund, weight in components:
+        nav = ref_prices.nav(fund, start)
+        if nav is None or nav <= 0:
+            return {"available": False}
+        shadow.append(Transaction(day=start, fund=fund, kind="BUY", units=opening * weight / nav, price=nav))
+        for t in transactions:
+            if start < t.day <= end:
+                nav = ref_prices.nav(fund, t.day)
+                if nav is None or nav <= 0:
+                    return {"available": False}
+                shadow.append(Transaction(day=t.day, fund=fund, kind=t.kind, units=t.amount * weight / nav, price=nav))
+    shadow.sort(key=lambda t: t.day)
+    reference_return, _ = time_weighted_return(shadow, ref_prices, end)
+    actual_end, actual_partial = market_value(transactions, own, end)
+    # Skuggans andelar summeras med tecken, utan kapning vid innehavet: ett byte efter att portföljen slagit
+    # referensen säljer fler kronor än skuggan har, och sälj och köp samma dag ska ta ut varandra.
+    shadow_units: dict[str, float] = {}
+    for t in shadow:
+        if t.day <= end:
+            shadow_units[t.fund] = shadow_units.get(t.fund, 0.0) + (t.units if t.kind == "BUY" else -t.units)
+    shadow_end = sum(u * (ref_prices.nav(f, end) or 0.0) for f, u in shadow_units.items())
+    return {
+        "available": True,
+        "opening_value": opening,
+        "portfolio_return": portfolio_return,
+        "reference_return": reference_return,
+        "difference_fraction": portfolio_return - reference_return,
+        "actual_end_value": actual_end,
+        "shadow_end_value": shadow_end,
+        "difference_kr": actual_end - shadow_end,
+        "partial": opening_partial or actual_partial or partial_end or partial_start,
+    }
+
+
+def comparison_golden(fixture: dict) -> dict:
+    transactions, prices, end = parse_fixture(fixture)
+    try:
+        cases = fixture["comparison"]
+        return {
+            c["name"]: reference_comparison(
+                transactions, prices, date.fromisoformat(c["start"]), end, [(r["fund"], float(r["weight"])) for r in c["reference"]]
+            )
+            for c in cases
+        }
+    except KeyError as e:
+        raise FixtureError(f"fältet {e} saknas (comparison: name, start, reference med fund och weight)") from None
+
+
 class FixtureError(Exception):
     """Fel i fixturen – skiljs från fel i beräkningskoden, som ska synas som de är."""
 
@@ -1119,6 +1184,8 @@ def parse_fixture(fixture: dict) -> tuple[list[Transaction], Prices, date]:
 
 
 def golden(fixture: dict) -> dict:
+    if "comparison" in fixture:
+        return finite_or_none({"comparison": comparison_golden(fixture)})
     if "look_through" in fixture:
         return finite_or_none({"conventions": {"top_count": LOOK_THROUGH_TOP, "stale_after_days": LOOK_THROUGH_STALE_DAYS}, "look_through": look_through_golden(fixture)})
     if "rebalance" in fixture:

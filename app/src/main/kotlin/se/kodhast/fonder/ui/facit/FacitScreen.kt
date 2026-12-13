@@ -1,5 +1,6 @@
 package se.kodhast.fonder.ui.facit
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import java.time.format.DateTimeFormatter
 import se.kodhast.fonder.R
 import se.kodhast.fonder.domain.model.SuggestionKind
 import se.kodhast.fonder.domain.usecase.FacitRad
+import se.kodhast.fonder.domain.usecase.FacitSnapshot
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.SwitchOutcomeCalc
 import se.kodhast.fonder.ui.components.FollowedToggleRow
@@ -128,21 +130,7 @@ private fun Disclaimer() {
 private fun SummaryCard(state: FacitUiState) {
     var details by rememberSaveable { mutableStateOf(false) }
     SectionCard(title = stringResource(R.string.facit_summary_title), modifier = Modifier.fillMaxWidth()) {
-        // Varje sektion visas bara när dess sort faktiskt har inspelade rader — en rubrik
-        // med tomma streck hade sett ut som ett mätfel i stället för som "inget att mäta
-        // än". Kortet i sig ritas bara när listan är icke-tom, så minst en sektion syns.
-        if (state.planAllSummary.totalCount > 0) {
-            SubHeading(stringResource(R.string.facit_summary_plan_title))
-            SummaryRow(label = stringResource(R.string.facit_summary_all_label), summary = state.planAllSummary)
-            SummaryRow(label = stringResource(R.string.facit_summary_followed_label), summary = state.planFollowedSummary)
-        }
-
-        if (state.feeAllSummary.totalCount > 0) {
-            SubHeading(stringResource(R.string.facit_summary_fee_title), Modifier.padding(top = Spacing.s))
-            SummaryRow(label = stringResource(R.string.facit_summary_all_label), summary = state.feeAllSummary)
-            SummaryRow(label = stringResource(R.string.facit_summary_followed_label), summary = state.feeFollowedSummary)
-            Caption(stringResource(R.string.facit_summary_fee_explain))
-        }
+        FacitSummaryRows(state.facit)
 
         // Fördelningen per horisont och per plats i planen är underlag man slår upp, inte huvudmåttet —
         // den ligger hopfälld (som i mockupen till #266), läget sparat (UI-9).
@@ -180,6 +168,38 @@ private fun SummaryCard(state: FacitUiState) {
         }
     }
 }
+
+/**
+ * Facits sammanfattning – bytesplanen och billigare alternativ, alla förslag och enbart genomförda – överst på
+ * Facit och i kortet Facit för byten på Jämförelse (issue #359): en sammanfattning, två ställen (regel 4).
+ *
+ * Varje sektion visas bara när dess sort faktiskt har inspelade rader — en rubrik med tomma streck hade sett ut
+ * som ett mätfel i stället för som "inget att mäta än". Utan rader alls ritas ingenting; anroparen säger då
+ * att det inte finns något facit än.
+ *
+ * @param feeExplain förklaringen till varför avgiftsbytena redovisas separat – på Facit, inte i Jämförelsens
+ *   kortare kort, som länkar hit.
+ */
+@Composable
+fun FacitSummaryRows(facit: FacitSnapshot, modifier: Modifier = Modifier, feeExplain: Boolean = true) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        if (facit.planAllSummary.totalCount > 0) {
+            SubHeading(stringResource(R.string.facit_summary_plan_title))
+            SummaryRow(label = stringResource(R.string.facit_summary_all_label), summary = facit.planAllSummary)
+            SummaryRow(label = stringResource(R.string.facit_summary_followed_label), summary = facit.planFollowedSummary)
+        }
+
+        if (facit.feeAllSummary.totalCount > 0) {
+            SubHeading(stringResource(R.string.facit_summary_fee_title), Modifier.padding(top = Spacing.s))
+            SummaryRow(label = stringResource(R.string.facit_summary_all_label), summary = facit.feeAllSummary)
+            SummaryRow(label = stringResource(R.string.facit_summary_followed_label), summary = facit.feeFollowedSummary)
+            if (feeExplain) Caption(stringResource(R.string.facit_summary_fee_explain))
+        }
+    }
+}
+
+/** Facit har något att sammanfatta – annars ritar [FacitSummaryRows] ingenting. */
+val FacitSnapshot.hasSummary: Boolean get() = planAllSummary.totalCount > 0 || feeAllSummary.totalCount > 0
 
 /** En mellanrubrik inne i summeringskortet (en grupprubrik över kort är `GroupLabel`). */
 @Composable

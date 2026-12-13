@@ -316,14 +316,18 @@ domain/
                   pågående byten och `targetAdvice`, #306) ·
                   CheaperAlternatives (inspelade avgiftsbyten som förslag på Beslut, ANA-9) ·
                   SuggestionDismissals (vilka förslag ett avstående döljer och hur länge, HEM-14) ·
-                  FacitSummary (facit ur cachen, en källa för Facit och Beslut-flikens resultat, SET-5/NAV-9)
+                  FacitSummary (facit ur cachen, en källa för Facit och Jämförelses Facit-kort, SET-5/HEM-21) ·
+                  ReferenceComparisonCalc (portföljen mot en referens per period: skuggportfölj från periodens
+                  början, kronor och procentenheter, HEM-21)
 ui/
-├── hem/          HemScreen + ViewModel (Översikt: resultatet, ett råd HEM-13, avkastning mot index,
+├── hem/          HemScreen + ViewModel (Översikt: resultatet, ett råd HEM-13, avkastningskurva med länk till Jämförelse,
 │                 dag/vecka/månadsresultat, analys-summeringskort #16, fondavgiftskort HEM-5/HEM-6,
 │                 riskkort mot riskprofilens målfördelning HEM-7)
-├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, vägen till Facit, NAV-9/HEM-14) ·
+├── beslut/       BeslutScreen + ViewModel (fliken Beslut: pågående byten, bytesplanen och billigare alternativ med Följ/Avstå, Visa facit på kvitterade förslag, NAV-9/HEM-14) ·
 │                 TargetAdviceCard ("Mot målportföljen" i stället för riskkortet när ett mål finns, #306)
-├── facit/        FacitScreen + ViewModel (utfallet av inspelade förslag, skärm i stacken under Beslut, SET-5)
+├── jamforelse/   JamforelseScreen + ViewModel (dina fonder mot ränta, Stockholmsbörsen, världsindex och eget val,
+│                 diagram mot en referens i taget, Facit-kortet; skärm i stacken under Översikt, HEM-21)
+├── facit/        FacitScreen + ViewModel (utfallet av inspelade förslag, skärm i stacken under Jämförelse och Beslut, SET-5)
 ├── portfolj/     PortfoljScreen + ViewModel (exponeringskarta: fondtyp/region/index-aktivt, POR-9, #66) · LookThroughCard ("Vad fonderna äger", POR-13/POR-14, #307)
 ├── transaktioner/TransaktionerScreen + ViewModel (fliken Händelser: filter Alla/Köp/Sälj, årets realiserade
 │                 resultat, sälj med realiserat resultat per rad, #10) · TransactionFormScreen (EntityEditScreen) + ViewModel (registrera köp/sälj, avgift, sälj alla, UI-15)

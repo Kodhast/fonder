@@ -248,4 +248,106 @@ class IndexBenchmarkSelectorTest {
         assertTrue(IndexBenchmarkSelector.BOND_QUERY.region.isEmpty())
         assertEquals(FundScreenFilter.SORT_FIELD_TOTAL_FEE, IndexBenchmarkSelector.BOND_QUERY.sortField)
     }
+
+    // --- Ränta och Stockholmsbörsen på Jämförelse (issue #359) ---
+
+    private fun kortRanta(isin: String, totalFee: Double? = 0.1, indexFund: Boolean = false, start: Long? = 15_000L, sek: Boolean = true) = fond(isin, totalFee = totalFee, indexFund = indexFund, type = IndexBenchmarkSelector.TAG_TYPE_BOND, region = null, startDateEpochDay = start).let { f ->
+        f.copy(
+            tags = f.tags + listOfNotNull(
+                FundTag(title = IndexBenchmarkSelector.TAG_INTEREST_SHORT, category = FundTag.CATEGORY_INTEREST),
+                FundTag(title = IndexBenchmarkSelector.TAG_INTEREST_SEK, category = FundTag.CATEGORY_INTEREST).takeIf { sek }
+            )
+        )
+    }
+
+    private fun sverige(isin: String, totalFee: Double? = 0.2, indexFund: Boolean = true, start: Long? = 15_000L) = fond(isin, totalFee = totalFee, indexFund = indexFund, region = IndexBenchmarkSelector.TAG_REGION_SWEDEN, startDateEpochDay = start)
+
+    private fun single(kind: IndexBenchmarkSelector.Kind, vararg candidates: FundMetadata, firstPurchase: Long? = 16_000L) = IndexBenchmarkSelector.selectSingle(kind, candidates.toList(), firstPurchase)?.isin
+
+    @Test
+    fun `rantan ar den billigaste korta rantefonden i kronor, aven utan index`() {
+        val result = single(
+            IndexBenchmarkSelector.Kind.SHORT_RATE,
+            kortRanta("DYR", totalFee = 0.3),
+            kortRanta("BILLIG", totalFee = 0.1),
+            kortRanta("EUR", totalFee = 0.05, sek = false),
+            rantefond("LANG", totalFee = 0.01),
+            fond("AKTIE", totalFee = 0.0)
+        )
+
+        assertEquals("BILLIG", result)
+    }
+
+    @Test
+    fun `stockholmsborsen kraver svensk aktiefond och foredrar index`() {
+        val result = single(
+            IndexBenchmarkSelector.Kind.SWEDEN_EQUITY,
+            sverige("AKTIV", totalFee = 0.05, indexFund = false),
+            sverige("INDEX", totalFee = 0.2),
+            fond("GLOBAL", totalFee = 0.0),
+            kortRanta("RANTA", totalFee = 0.0)
+        )
+
+        assertEquals("INDEX", result)
+    }
+
+    @Test
+    fun `utan indexfond valjs bland alla av ratt sort`() {
+        assertEquals(
+            "AKTIV",
+            single(IndexBenchmarkSelector.Kind.SWEDEN_EQUITY, sverige("AKTIV", indexFund = false), fond("GLOBAL"))
+        )
+    }
+
+    @Test
+    fun `historik till forsta kopet gar fore avgiften`() {
+        // Den billigaste startade efter första köpet och kan inte jämföras över portföljens hela tid.
+        val result = single(
+            IndexBenchmarkSelector.Kind.SHORT_RATE,
+            kortRanta("NY", totalFee = 0.09, start = 16_500L),
+            kortRanta("GAMMAL", totalFee = 0.2, start = 15_000L),
+            firstPurchase = 16_000L
+        )
+
+        assertEquals("GAMMAL", result)
+    }
+
+    @Test
+    fun `utan kandidat som nar forsta kopet valjs den billigaste`() {
+        val result = single(
+            IndexBenchmarkSelector.Kind.SHORT_RATE,
+            kortRanta("NY", totalFee = 0.09, start = 16_500L),
+            kortRanta("OKAND", totalFee = 0.2, start = null),
+            firstPurchase = 16_000L
+        )
+
+        assertEquals("NY", result)
+    }
+
+    @Test
+    fun `okand avgift diskvalificerar och lika avgift avgors av historik och sist ISIN`() {
+        assertEquals("B", single(IndexBenchmarkSelector.Kind.SHORT_RATE, kortRanta("A", totalFee = null), kortRanta("B")))
+        assertEquals(
+            "AA",
+            single(IndexBenchmarkSelector.Kind.SHORT_RATE, kortRanta("AB", start = 14_000L), kortRanta("AA", start = 14_000L), kortRanta("AC", start = 15_500L), firstPurchase = null)
+        )
+        assertEquals("LANGST", single(IndexBenchmarkSelector.Kind.SHORT_RATE, kortRanta("KORT", start = 15_500L), kortRanta("LANGST", start = 14_000L)))
+    }
+
+    @Test
+    fun `ingen kandidat ger ingen referens`() {
+        assertNull(IndexBenchmarkSelector.selectSingle(IndexBenchmarkSelector.Kind.SHORT_RATE, emptyList(), 16_000L))
+        assertNull(single(IndexBenchmarkSelector.Kind.SHORT_RATE, rantefond("LANG")))
+    }
+
+    @Test
+    fun `fragan till kallan ar ratt typ och omrade per sort`() {
+        val rate = IndexBenchmarkSelector.queryFor(IndexBenchmarkSelector.Kind.SHORT_RATE)
+        assertEquals(listOf(IndexBenchmarkSelector.TAG_TYPE_BOND), rate.fundType)
+        // Bara "Korta": interestTypeFilter är OR inom dimensionen, kronorna filtreras lokalt.
+        assertEquals(listOf(IndexBenchmarkSelector.TAG_INTEREST_SHORT), rate.interestType)
+        val sweden = IndexBenchmarkSelector.queryFor(IndexBenchmarkSelector.Kind.SWEDEN_EQUITY)
+        assertEquals(listOf(IndexBenchmarkSelector.TAG_TYPE_EQUITY), sweden.fundType)
+        assertEquals(listOf(IndexBenchmarkSelector.TAG_REGION_SWEDEN), sweden.region)
+    }
 }

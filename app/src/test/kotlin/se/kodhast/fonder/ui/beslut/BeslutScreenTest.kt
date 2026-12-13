@@ -122,15 +122,13 @@ class BeslutScreenTest {
     /**
      * Mockupens läge (C2, BYT-4): ett sålt planbyte (planrad 1 ersatt av sin bevakning), ett föreslaget,
      * ett kvitterat i Facit, ett billigare alternativ, och i den hopfällda sektionen ett köpt, ett
-     * utgånget och ett överhoppat byte; sju följda i facit med deras resultat i kronor. Riskkortet
+     * utgånget och ett överhoppat byte; Riskkortet
      * räknas som i appen ([PortfolioRiskSource.summary]) på mockupens fördelning.
      */
     private val full: BeslutUiState = run {
         val state = BeslutUiState(
             riskProfile = balanced,
-            accountType = AccountType.ISK_KF,
-            followedCount = 7,
-            followedExcessKr = 4_210.0
+            accountType = AccountType.ISK_KF
         ).withDecisions(
             PendingDecisions(
                 openWatches = listOf(
@@ -234,16 +232,23 @@ class BeslutScreenTest {
     }
 
     @Test
-    fun `tomt lage visar tomt tillstand men behaller vagen till facit`() {
-        var facit = 0
-        composeRule.setContent {
-            FonderTheme { BeslutContent(state = BeslutUiState(list = ListUiState.Empty, followedCount = 1), onOpenFacit = { facit++ }) }
-        }
+    fun `tomt lage visar tomt tillstand utan facitrad`() {
+        composeRule.setContent { FonderTheme { BeslutContent(state = BeslutUiState(list = ListUiState.Empty)) } }
 
         composeRule.onNodeWithText("Inga byten att besluta om").assertIsDisplayed()
         composeRule.onNodeWithText("Så kommer du närmare målet").assertDoesNotExist()
-        composeRule.onNode(hasText("Facit · 1 följt förslag")).performScrollTo()
-        composeRule.onNodeWithText("Facit · 1 följt förslag").performClick()
+        // Facits summering står på Jämförelse (issue #359) – fliken har ingen egen rad längre.
+        composeRule.onNodeWithText("Visa facit").assertDoesNotExist()
+    }
+
+    @Test
+    fun `kvitterat forslag har Visa facit som oppnar facit`() {
+        var facit = 0
+        composeRule.setContent { FonderTheme { BeslutContent(state = full, onOpenFacit = { facit++ }) } }
+
+        // Bara det kvitterade förslaget i [full] får länken (issue #359).
+        composeRule.onAllNodesWithText("Visa facit").assertCountEquals(1)
+        composeRule.onNodeWithText("Visa facit").performScrollTo().performClick()
 
         assertEquals(1, facit)
     }
@@ -252,35 +257,13 @@ class BeslutScreenTest {
     fun `lasfel visar bara felet utan riskkort och facitrad`() {
         composeRule.setContent {
             FonderTheme {
-                BeslutContent(state = BeslutUiState(list = ListUiState.Error(AppErrors.map(DataError.Database)), followedCount = 1))
+                BeslutContent(state = BeslutUiState(list = ListUiState.Error(AppErrors.map(DataError.Database))))
             }
         }
 
         composeRule.onNodeWithText("Kunde inte hämta uppgifterna").assertIsDisplayed()
         composeRule.onNodeWithText("Sätt ett mål").assertDoesNotExist()
-        composeRule.onNodeWithText("Facit · 1 följt förslag").assertDoesNotExist()
-    }
-
-    @Test
-    fun `facitraden visar de foljda radernas resultat i kronor med tecken`() {
-        composeRule.setContent { FonderTheme { BeslutContent(state = full.copy(followedExcessKr = -1_250.0)) } }
-
-        composeRule.onNode(hasText("Facit · 7 följda förslag")).performScrollTo()
-        // Beloppet sitter i samma klickbara kort som antalet, och tecknet bär förlusten även utan
-        // färg (ReturnColors får aldrig stå ensam).
-        composeRule.onNode(hasText("Facit · 7 följda förslag"))
-            .assert(hasText(MoneyFormat.krSigned(-1_250.0)))
-            .assertIsDisplayed()
-    }
-
-    @Test
-    fun `facitraden visar bara antalet utan matbart resultat`() {
-        composeRule.setContent { FonderTheme { BeslutContent(state = full.copy(followedExcessKr = null)) } }
-
-        composeRule.onNode(hasText("Facit · 7 följda förslag")).performScrollTo()
-        // Kortet bär bara antalet — inget belopp, och särskilt inte "0 kr" (ANA-4-principen).
-        composeRule.onNode(hasText("Facit · 7 följda förslag"))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(AnnotatedString("Facit · 7 följda förslag"))))
+        composeRule.onNodeWithText("Visa facit").assertDoesNotExist()
     }
 
     @Test
@@ -303,7 +286,7 @@ class BeslutScreenTest {
             "Sverige Småbolag → Småbolag Index",
             "Samma sorts fond, 1,40 % → 0,40 % i avgift. Ca ${MoneyFormat.krWhole(960.0)}/år.",
             "Avslutade och överhoppade (3)",
-            "Så har råden gått"
+            "Visa facit"
         ).forEach { text ->
             composeRule.onNode(hasText(text)).performScrollTo()
             composeRule.onAllNodesWithText(text).assertCountEquals(1)
@@ -537,12 +520,10 @@ class BeslutScreenTest {
         )
     )
 
-    /** Med ett mål: inga förslag, ett sålt byte står kvar, facit och riskprofil som i [full]. */
+    /** Med ett mål: inga förslag, ett sålt byte står kvar, riskprofil som i [full]. */
     private val withTarget: BeslutUiState = BeslutUiState(
         riskProfile = balanced,
-        accountType = AccountType.ISK_KF,
-        followedCount = 7,
-        followedExcessKr = 4_210.0
+        accountType = AccountType.ISK_KF
     ).withDecisions(
         PendingDecisions(
             openWatches = full.decisions.openWatches,
@@ -633,9 +614,7 @@ class BeslutScreenTest {
     private val noTarget: BeslutUiState = run {
         val state = BeslutUiState(
             riskProfile = balanced,
-            accountType = AccountType.ISK_KF,
-            followedCount = 7,
-            followedExcessKr = 4_210.0
+            accountType = AccountType.ISK_KF
         ).withDecisions(
             PendingDecisions(
                 openWatches = full.decisions.openWatches,
@@ -679,7 +658,7 @@ class BeslutScreenTest {
 
     private val rebalance = TestTargetPortfolio.rebalance
 
-    private val withRebalance = BeslutUiState(riskProfile = balanced, accountType = AccountType.ISK_KF, followedCount = 7, followedExcessKr = 4_210.0)
+    private val withRebalance = BeslutUiState(riskProfile = balanced, accountType = AccountType.ISK_KF)
         .withDecisions(PendingDecisions(targetAdvice = advice.copy(rebalance = rebalance)).withSwitches(emptyList(), today))
 
     @Test

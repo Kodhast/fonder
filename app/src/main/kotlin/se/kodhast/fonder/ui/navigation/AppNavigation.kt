@@ -36,6 +36,7 @@ import se.kodhast.fonder.ui.fondsok.FundSearchScreen
 import se.kodhast.fonder.ui.hem.HemScreen
 import se.kodhast.fonder.ui.imports.ImportHoldingsScreen
 import se.kodhast.fonder.ui.imports.ImportOrdersScreen
+import se.kodhast.fonder.ui.jamforelse.JamforelseScreen
 import se.kodhast.fonder.ui.malportfolj.AndraMalportfoljScreen
 import se.kodhast.fonder.ui.malportfolj.MalportfoljScreen
 import se.kodhast.fonder.ui.malportfolj.NyaPengarScreen
@@ -294,6 +295,7 @@ fun fonderEntries(
             onImportHoldings = { backStack.push(ImportHoldingsKey) },
             onOpenSwitchWatch = { watchId -> backStack.push(SwitchWatchKey(watchId)) },
             onSetTargetPortfolio = { backStack.push(EditTargetPortfolioKey) },
+            onOpenJamforelse = { backStack.push(JamforelseKey) },
             viewModel = hiltViewModel(tabOwner)
         )
     }
@@ -317,9 +319,21 @@ fun fonderEntries(
             viewModel = hiltViewModel(tabOwner)
         )
     }
-    // Facit (SET-5) — en skärm i stacken med bakåtpil, från Beslut och från Inställningar (NAV-9).
+    // Facit (SET-5) — en skärm i stacken med bakåtpil, från Jämförelse och från Beslut vid ett kvitterat byte (NAV-9).
     entry<FacitKey> { key ->
         FacitScreen(onBack = { backStack.popIfTop(key) })
+    }
+    // Jämförelse (issue #359) — från Översikt och Inställningar. Det egna valet väljs i Fondsöks valläge och kommer
+    // tillbaka hit ([FundPick.Benchmark]).
+    entry<JamforelseKey> { key ->
+        JamforelseScreen(
+            onBack = { backStack.popIfTop(key) },
+            onOpenFacit = { backStack.push(FacitKey) },
+            onPickCustom = { backStack.push(BenchmarkPickerKey) },
+            onAddTransaction = { backStack.push(TransactionFormKey()) },
+            pickedCustom = (fundPick.value as? FundPick.Benchmark)?.fund,
+            onPickedCustomAcknowledge = { fundPick.value = null }
+        )
     }
     entry<HandelserKey> {
         TransaktionerScreen(
@@ -337,12 +351,9 @@ fun fonderEntries(
             onImportOrders = { backStack.push(ImportOrdersKey) },
             onOpenRiskProfile = { backStack.push(RiskProfileKey) },
             onOpenTargetPortfolio = { backStack.push(TargetPortfolioKey) },
-            onOpenFacit = { backStack.push(FacitKey) },
-            onOpenBenchmarkPicker = { backStack.push(BenchmarkPickerKey) },
+            onOpenJamforelse = { backStack.push(JamforelseKey) },
             scrollToBackup = scrollSettingsToBackup.value,
-            onScrolledToBackup = { scrollSettingsToBackup.value = false },
-            pickedBenchmark = (fundPick.value as? FundPick.Benchmark)?.fund,
-            onPickedBenchmarkAcknowledge = { fundPick.value = null }
+            onScrolledToBackup = { scrollSettingsToBackup.value = false }
         )
     }
     entry<AboutKey> { key ->
@@ -394,12 +405,12 @@ fun fonderEntries(
             onEditTarget = { backStack.push(EditTargetPortfolioKey) }
         )
     }
-    // Fondsök i valläge (HEM-10, issue #102): samma skärm, men träffraden pekar ut en
-    // jämförelsefond i stället för att lägga till den i bevakningen. Valet går tillbaka till
-    // Inställningar ([FundPick]), vars ViewModel redan äger inställningarna — fondsök förblir en sökskärm.
+    // Fondsök i valläge (issue #102, #359): samma skärm, men träffraden pekar ut Jämförelsens egna
+    // val i stället för att lägga till fonden i bevakningen. Valet går tillbaka till Jämförelse
+    // ([FundPick]), vars ViewModel sparar det — fondsök förblir en sökskärm.
     entry<BenchmarkPickerKey> { key ->
         FundSearchScreen(
-            title = stringResource(R.string.settings_benchmark_section),
+            title = stringResource(R.string.jamforelse_custom_picker_title),
             onBack = { backStack.popIfTop(key) },
             onPickFund = { fund ->
                 fundPick.value = FundPick.Benchmark(fund)

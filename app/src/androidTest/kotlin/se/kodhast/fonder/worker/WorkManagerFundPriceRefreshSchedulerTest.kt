@@ -205,6 +205,16 @@ class WorkManagerFundPriceRefreshSchedulerTest {
     }
 
     @Test
+    fun ett_nytt_eget_val_koas_efter_en_vantande_referensskanning() {
+        // Skanningen som redan väntar eller kör läste valet innan det sparades; valet får en egen uppföljare.
+        scheduler.triggerBenchmarkScan()
+        scheduler.triggerBenchmarkScan(afterRunning = true)
+
+        val infos = workManager.getWorkInfosForUniqueWork(WorkManagerFundPriceRefreshScheduler.BENCHMARK_WORK_NAME).get()
+        assertEquals(2, infos.size)
+    }
+
+    @Test
     fun manuell_uppdatering_avbryter_inte_en_koad_referensfondsskanning() {
         scheduler.triggerBenchmarkScan()
         scheduler.triggerManualRefresh()

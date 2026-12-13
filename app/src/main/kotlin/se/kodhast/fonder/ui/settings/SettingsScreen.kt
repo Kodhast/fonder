@@ -82,24 +82,13 @@ fun SettingsScreen(
     onImportOrders: () -> Unit = {},
     onOpenRiskProfile: () -> Unit = {},
     onOpenTargetPortfolio: () -> Unit = {},
-    onOpenFacit: () -> Unit = {},
-    onOpenBenchmarkPicker: () -> Unit = {},
+    onOpenJamforelse: () -> Unit = {},
     scrollToBackup: Boolean = false,
     onScrolledToBackup: () -> Unit = {},
-    pickedBenchmark: Fund? = null,
-    onPickedBenchmarkAcknowledge: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-
-    // Referensfonden som valts i Fondsöks valläge (HEM-10) sparas av den här skärmens ViewModel, som
-    // ligger kvar – valskärmen har redan stängts – och visar ett fel om fondens ISIN inte går att slå upp.
-    PickedFundEffect(
-        fund = pickedBenchmark,
-        onPick = { viewModel.onEvent(SettingsEvent.ChooseBenchmark(it)) },
-        onAcknowledge = onPickedBenchmarkAcknowledge
-    )
 
     // SAF: appen får skriva/läsa precis den fil användaren pekar ut, utan lagringsbehörighet.
     // Själva I/O:n ligger här och inte i ViewModel:en — den känner bara till JSON-strängen,
@@ -156,9 +145,7 @@ fun SettingsScreen(
         onImportOrders = onImportOrders,
         onOpenRiskProfile = onOpenRiskProfile,
         onOpenTargetPortfolio = onOpenTargetPortfolio,
-        onOpenFacit = onOpenFacit,
-        onOpenBenchmarkPicker = onOpenBenchmarkPicker,
-        onClearBenchmark = { viewModel.onEvent(SettingsEvent.ClearBenchmark) },
+        onOpenJamforelse = onOpenJamforelse,
         onAccountTypeSelect = { viewModel.onEvent(SettingsEvent.SetAccountType(it)) },
         onSwitchWatchTtlSelect = { viewModel.onEvent(SettingsEvent.SetSwitchWatchTtl(it)) },
         onTradingPlatformSelect = { viewModel.onEvent(SettingsEvent.SetTradingPlatform(it)) },
@@ -190,9 +177,7 @@ fun SettingsContent(
     onImportOrders: () -> Unit = {},
     onOpenRiskProfile: () -> Unit = {},
     onOpenTargetPortfolio: () -> Unit = {},
-    onOpenFacit: () -> Unit = {},
-    onOpenBenchmarkPicker: () -> Unit = {},
-    onClearBenchmark: () -> Unit = {},
+    onOpenJamforelse: () -> Unit = {},
     onAccountTypeSelect: (AccountType) -> Unit = {},
     onSwitchWatchTtlSelect: (Long) -> Unit = {},
     onTradingPlatformSelect: (TradingPlatform) -> Unit = {},
@@ -253,6 +238,14 @@ fun SettingsContent(
                     title = stringResource(R.string.malportfolj_title),
                     subtitle = stringResource(R.string.settings_target_portfolio_body),
                     onClick = onOpenTargetPortfolio,
+                    navigates = true
+                )
+                AppDivider()
+                // Jämförelse (issue #359) – ersätter raderna Jämförelsefond och Facit; båda finns på skärmen.
+                ItemRow(
+                    title = stringResource(R.string.settings_jamforelse_section),
+                    subtitle = stringResource(R.string.settings_jamforelse_body),
+                    onClick = onOpenJamforelse,
                     navigates = true
                 )
                 AppDivider()
@@ -320,38 +313,6 @@ fun SettingsContent(
                         modifier = Modifier.padding(start = Spacing.m, end = Spacing.m, bottom = Spacing.s)
                     )
                 }
-                AppDivider()
-                // Jämförelsereferensen (HEM-10, issue #102) — appens val är ett förslag, användarens
-                // val vinner. Raden säger alltid vilket av de två som gäller just nu.
-                ItemRow(
-                    title = stringResource(R.string.settings_benchmark_section),
-                    subtitle = state.chosenBenchmarkName
-                        ?.let { stringResource(R.string.format_settings_benchmark_chosen, it) }
-                        ?: stringResource(R.string.settings_benchmark_automatic),
-                    below = {
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            ItemRowText(title = null, subtitle = stringResource(R.string.settings_benchmark_body))
-                            if (state.benchmarkPickFailed) FieldError(stringResource(R.string.settings_benchmark_pick_failed))
-                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                                AppButton(text = stringResource(R.string.settings_benchmark_button), onClick = onOpenBenchmarkPicker)
-                                if (state.chosenBenchmarkName != null) {
-                                    AppButton(
-                                        text = stringResource(R.string.settings_benchmark_clear),
-                                        onClick = onClearBenchmark,
-                                        variant = ButtonVariant.Text
-                                    )
-                                }
-                            }
-                        }
-                    }
-                )
-                AppDivider()
-                ItemRow(
-                    title = stringResource(R.string.settings_facit_section),
-                    subtitle = stringResource(R.string.settings_facit_body),
-                    onClick = onOpenFacit,
-                    navigates = true
-                )
             }
         }
 

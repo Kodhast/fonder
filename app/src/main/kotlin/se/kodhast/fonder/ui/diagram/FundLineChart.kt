@@ -142,6 +142,9 @@ const val CHART_PERIOD_ROW_TEST_TAG = "chart_period_row"
  *   senaste snitt. Bara för en ensam kurva i kronor: med [comparisonSeries] eller i procentläge
  *   ignoreras den. `null` (förval) eller en serie utan punkter i perioden ritar ingen linje och
  *   ingen förklaring (ANA-4-principen).
+ * @param fixedPeriod perioden styrs utifrån (Jämförelse, issue #359: periodvalet står överst och gäller
+ *   både diagrammet och skärmens siffror). Diagrammet ritar då ingen egen periodväljare. `null` (förval) =
+ *   diagrammets egen [ChartPeriodSelector] under kurvan.
  */
 @Composable
 fun FundLineChart(
@@ -151,11 +154,13 @@ fun FundLineChart(
     primaryLabel: String? = null,
     comparisonSeries: List<ChartSeries> = emptyList(),
     valueAxis: ChartValueAxis = ChartValueAxis.KRONOR,
-    movingAverage: List<Pair<Long, Double>>? = null
+    movingAverage: List<Pair<Long, Double>>? = null,
+    fixedPeriod: ChartPeriodFilter.Period? = null
 ) {
     // rememberSaveable: vald period ska överleva rotation, annars hoppar diagrammet
     // tillbaka till 1 månad mitt i en jämförelse (issue #78).
-    var period by rememberSaveable { mutableStateOf(ChartPeriodFilter.Period.EN_MANAD) }
+    var ownPeriod by rememberSaveable { mutableStateOf(ChartPeriodFilter.Period.EN_MANAD) }
+    val period = fixedPeriod ?: ownPeriod
     val windowedPoints = remember(points, period) { ChartPeriodFilter.apply(points, period) }
 
     // Jämförelseserierna beskärs till **innehavets** fönster, inte till sitt eget: perioden
@@ -337,18 +342,28 @@ fun FundLineChart(
                 modifier = Modifier.padding(top = Spacing.s)
             )
         }
-        // Perioderna är android-ui:s kompakta segmentval: alla sex på en rad, utan bock och med mindre luft, så att
-        // ingen text kapas och ingen rad skrollar i sidled eller bryts (UI-5).
-        val periods = ChartPeriodFilter.Period.entries
-        AppSegmentedChoice(
-            options = periods.map { stringResource(periodLabelRes(it)) },
-            selectedIndex = periods.indexOf(period),
-            onSelect = { period = periods[it] },
-            modifier = Modifier.padding(top = Spacing.s).testTag(CHART_PERIOD_ROW_TEST_TAG),
-            segmentWidth = SegmentWidth.FitText,
-            compact = true
-        )
+        if (fixedPeriod == null) {
+            ChartPeriodSelector(period = period, onSelect = { ownPeriod = it }, modifier = Modifier.padding(top = Spacing.s))
+        }
     }
+}
+
+/**
+ * Periodväljaren för diagrammen (issue #51): android-ui:s kompakta segmentval, alla sex perioder på en rad, utan
+ * bock och med mindre luft, så att ingen text kapas och ingen rad skrollar i sidled eller bryts (UI-5). Står under
+ * kurvan i [FundLineChart], och fristående överst på Jämförelse, där den också styr siffrorna (issue #359).
+ */
+@Composable
+fun ChartPeriodSelector(period: ChartPeriodFilter.Period, onSelect: (ChartPeriodFilter.Period) -> Unit, modifier: Modifier = Modifier) {
+    val periods = ChartPeriodFilter.Period.entries
+    AppSegmentedChoice(
+        options = periods.map { stringResource(periodLabelRes(it)) },
+        selectedIndex = periods.indexOf(period),
+        onSelect = { onSelect(periods[it]) },
+        modifier = modifier.testTag(CHART_PERIOD_ROW_TEST_TAG),
+        segmentWidth = SegmentWidth.FitText,
+        compact = true
+    )
 }
 
 /**

@@ -23,7 +23,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import se.kodhast.fonder.data.common.AppErrors
-import se.kodhast.fonder.data.datastore.BenchmarkComponentRef
 import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.FundMetadataRepository
 import se.kodhast.fonder.data.repository.FundPriceRepository
@@ -38,8 +37,6 @@ import se.kodhast.fonder.domain.model.Holding
 import se.kodhast.fonder.domain.model.Transaction
 import se.kodhast.fonder.domain.model.TransactionType
 import se.kodhast.fonder.domain.usecase.FundAnalysisCalc
-import se.kodhast.fonder.domain.usecase.IndexBenchmarkSelector
-import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.domain.usecase.PendingDecisions
 import se.kodhast.fonder.domain.usecase.PendingDecisionsSource
 import se.kodhast.fonder.domain.usecase.PortfolioCalc
@@ -64,21 +61,6 @@ import se.kodhast.ui.common.valueOrNull
 
 /** Ett innehav flaggat gul eller röd i analysen (HEM-4), med det underliggande resultatet för visning av triggade signaler. */
 data class FlaggedHolding(val fund: Fund, val analysis: FundAnalysisCalc.Analysis)
-
-/**
- * Indexjämförelsens kurva, redo för visning (HEM-10) — skuggportföljen i referensen [fundName],
- * som sedan issue #101 kan vara en viktad blandning av en aktie- och en räntedel. Namnet är inte
- * kosmetiskt: jämförelsen namnger alltid sin egen referens i teckenförklaringen (UI-3), den
- * påstår aldrig att den är "index" i abstrakt mening.
- */
-@Immutable
-data class BenchmarkSeries(
-    /** Etikett för teckenförklaringen — en fond namnges rakt av, en blandning som "70 % X / 30 % Y". */
-    val fundName: String,
-    val points: ImmutableList<Pair<Long, Double>>,
-    /** Andel av portföljen som varken kunde klassificeras som aktier eller räntor (blandfonder, okänd typ) — vikterna vilar inte på den delen. */
-    val unclassifiedFraction: Double = 0.0
-)
 
 /** Summering av [FundAnalysisCalc]-status över alla innehav (issue #16, HEM-4). */
 @Immutable
@@ -111,8 +93,6 @@ data class HemPortfolio(
     val analysisSummary: AnalysisSummary = AnalysisSummary(),
     /** Portföljens tidsviktade avkastning i procent per NAV-dag (HEM-9, issue #96/#116). Tom = historiken räcker inte till en enda punkt. */
     val returnSeries: PortfolioReturnSeriesCalc.Result = PortfolioReturnSeriesCalc.Result.EMPTY,
-    /** Indexjämförelsen som skuggportfölj (HEM-10), null tills referensens historik finns cachad. */
-    val benchmarkSeries: BenchmarkSeries? = null,
     /** Köpdagar (epoch-day) för samtliga innehav — markeras i avkastningsdiagrammet, eftersom de förklarar varför kurvan och totalkortet visar olika tal (HEM-9). */
     val purchaseEpochDays: ImmutableList<Long> = persistentListOf(),
     /** Äldsta NAV-datumet bland innehav med känt värde, för "per <datum>" bredvid totalen (POR-7, issue #27). */
@@ -146,8 +126,6 @@ data class HemUiState(
     val decisions: PendingDecisions = PendingDecisions(),
     /** Kurserna hämtas just nu ([BackgroundWork.PRICE_REFRESH]) — dra-för-att-uppdaterans indikator (UI-11). */
     val pricesWorking: Boolean = false,
-    /** Referensfonden väljs/hämtas just nu ([BackgroundWork.BENCHMARK_SCAN]) — avkastningskortet säger "Hämtar …" i stället för att jämförelsen saknas. */
-    val benchmarkWorking: Boolean = false,
     /** Fondmetadatan slås upp just nu (nätverk per okänd ISIN) — avgiftskortet säger "Hämtar …" i stället för att avgifter saknas. */
     val metadataWorking: Boolean = false
 ) {
@@ -263,15 +241,9 @@ class HemViewModel internal constructor(
             // Profilen och bevakningarna (BYT-3) ur riskkällan — likviden som väntar på köp räknas på
             // sin målnivå, så kortet och bytesplanen mäter samma gap (HEM-7).
             portfolioRiskSource.observeContext(),
-            combine(preferencesRepository.benchmark, preferencesRepository.chosenBenchmarkIsin) { derived, chosen ->
-                // Eget val vinner alltid över appens (HEM-10, issue #102) — och ersätter hela
-                // blandningen, inte en del av den: väljer man en fond är det den man vill mätas
-                // mot, inte den plus appens gissning om resten.
-                chosen?.let { listOf(BenchmarkComponentRef(isin = it, weight = 1.0)) } ?: derived
-            },
             preferencesRepository.accountType
-        ) { riskContext, benchmark, accountType ->
-            Settings(riskContext, benchmark, accountType)
+        ) { riskContext, accountType ->
+            Settings(riskContext, accountType)
         }
 
     /**
@@ -297,9 +269,6 @@ class HemViewModel internal constructor(
      * slocknat mitt under det pågående uppslaget.
      */
     private var metadataRequestId = 0
-
-    /** Se [requestBenchmarkIfMissing] — flödet emitterar om vid varje kursändring, begäran ska ändå bara gå en gång. */
-    private var benchmarkScanRequested = false
 
     private fun refreshMetadata(isins: List<String>) {
         val distinct = isins.distinct().sorted()
@@ -337,7 +306,6 @@ class HemViewModel internal constructor(
                 val enriched = PortfolioCalc.withCurrentValue(holdings, prices)
                 // Sidoeffekterna stannar på huvudtråden: de läser och skriver ViewModel:ens egna fält.
                 refreshMetadata(enriched.mapNotNull { it.fund.isin })
-                requestBenchmarkIfMissing(currentSettings.benchmark, hasHoldings = enriched.isNotEmpty())
                 withContext(computation) { buildPortfolio(funds, holdings, transactions, enriched, metadataByIsin, currentSettings) }
             }
         }.map { HemUiState(portfolio = DetailUiState.Content(it)) }
@@ -356,7 +324,6 @@ class HemViewModel internal constructor(
                 // den ska inte kunna räkna om portföljen bara för att ett jobb startade.
                 state.copy(
                     pricesWorking = BackgroundWork.PRICE_REFRESH in running,
-                    benchmarkWorking = BackgroundWork.BENCHMARK_SCAN in running,
                     metadataWorking = metadataPending
                 )
             }
@@ -420,12 +387,6 @@ class HemViewModel internal constructor(
             performance = PortfolioPerformanceCalc.totalPerformance(enriched, transactionsByFundId, today, historyByFundId),
             analysisSummary = buildAnalysisSummary(enriched, transactionsByFundId, analysisHistoryByFundId, today),
             returnSeries = PortfolioReturnSeriesCalc.compute(funds, transactions, historyByFundId),
-            benchmarkSeries = buildBenchmark(
-                refs = currentSettings.benchmark,
-                transactions = transactions,
-                unclassifiedFraction = IndexBenchmarkSelector.exposureSplit(exposure.byType).unclassifiedFraction,
-                today = today
-            ),
             purchaseEpochDays = transactions
                 .filter { it.type == TransactionType.KOP }
                 .map { it.epochDay }
@@ -479,65 +440,6 @@ class HemViewModel internal constructor(
         )
     }
 
-    /**
-     * Ber bakgrundsjobbet välja referensfond (HEM-10) när ingen är vald än. Bara backstopen
-     * satte tidigare den skanningen, så en ny installation eller uppgradering visade ingen
-     * indexkurva alls förrän en körning råkat passera — upp till ett halvt dygn av "Ingen
-     * indexjämförelse än" utan att något var fel.
-     *
-     * Högst en begäran per ViewModel-livstid, och bara med innehav: skanningen kostar en
-     * källfråga plus en backfill av referensfondens historik, och flödet emitterar om vid varje
-     * kursändring. Misslyckas den (källan nere, ingen global indexfond i katalogen) står
-     * referensblandningen tom och nästa appstart frågar igen — inget tyst förevigat
-     * misslyckande, men heller ingen omförsökssnurra som pollar källan.
-     */
-    private fun requestBenchmarkIfMissing(benchmark: List<BenchmarkComponentRef>, hasHoldings: Boolean) {
-        if (benchmark.isNotEmpty() || !hasHoldings || benchmarkScanRequested) return
-        benchmarkScanRequested = true
-        fundPriceRefreshScheduler.triggerBenchmarkScan()
-    }
-
-    /**
-     * Indexjämförelsen (HEM-10) — skuggportföljen i referensfonden, byggd **enbart ur cachen**.
-     * Referensfonden är vald av bakgrundsjobbet
-     * ([se.kodhast.fonder.worker.FundPriceUpdateWorker.scanBenchmark]) och dess kurshistorik
-     * hämtad där; Hem gör aldrig ett nätverksanrop när det öppnas, av samma skäl som
-     * HEM-6/HEM-8 ligger i workern. `cachedMetadataFor` går per kontrakt aldrig till nätet.
-     *
-     * Null i varje läge där jämförelsen inte kan bli ärlig — ingen historik alls, historik som
-     * inte når tillbaka till första köpet (se [PortfolioReturnSeriesCalc.benchmark]), eller en
-     * fond appen inte kan namnge. Kortet säger då varför, i stället för att rita en halv
-     * jämförelse.
-     */
-    private suspend fun buildBenchmark(
-        refs: List<BenchmarkComponentRef>,
-        transactions: List<Transaction>,
-        unclassifiedFraction: Double,
-        today: LocalDate
-    ): BenchmarkSeries? {
-        if (refs.isEmpty() || transactions.isEmpty()) return null
-        val since = LocalDate.ofEpochDay(transactions.minOf { it.epochDay })
-        val components = refs.map { ref ->
-            PortfolioReturnSeriesCalc.BenchmarkComponent(
-                weight = ref.weight,
-                history = fundPriceRepository.priceHistory(ref.isin, since.toEpochDay(), today.toEpochDay())
-            )
-        }
-        val series = PortfolioReturnSeriesCalc.benchmark(transactions, components) ?: return null
-        if (series.isEmpty) return null
-
-        val names = fundMetadataRepository.cachedMetadataFor(refs.map { it.isin })
-        // Kan appen inte namnge varje del kan den inte heller redovisa blandningen ärligt, och
-        // en teckenförklaring med ett ISIN i vore obegriplig — hellre ingen jämförelse.
-        val labels = refs.map { ref -> names[ref.isin]?.name ?: return null }
-        val label = if (refs.size == 1) {
-            labels.single()
-        } else {
-            refs.zip(labels).joinToString(" / ") { (ref, name) -> "${MoneyFormat.percent(ref.weight)} $name" }
-        }
-        return BenchmarkSeries(fundName = label, points = series.points.toImmutableList(), unclassifiedFraction = unclassifiedFraction)
-    }
-
     fun onEvent(event: HemEvent) {
         when (event) {
             HemEvent.Refresh -> refresh()
@@ -563,8 +465,6 @@ class HemViewModel internal constructor(
     private data class Settings(
         /** Riskprofilen och bevakningarna (SET-3, BYT-3) — se [PortfolioRiskSource.observeContext]. */
         val risk: PortfolioRiskSource.Context,
-        /** Referensblandningen (HEM-10) — härledd cache, satt av bakgrundsjobbet, inte ett användarval. */
-        val benchmark: List<BenchmarkComponentRef>,
         /** Kontotypen (SET-4) — ISK/KF visar årets schablonskatt (HEM-16). */
         val accountType: AccountType?
     )

@@ -41,6 +41,7 @@ import se.kodhast.fonder.domain.model.RiskProfile
 import se.kodhast.fonder.domain.model.TargetPortfolio
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
+import se.kodhast.fonder.domain.usecase.IndexBenchmarkSelector
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
 
 /**
@@ -86,6 +87,10 @@ class PreferencesRepository @Inject constructor(
     /** Issue #96:s ensamma ISIN — läses fortfarande, skrivs aldrig mer. Se [benchmark]. */
     private val benchmarkIsinKey = stringPreferencesKey("benchmark_isin")
     private val benchmarkKey = stringPreferencesKey("benchmark_components")
+    private val singleReferenceKeys = mapOf(
+        IndexBenchmarkSelector.Kind.SHORT_RATE to stringPreferencesKey("reference_short_rate_isin"),
+        IndexBenchmarkSelector.Kind.SWEDEN_EQUITY to stringPreferencesKey("reference_sweden_isin")
+    )
 
     private val lastBackupEpochKey = longPreferencesKey("last_backup_epoch_millis")
 
@@ -574,6 +579,20 @@ class PreferencesRepository @Inject constructor(
             prefs[benchmarkKey] = Json.encodeToString(ListSerializer(BenchmarkComponentRef.serializer()), components)
             prefs.remove(benchmarkIsinKey)
         }
+    }
+
+    /**
+     * Jämförelsens enkla referenser (issue #359) – räntan och Stockholmsbörsen, en fond var, tom tills
+     * bakgrundsjobbet valt. Samma sorts **härledda cache** som [benchmark], av samma skäl valda en gång och
+     * sparade här, och lika medvetet utanför backup-kontraktet (NFR-1): går de förlorade väljs samma fonder
+     * igen ur samma katalog.
+     */
+    val singleReferences: Flow<Map<IndexBenchmarkSelector.Kind, String>> = preferences.map { prefs ->
+        singleReferenceKeys.mapNotNull { (kind, key) -> prefs[key]?.let { kind to it } }.toMap()
+    }
+
+    suspend fun setSingleReference(kind: IndexBenchmarkSelector.Kind, isin: String) {
+        dataStore.edit { prefs -> prefs[singleReferenceKeys.getValue(kind)] = isin }
     }
 
     private companion object {

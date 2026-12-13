@@ -23,15 +23,11 @@ import se.kodhast.fonder.data.datastore.PreferencesRepository
 import se.kodhast.fonder.data.repository.BackupFormatException
 import se.kodhast.fonder.data.repository.BackupRepository
 import se.kodhast.fonder.data.repository.BackupStatusRepository
-import se.kodhast.fonder.data.repository.FundMetadataRepository
-import se.kodhast.fonder.data.repository.FundPriceRepository
 import se.kodhast.fonder.data.repository.RestoreSummary
 import se.kodhast.fonder.data.repository.TradingPlatformSwitch
 import se.kodhast.fonder.data.repository.TransactionRepository
 import se.kodhast.fonder.domain.model.AccountType
 import se.kodhast.fonder.domain.model.BackupRecord
-import se.kodhast.fonder.domain.model.Fund
-import se.kodhast.fonder.domain.model.InstrumentType
 import se.kodhast.fonder.domain.model.ThemeMode
 import se.kodhast.fonder.domain.model.TradingPlatform
 import se.kodhast.fonder.domain.usecase.SwitchWatchCalc
@@ -69,18 +65,6 @@ data class SettingsUiState(
     /** Sant medan en export eller återställning pågår — knapparna släcks, se [SettingsViewModel.export] (SET-6, issue #82). */
     val backupInProgress: Boolean = false,
     val backupMessage: BackupMessage? = null,
-    /**
-     * Namnet på den referens användaren själv valt för Hems indexjämförelse (HEM-10, issue
-     * #102), null när appens automatiska blandning gäller. Namnet läses ur metadatacachen —
-     * går det inte att slå upp visas ISIN:et, så raden aldrig ser tom ut för ett gjort val.
-     */
-    val chosenBenchmarkName: String? = null,
-    /**
-     * Sant när den senast valda fonden inte gick att använda: katalogens träffar saknar ISIN,
-     * och utan ISIN kan kursen varken hämtas eller cachas. Raden säger det i stället för att
-     * tyst behålla den gamla referensen.
-     */
-    val benchmarkPickFailed: Boolean = false,
     /** Senaste lyckade säkerhetskopia till fil eller återställning från fil — null om ingen gjorts (SET-6). */
     val lastBackup: BackupRecord? = null,
     /**
@@ -93,9 +77,6 @@ data class SettingsUiState(
     /** Reglaget Bytesförslag mot riskprofilen (SET-14, issue #352), av som förval. */
     val switchPlanEnabled: Boolean = false
 )
-
-/** Referensvalets del av tillståndet — se [SettingsViewModel.uiState] för varför den combine:as in separat. */
-private data class BenchmarkState(val chosenName: String? = null, val pickFailed: Boolean = false)
 
 /** Behörigheten att visa notiser som skärmen senast läste, och om användaren just nekat den (issue #311). */
 private data class NotificationPermission(val granted: Boolean = false, val denied: Boolean = false)
@@ -111,12 +92,6 @@ private data class BackupState(
 sealed interface SettingsEvent {
     /** Temat: system, ljust eller mörkt. */
     data class SetThemeMode(val mode: ThemeMode) : SettingsEvent
-
-    /** Fonden som referens för Hems indexjämförelse (HEM-10). */
-    data class ChooseBenchmark(val fund: Fund) : SettingsEvent
-
-    /** Rensar det egna referensvalet. */
-    data object ClearBenchmark : SettingsEvent
 
     /** Kontotypen (SET-4). */
     data class SetAccountType(val type: AccountType) : SettingsEvent
@@ -161,8 +136,6 @@ class SettingsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val fundPriceRefreshScheduler: FundPriceRefreshScheduler,
     private val backupRepository: BackupRepository,
-    private val fundPriceRepository: FundPriceRepository,
-    private val fundMetadataRepository: FundMetadataRepository,
     private val backupStatusRepository: BackupStatusRepository,
     private val tradingPlatformSwitch: TradingPlatformSwitch
 ) : ViewModel() {
@@ -181,21 +154,7 @@ class SettingsViewModel @Inject constructor(
         progress.copy(lastBackup = lastBackup)
     }
     private var backupJob: Job? = null
-    private val benchmarkPickFailed = MutableStateFlow(false)
     private val notificationPermission = MutableStateFlow(NotificationPermission())
-
-    /**
-     * Egen gren, inte en sjätte flöde i combinen nedan: `combine` tar högst fem, och
-     * referensvalet har ingenting med tema, backup eller kontotyp att göra — det ska inte kunna
-     * räkna om resten av inställningarna bara för att ett namn slogs upp.
-     */
-    private val benchmarkState: Flow<BenchmarkState> =
-        combine(preferences.chosenBenchmarkIsin, benchmarkPickFailed) { isin, failed ->
-            BenchmarkState(
-                chosenName = isin?.let { fundMetadataRepository.cachedMetadataFor(listOf(it))[it]?.name ?: it },
-                pickFailed = failed
-            )
-        }
 
     val uiState: StateFlow<SettingsUiState> =
         combine(
@@ -216,11 +175,6 @@ class SettingsViewModel @Inject constructor(
             )
         }.combine(combine(preferences.switchWatchTtlDays, preferences.tradingPlatform, preferences.switchPlanEnabled, ::Triple)) { state, (ttlDays, platform, planEnabled) ->
             state.copy(switchWatchTtlDays = ttlDays, tradingPlatform = platform, switchPlanEnabled = planEnabled)
-        }.combine(benchmarkState) { state, benchmark ->
-            state.copy(
-                chosenBenchmarkName = benchmark.chosenName,
-                benchmarkPickFailed = benchmark.pickFailed
-            )
         }.combine(combine(preferences.notificationsEnabled, notificationPermission, ::Pair)) { state, (enabled, permission) ->
             state.copy(
                 notificationsOn = enabled && permission.granted,
@@ -235,8 +189,6 @@ class SettingsViewModel @Inject constructor(
     fun onEvent(event: SettingsEvent) {
         when (event) {
             is SettingsEvent.SetThemeMode -> setThemeMode(event.mode)
-            is SettingsEvent.ChooseBenchmark -> chooseBenchmark(event.fund)
-            SettingsEvent.ClearBenchmark -> clearBenchmark()
             is SettingsEvent.SetAccountType -> setAccountType(event.type)
             is SettingsEvent.SetSwitchWatchTtl -> setSwitchWatchTtl(event.days)
             is SettingsEvent.SetTradingPlatform -> setTradingPlatform(event.platform)
@@ -272,54 +224,6 @@ class SettingsViewModel @Inject constructor(
 
     private fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferences.setThemeMode(mode) }
-    }
-
-    /**
-     * Sparar [fund] som referens för Hems indexjämförelse (HEM-10, issue #102). Katalogens
-     * träffar saknar ISIN, så det slås upp när det behövs — hela jämförelsekedjan är
-     * ISIN-nycklad, från kurscachen till skuggportföljen.
-     *
-     * Går ISIN:et inte att slå upp **sparas ingenting** och raden säger varför: ett sparat
-     * fond-id som inget annat lager kan använda hade gett ett val som såg gjort ut men aldrig
-     * gav en kurva.
-     *
-     * Ett sparat val startar en skanning direkt, samma princip som en ändrad riskprofil gör för
-     * bytesplanen (issue #88) — annars hade den valda fondens historik dröjt till nästa
-     * backstop, alltså upp till ett halvt dygn.
-     */
-    private var benchmarkJob: Job? = null
-
-    private fun chooseBenchmark(fund: Fund) {
-        // Ett nytt val avbryter ett pågående: ETF-uppslaget går över nätet och fick annars skriva över ett senare val.
-        benchmarkJob?.cancel()
-        benchmarkJob = viewModelScope.launch {
-            val isin = fund.isin ?: fundPriceRepository.lookupIsin(fund.fundId)
-            if (isin == null) {
-                benchmarkPickFailed.value = true
-                return@launch
-            }
-            benchmarkPickFailed.value = false
-            // En ETF som inte bevakas finns inte i metadatacachen, och namnet läses bara därifrån: slå upp den
-            // innan valet sparas, annars visas valet med sitt ISIN.
-            // Uppslaget är bara för namnet: går det fel sparas valet ändå.
-            suspendRunCatching {
-                if (fund.instrumentType == InstrumentType.ETF && fundMetadataRepository.cachedMetadataFor(listOf(isin)).isEmpty()) {
-                    fundMetadataRepository.cacheEtfFacts(isin)
-                }
-            }
-            preferences.setChosenBenchmarkIsin(isin)
-            fundPriceRefreshScheduler.triggerBenchmarkScan()
-        }
-    }
-
-    /** Rensar det egna valet — appens automatiska referens (issue #101) gäller då igen. */
-    private fun clearBenchmark() {
-        benchmarkJob?.cancel()
-        benchmarkJob = viewModelScope.launch {
-            benchmarkPickFailed.value = false
-            preferences.clearChosenBenchmarkIsin()
-            fundPriceRefreshScheduler.triggerBenchmarkScan()
-        }
     }
 
     /**

@@ -61,6 +61,8 @@ repository-kontrakt, CI) finns; slutfunktionerna byggs som egna issues:
 - [x] ~~Påminnelse på Hem när data ändrats sedan senaste säkerhetskopian till fil (HEM-12)~~ *(borttagen efter #341 steg E)*
 - [x] Fliken Beslut — pågående byten, bytesplanen och vägen till Facit på ett ställe, med antal
       på flikens kopparmärke och i Översiktens "Att besluta" (NAV-9, HEM-13)
+- [x] Jämförelse — dina fonder mot ränta, Stockholmsbörsen, världsindex och ett eget val, i kronor och
+      procentenheter per period, med Facit för bytena (HEM-21, #359)
 - [x] Följ och Avstå på bytesförslagen — ett avstått fondpar döljs i 30 dagar och kan ångras
       (HEM-14)
 - [x] Billigare alternativ som egna förslag på Beslut, med Följ och Avstå, i flikens antal och i

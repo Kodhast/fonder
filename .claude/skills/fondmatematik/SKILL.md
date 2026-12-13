@@ -52,6 +52,12 @@ Belopp är `Double` i kronor; avrundning görs bara vid formatering (`MoneyForma
 - **Jämförelse mot referens med samma kassaflöden:** skuggportföljen köper referensen samma dagar
   och belopp (`PortfolioReturnSeriesCalc.benchmark`, `IndexBenchmarkSelector`, HEM-10). Pengaviktad
   jämförelse görs på samma sätt (public market equivalent).
+- **Jämförelse per period (HEM-21, #359):** skuggportföljen startar vid periodens första dag S med
+  portföljens värde V_S i referensen och speglar bara flöden efter S (`PortfolioReturnSeriesCalc.shadow`
+  med `Opening`). Kronor = portföljens värde vid slutdagen − skuggans värde; procentenheter =
+  portföljens TWR över fönstret − referensens. Historiken behöver bara nå S, annars `MissingHistory`
+  (aldrig 0 kr). `ReferenceComparisonCalc`. Golden: `comparison` i `fondmatte.py golden` (fixtur
+  `jamforelse.json`), `ReferenceComparisonCalcTest`.
 - **XIRR:** lös med en inringande lösare (Brent), inte ren Newton – extrema kassaflöden kan ge
   flera eller inga lösningar (Sharesight). Biblioteket när det behövs: Apache Commons Math 3.6.1
   (`BrentSolver`, Apache-2.0); ange byggtidseffekten i PR:en (regel 5). Ingen lösning → `null`.
