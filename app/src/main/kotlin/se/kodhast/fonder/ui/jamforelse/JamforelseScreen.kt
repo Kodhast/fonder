@@ -20,7 +20,6 @@ import se.kodhast.fonder.domain.model.Fund
 import se.kodhast.fonder.domain.usecase.ChartPeriodFilter
 import se.kodhast.fonder.domain.usecase.MoneyFormat
 import se.kodhast.fonder.ui.components.PeriodRow
-import se.kodhast.fonder.ui.components.SelectableRow
 import se.kodhast.fonder.ui.diagram.ChartPeriodSelector
 import se.kodhast.fonder.ui.diagram.ChartSeries
 import se.kodhast.fonder.ui.diagram.ChartValueAxis
@@ -38,6 +37,7 @@ import se.kodhast.ui.components.FieldError
 import se.kodhast.ui.components.ItemRow
 import se.kodhast.ui.components.ItemRowText
 import se.kodhast.ui.components.R as UiR
+import se.kodhast.ui.components.RadioRow
 import se.kodhast.ui.components.SectionCard
 import se.kodhast.ui.theme.AppTheme
 import se.kodhast.ui.theme.Spacing
@@ -187,7 +187,7 @@ private fun ReferenceRowItem(row: ReferenceRow, selected: Boolean, onClick: () -
     }
     val points = value?.let { stringResource(R.string.format_jamforelse_points, MoneyFormat.pointsSigned(it.differenceFraction)) }
     val owned = if (row.ownedMostly) stringResource(R.string.jamforelse_owned_mostly) else null
-    SelectableRow(
+    RadioRow(
         selected = selected,
         onClick = onClick,
         // En nod per rad: referensen, skillnaden i kronor och procentenheter, fonden och upplysningen, i läsordning.

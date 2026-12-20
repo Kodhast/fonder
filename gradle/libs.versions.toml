@@ -38,7 +38,7 @@ googleServices = "4.6.0"
 vico                    = "3.3.1"
 # Komponentbiblioteket github.com/Kodhast/android-ui (GitHub Packages, ARKITEKTUR.md → Byggkonfiguration).
 # Följer samma Compose BOM, material3, Kotlin och AGP som appen.
-androidUi               = "5.9.0"
+androidUi               = "5.13.0"
 # Databasbiblioteket github.com/Kodhast/db (GitHub Packages, ADR-002): db-core i :core (codecs, DocumentRules,
 # SchemaPolicy), db-firestore i :app (FirestoreCollection, steg C i #341) och db-testing i testerna (FakeCollections).
 kodhastDb               = "0.2.0"

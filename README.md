@@ -3,7 +3,7 @@
 App för att hålla koll på fonder: ladda kurser, registrera transaktioner, räkna ut värde
 och visa utveckling i diagram — med datan sparad i ditt Google-konto (Firestore, #341).
 
-> Version: 2.3.0 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
+> Version: 2.3.1 (följer `versionName`/[KRAVLISTA.md](KRAVLISTA.md))
 
 **Kravspecifikation:** [KRAVLISTA.md](KRAVLISTA.md) · **Utvecklingsregler:** [CLAUDE.md](CLAUDE.md)
 
@@ -150,6 +150,7 @@ den fullständiga källan.
 
 | Version | Innehåll |
 |---|---|
+| 2.3.1 | **Valbar rad från biblioteket** (android-ui #156, 5.9.0 → 5.13.0): Jämförelsens referensrader står på bibliotekets `RadioRow` i stället för en egen rad; radens hörn är 10 dp som andra rader i kort (var 16 dp). Inget annat ändrat. |
 | 2.3.0 | **Jämförelse** (#359): ny skärm från Översikten med dina fonder mot ränta, Stockholmsbörsen, världsindex och ett eget val, i kronor och procentenheter för vald period, ett diagram mot en referens i taget och Facit för bytena. Översikten har bara sin egen kurva och en länk dit. I Inställningar ersätter raden Jämförelse raderna Jämförelsefond och Facit, och på Beslut har kvitterade förslag länken Visa facit. |
 | 2.2.0 | **Målportföljen är appens enda mål.** Utan målportfölj är första rådet att sätta en (#352). Bytesförslagen mot riskprofilen blir ett val i Inställningar, av som förval (#352). Målportfölj visar målet mot riskprofilen (#352). **Säljråd först när en fond ligger utanför sitt 5/25-band**: ställ tillbaka hela portföljen, räknas i märket och notisen och kan hoppas över i 30 dagar (#351). En fond utanför målet kan **behållas** utan att spärra säljrådet (#356). |
 | 2.1.0 | **Avanzas avräkningsnota** (#350): Importera transaktioner tar också PDF:en Avanza skickar efter ett köp – datum, antal, kurs och courtage som avgift, fondmatchning och dubblettkontroll som för övriga filer (IMP-12, IMP-6, IMP-7). Säljnotan är inte verifierad mot en riktig fil. |

@@ -29,6 +29,7 @@ import se.kodhast.ui.components.AppButton
 import se.kodhast.ui.components.ButtonVariant
 import se.kodhast.ui.components.Foldout
 import se.kodhast.ui.components.R as UiR
+import se.kodhast.ui.components.RadioRow
 import se.kodhast.ui.navigation.gallery.ComponentGallery as LibraryGallery
 import se.kodhast.ui.navigation.gallery.GallerySection
 import se.kodhast.ui.theme.AppTheme
@@ -133,15 +134,15 @@ private fun CardsAndBadges() = Column(verticalArrangement = Arrangement.spacedBy
     }
     Label("FollowedToggleRow")
     FollowedToggleRow(followed = followed, onFollowedChange = { followed = it })
-    Label("SelectableRow")
+    Label("RadioRow")
     var reference by remember { mutableIntStateOf(0) }
     Column(Modifier.selectableGroup()) {
         listOf("Ränta" to 9_870.0, "Stockholmsbörsen" to -1_240.0).forEachIndexed { index, (label, kr) ->
-            SelectableRow(selected = reference == index, onClick = { reference = index }, description = label) {
+            RadioRow(selected = reference == index, onClick = { reference = index }, description = label) {
                 PeriodRow(label = label, amount = kr, fraction = null, modifier = Modifier.weight(1f))
             }
         }
-        SelectableRow(selected = false, onClick = {}, description = "Världsindex", enabled = false) {
+        RadioRow(selected = false, onClick = {}, description = "Världsindex", enabled = false) {
             PeriodRow(label = "Världsindex", amount = null, fraction = null, insufficientText = "Historiken räcker inte", modifier = Modifier.weight(1f))
         }
     }
