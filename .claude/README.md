@@ -35,7 +35,7 @@ agenten startas, efter uppgiften. Sessionen byter själv via `/model`, eller lå
 agent ta rutindelarna.
 
 Vilken modell som tar vad, och kostnadsspärrarna för Fable 5.2, står i skill
-`android:ai-model-choice` (pluginen) – Opus 5.5 är standard.
+`android:ai-model-choice` (pluginen) – Opus 5.6 är standard.
 
 Skills `android:refine-issue` och `android:implement-issue` sätter och följer **Agent · modell · effort** per
 issue utifrån skillen (Fonders agenter: `android-projekt` → Issues).
