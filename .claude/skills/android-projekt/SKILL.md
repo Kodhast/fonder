@@ -410,7 +410,7 @@ Release här; GUI → avsnittet Mockup här och `ui-style`.
   funktions-PR:en.
 - **Workflow:** `release.yml` (owner `Kodhast`, repo `fonder`), tre jobb (detaljer och kostnad i
   skill `ci-budget`):
-  - `gate` (sekunder) stannar om commiten inte ligger på `master` eller om `ci-ok` i `android.yml`
+  - `gate` (sekunder, plus väntan på CI) stannar om commiten inte ligger på `master` eller om `ci-ok` i `android.yml`
     inte är grönt på exakt den commiten – enhetstester, skärmdumpar och `cpdCheck` körs alltså inte
     om. Löser taggen (push av tagg `v*`, eller `workflow_dispatch` med `publish_release` – då skapas
     taggen på den dispatchade commiten, och workflowen vägrar om den redan finns).
@@ -420,8 +420,8 @@ Release här; GUI → avsnittet Mockup här och `ui-style`.
     PKCS12), kör `:app:assembleRelease` (med `-PversionNameOverride` när `version_name` anges) och
     sedan `:app:lintDebug`, laddar upp artifacten `fonder-release`, publicerar GitHub Release
     `Fonder v<version>` med automatisk changelog och raderar keystoren.
-- **Starta releasen först när `android.yml` är klart och grönt på `master`-HEAD** – annars stannar
-  `gate`. Ett testbygge går bara från `master`.
+- **Pågår `android.yml` på `master`-HEAD väntar `gate`**, högst 15 minuter; blir den röd stannar
+  releasen. Ett testbygge går bara från `master`.
 - **Secrets:** `SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`,
   `SIGNING_KEY_PASSWORD`. `app/google-services.json` är incheckad och behöver ingen secret.
 - **Har `BackupPayload.FORMAT_VERSION` höjts sedan förra releasen:** nämn det tydligt – en äldre
