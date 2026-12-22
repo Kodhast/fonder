@@ -387,15 +387,15 @@ Release här; GUI → avsnittet Mockup här och `ui-style`.
 - **Titel**, exempel: `Transaktioner: bekräftelsedialog vid borttagning av rad`.
 - **Etiketter:** repot har ingen fast lista här – fråga, och hämta repots verkliga etiketter om du
   är osäker.
-- **Agent · modell · effort** (obligatoriskt). Modellval i [`.claude/README.md`](../../README.md);
+- **Agent · modell · effort** (obligatoriskt). Modellval: skill `android:ai-model-choice`;
   standarden är agentens frontmatter:
 
   | Agent | Tar | Standard |
   |---|---|---|
   | `fonder-byggare` | skärmar, komponenter, use cases, nätverkskällor, workers, CI-filer | Opus · medium |
-  | `fonder-arkitekt` | Room-schema, migreringar, backup-kedjan, DataStore, arkitekturval | Opus · high (Fable vid väldigt komplexa issues) |
+  | `fonder-arkitekt` | Room-schema, migreringar, backup-kedjan, DataStore, arkitekturval | Opus · high |
   | `android:testskrivare` | tester när tre eller fler nivåer berörs | Sonnet · medium |
-  | `android:granskare` | granskningsrundorna, alltid med | sessionens modell · medium |
+  | `android:granskare` | granskningsrundorna, alltid med | Opus · medium |
   | `android:ci-doktor` | rött CI – startas vid behov, anges inte i förväg | Sonnet · medium |
 
   Room-schema, migreringar och backup-kedjan minst `fonder-arkitekt` · Opus · high. Exempel: `fonder-arkitekt` ·
