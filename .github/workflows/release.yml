@@ -1,7 +1,7 @@
 # Release (skill android:release, Fonders delar i android-projekt → Release; kostnaden i skill
 # ci-budget). Mats beslut 2026-10-18: releasens grindar kör testerna, utom när samma kod redan
 # testats grönt.
-# - gate (sekunder): commiten ligger på master, android.yml (`ci-ok`) är grönt på exakt den
+# - gate (sekunder, plus väntan på CI): commiten ligger på master, android.yml (`ci-ok`) är grönt på exakt den
 #   commiten – master-pushen har kört enhetstester, Robolectric, skärmdumpar och cpdCheck; de
 #   körs inte om här – och taggen. Fel stoppar allt.
 # - instrumented: emulatortesterna (instrumented.yml) – bara om koden de testar (filtret
@@ -33,7 +33,7 @@ jobs:
   gate:
     name: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20 # väntar på CI i högst 15 minuter
     permissions:
       contents: read
       checks: read  # ci-ok och instrumenttesternas check-runs
@@ -88,17 +88,23 @@ jobs:
           echo "name=$tag" >> "$GITHUB_OUTPUT"
 
       # Enhetstester, skärmdumpar och cpdCheck har redan körts av android.yml på samma commit
-      # (master-pushen) – kontrollera resultatet i stället för att köra om dem. Starta releasen
-      # först när CI på master är klart; annars stannar den här.
+      # (master-pushen) – kontrollera resultatet i stället för att köra om dem. Pågår CI på
+      # master fortfarande väntar steget, högst 15 minuter; blir CI rött stannar releasen här.
       - name: CI grönt på commiten
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          result="$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name=ci-ok \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions")][0] | "\(.status) \(.conclusion)"')"
+          # Tomt eller "null null" = ci-ok har inte startat än; ett API-fel räknas som samma sak.
+          for i in $(seq 1 45); do
+            result="$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name=ci-ok \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")][0] | "\(.status) \(.conclusion)"')" || result=""
+            case "$result" in completed\ *) break ;; esac
+            echo "ci-ok är inte klart än ($result), väntar 20 s ($i/45)."
+            sleep 20
+          done
           if [ "$result" != "completed success" ]; then
-            echo "::error::ci-ok på $GITHUB_SHA är inte grönt ($result). Vänta tills android.yml på master är klart och starta releasen igen."
+            echo "::error::CI på $GITHUB_SHA är inte grönt efter väntan ($result). Rätta CI på master och starta releasen igen."
             exit 1
           fi
 

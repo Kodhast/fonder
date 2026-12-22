@@ -84,7 +84,7 @@ Jobben:
 | `android.yml` · `ci-ok` (timeout 2) | som ovan | alltid (`if: always()`) | grönt när alla jobb ovan blivit `success` eller `skipped` – **enda obligatoriska statuskravet** |
 | `quality.yml` · `quality` (timeout 20) | `schedule` måndagar 04:23 UTC, `workflow_dispatch` | schemalagd körning hoppas över om senaste gröna `quality.yml` gällde samma commit | `setup-android` (cachen bara läsning), `:app:assembleRelease` osignerat och sedan `:app:lintDebug` (separata anrop – i samma anrop krockade debug- och release-KSP om Room-schemat) (R8 + resursskrympning); lintrapport som artifact vid fel |
 | `release-debug.yml` · `release-debug` | bara `workflow_dispatch` | – | `:app:assembleDebug` (valfritt `-PversionNameOverride`), ersätter den rullande releasen `debug-snapshot` |
-| `release.yml` · `gate` (timeout 5) | tagg `v*` eller `workflow_dispatch` (`version_name`, `publish_release`) | alltid | stannar om commiten inte ligger på `master` eller om check-run `ci-ok` på exakt commiten inte är `completed success`; löser taggen (vägrar om den finns); `run_instrumented=false` bara om en grön PR-körning av `android.yml` har ett grönt instrumenttestjobb på en commit vars sökvägar i filtret `instrumented` (läst ur `android.yml` med `yq`) är oförändrade |
+| `release.yml` · `gate` (timeout 20) | tagg `v*` eller `workflow_dispatch` (`version_name`, `publish_release`) | alltid | stannar om commiten inte ligger på `master` eller om check-run `ci-ok` på exakt commiten inte är `completed success` (väntar högst 15 min på att den blir klar); löser taggen (vägrar om den finns); `run_instrumented=false` bara om en grön PR-körning av `android.yml` har ett grönt instrumenttestjobb på en commit vars sökvägar i filtret `instrumented` (läst ur `android.yml` med `yq`) är oförändrade |
 | `release.yml` · `instrumented` | som ovan | `gate`: `run_instrumented` | anropar `instrumented.yml` |
 | `release.yml` · `release` (timeout 30) | som ovan | `gate` grön och `instrumented` `success` eller `skipped` | avkodar keystore ur secrets, `:app:assembleRelease` signerat, sedan `:app:lintDebug` i eget anrop (KSP-krocken om Room-schemat), lintrapport vid fel, artifact, GitHub Release, raderar keystore. Enhetstester och skärmdumpar körs inte om – `ci-ok` på commiten är beviset |
 <!-- workflow-table:end -->
@@ -130,7 +130,7 @@ Jobben:
 Workflowen: `android.yml` (`changes`, `build-and-test`, `instrumented-tests` → `instrumented.yml`,
 `ci-ok`), `quality.yml` (`quality`: lint och R8), `release.yml` (`gate`: master och `ci-ok` på
 commiten; `instrumented`; `release`: R8 och lint) och `release-debug.yml`. Ett rött `gate` är
-oftast att CI på master inte var klart eller grönt. Utöver pluginens generella felsorter:
+oftast att CI på master är rött, eller inte klart efter 15 minuter. Utöver pluginens generella felsorter:
 
 | Fel | Vad du tar reda på |
 |---|---|
