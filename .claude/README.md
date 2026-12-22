@@ -15,7 +15,7 @@ Från pluginen (generella, läser Fonders delar ur repot):
 
 | Agent | När |
 |---|---|
-| `android:granskare` | Före varje PR: granskar diffen mot de fem reglerna och mockup-regeln, rapporterar i en tabell (sessionens modell · medium). Fonders kontrollpunkter: `android-projekt` → Granskning. |
+| `android:granskare` | Före varje PR: granskar diffen mot de fem reglerna och mockup-regeln, rapporterar i en tabell (Opus · medium). Fonders kontrollpunkter: `android-projekt` → Granskning. |
 | `android:ci-doktor` | Vid rött CI: läser loggar och testrapporter, föreslår fix (Sonnet · medium). Fonders felklasser: `ci-budget` → Felklasser. |
 | `android:testskrivare` | Skriver/utökar tester och fixturer – när tre eller fler testnivåer berörs (Sonnet · medium). Fonders regler: `testing-strategy` → För testskrivaren. |
 | `android:db-inspektor` | Frågor om faktisk data i Firestore-databasen `fonder` via `tools/db`, bara läsning – innehållet stannar i agenten (Haiku · low). Fonders delar: `android-projekt` → Databasen. |
@@ -29,13 +29,8 @@ uppdraget, högst ~15 rader om inte fynden kräver mer.
 
 ## Modellval
 
-Modellen väljs efter uppgiftens komplexitet – för sessionen och för varje agent. **Opus är
-standard.** Frontmatterns modell är agentens standard; huvudsessionen anger `model` när
-agenten startas, efter uppgiften. Sessionen byter själv via `/model`, eller låter en billigare
-agent ta rutindelarna.
-
-Vilken modell som tar vad, och kostnadsspärrarna för Fable 5.2, står i skill
-`android:ai-model-choice` (pluginen) – Opus 5.6 är standard.
+Skill `android:ai-model-choice` (pluginen) är enda källan. Agenternas standard är frontmatterns
+`model` och `effort`.
 
 Skills `android:refine-issue` och `android:implement-issue` sätter och följer **Agent · modell · effort** per
 issue utifrån skillen (Fonders agenter: `android-projekt` → Issues).
