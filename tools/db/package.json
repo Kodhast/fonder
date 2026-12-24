@@ -13,10 +13,10 @@
   },
   "dependencies": {
     "@kodhast/db": "github:Kodhast/db#v0.2.0",
-    "firebase-admin": "14.5.1"
+    "firebase-admin": "14.7.0"
   },
   "devDependencies": {
-    "firebase": "13.4.0",
-    "firebase-tools": "15.38.1"
+    "firebase": "13.5.1",
+    "firebase-tools": "16.0.1"
   }
 }
