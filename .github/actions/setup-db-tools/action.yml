@@ -1,12 +1,12 @@
 name: Förbered databasverktygen
 description: >-
-  Node 22 med npm-cache och beroendena i tools/db (kodhast-db ur Kodhast/db, firebase-tools), och med emulator: true
-  även Java 21 och cache för Firebase-emulatorn. Enda stället för dessa steg i rules.yml och backup.yml (skill ci-budget).
+  Node 24 med npm-cache och beroendena i tools/db (kodhast-db ur Kodhast/db, firebase-tools), och med emulator: true
+  även Java 25 och cache för Firebase-emulatorn. Enda stället för dessa steg i rules.yml och backup.yml (skill ci-budget).
   Kräver att repot redan är utcheckat.
 
 inputs:
   emulator:
-    description: Java 21 och emulatorns nedladdningar (rules-testerna); veckobackupen behöver dem inte.
+    description: Java 25 och emulatorns nedladdningar (rules-testerna); veckobackupen behöver dem inte.
     default: 'false'
 
 runs:
@@ -14,7 +14,7 @@ runs:
   steps:
     - uses: actions/setup-node@v4
       with:
-        node-version: '22'
+        node-version: '24'
         cache: npm
         cache-dependency-path: tools/db/package-lock.json
 
@@ -28,12 +28,12 @@ runs:
       working-directory: tools/db
       run: npm ci --ignore-scripts
 
-    - name: Java 21 (firebase-tools 15 kräver minst 21 för emulatorn)
+    - name: Java 25 (firebase-tools 16 kräver minst 25 för emulatorn)
       if: inputs.emulator == 'true'
       uses: actions/setup-java@v4
       with:
         distribution: temurin
-        java-version: '21'
+        java-version: '25'
 
     - name: Cache för Firebase-emulatorn
       if: inputs.emulator == 'true'
