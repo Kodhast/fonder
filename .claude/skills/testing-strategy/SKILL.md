@@ -57,6 +57,10 @@ Testernas paketstruktur **speglar** `main`: en ViewModel i `ui/settings/` testas
 | Delad komponent | Compose-test – nya i `app/src/test/…/ui/components/` med Robolectric (billigare än emulatorn), befintliga ligger i `androidTest/…/ui/components/`; skärmdump ljust + mörkt med `captureLightAndDark` |
 | Bugfix | **Först** ett test som reproducerar buggen och faller, sedan fixen |
 
+**Ändras en text, en etikett eller ett flöde på en skärm:** sök efter den i `app/src/androidTest` och
+uppdatera provet före push. Emulatortesterna körs i PR:en, så ett missat prov syns annars först där
+(#316, #322).
+
 ## DRY i tester (regel 4 gäller även här)
 
 | Hjälpare | Var | Ersätter |
